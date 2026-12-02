@@ -13,6 +13,7 @@
     "test:flow": "node scripts/flow.mjs",
     "seed": "node scripts/seed.mjs",
     "test:room": "node scripts/room.mjs",
+    "test:watch": "node scripts/watch.mjs",
     "shots": "node scripts/shots.mjs"
   },
   "dependencies": {

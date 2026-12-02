@@ -43,6 +43,7 @@
               </div>
               <div class="btns btns--sub">
                 <button class="btn btn--ghost" id="btn-board">排行榜</button>
+                <button class="btn btn--ghost" id="btn-watch">观战</button>
                 <button class="btn btn--ghost" id="btn-help">玩法说明</button>
                 <button class="btn btn--ghost" id="btn-audio">音效：开</button>
               </div>
@@ -111,6 +112,22 @@
         </div>
       </section>
 
+      <!-- ---------- 观战 ---------- -->
+      <section class="screen screen--spectate" id="screen-spectate">
+        <div class="card card--wide spectate">
+          <div class="card__head">
+            <h2>观战中 <small id="spec-room"></small></h2>
+            <span class="spec-count" id="spec-count">0 人围观</span>
+          </div>
+          <div class="spec-arena" id="spec-arena"></div>
+          <p class="spec-note" id="spec-note">同一批订单，先出餐 3 单者胜 · 你可以送表情给场上两位</p>
+          <div class="spec-emotes" id="spec-emotes"></div>
+          <div class="btns">
+            <button class="btn btn--ghost" id="btn-stop-spectate">退出观战</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ---------- 排行榜 ---------- -->
       <div class="modal" id="modal-board">
         <div class="card card--wide">
@@ -122,7 +139,27 @@
             <button class="tab is-active" data-mode="solo">单机模式</button>
             <button class="tab" data-mode="duel">对战模式</button>
           </div>
+          <div class="tabs tabs--season" id="season-tabs">
+            <button class="tab is-active" data-season="current">本赛季</button>
+            <button class="tab" data-season="all">历史总榜</button>
+          </div>
+          <p class="season-line" id="season-line"></p>
           <ol class="board board--full" id="board-list"></ol>
+        </div>
+      </div>
+
+      <!-- ---------- 观战大厅 ---------- -->
+      <div class="modal" id="modal-watch">
+        <div class="card card--wide">
+          <div class="card__head">
+            <h2>观战大厅</h2>
+            <button class="icon-btn" data-close>✕</button>
+          </div>
+          <p class="season-line" id="watch-line">正在查找进行中的对战…</p>
+          <ul class="watch-list" id="watch-list"><li class="empty">加载中…</li></ul>
+          <div class="btns">
+            <button class="btn btn--ghost" id="btn-watch-refresh">刷新</button>
+          </div>
         </div>
       </div>
 
@@ -164,6 +201,14 @@
       </div>
 
       <div class="toast" id="toast"></div>
+
+      <!-- ---------- 表情 ---------- -->
+      <div class="emote-dock" id="emote-dock" hidden>
+        <div class="emote-panel" id="emote-panel" hidden></div>
+        <button class="emote-trigger" id="btn-emote" title="发表情">😀</button>
+      </div>
+      <div class="emote-feed" id="emote-feed"></div>
+
       <div class="boot" id="boot">
         <div class="spinner"></div>
         <p>正在点燃烤炉…</p>

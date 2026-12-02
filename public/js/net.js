@@ -16,7 +16,10 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/api/health'),
   stats: () => request('/api/stats'),
-  leaderboard: (mode = 'solo', limit = 8) => request(`/api/leaderboard?mode=${mode}&limit=${limit}`),
+  leaderboard: (mode = 'solo', limit = 8, season = 'current') =>
+    request(`/api/leaderboard?mode=${mode}&limit=${limit}&season=${encodeURIComponent(season)}`),
+  seasons: () => request('/api/seasons'),
+  rooms: () => request('/api/rooms'),
   submitRun: (payload) =>
     request('/api/runs', { method: 'POST', body: JSON.stringify(payload) }),
 };
@@ -101,6 +104,25 @@ export class DuelClient {
 
   surrender() {
     this.send({ t: 'surrender' });
+  }
+
+  /** 进入观战：room 为房间号，服务端回 spectate_ok / spec_end */
+  spectate(room) {
+    this.send({ t: 'spectate', room });
+  }
+
+  unspectate() {
+    this.send({ t: 'unspectate' });
+  }
+
+  /** 表情：只接受服务端白名单里的字符 */
+  emote(e) {
+    this.send({ t: 'emote', e });
+  }
+
+  /** 拉一次进行中的房间列表（走 ws，省一次 REST） */
+  fetchRooms() {
+    this.send({ t: 'rooms' });
   }
 
   close() {

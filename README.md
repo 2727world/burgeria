@@ -3,7 +3,9 @@
 > 一个用 **纯手写 WebGL2 着色器** 渲染氛围、用 **Node.js + SQLite** 存档、支持 **WebSocket 实时对战** 的料理经营网页游戏。
 > 玩法参考「老爹汉堡店」：客人进店 → 到点单台点单 → 去厨房烤肉饼、按顺序叠料 → 出餐 → 客人端着汉堡找座位吃完离开。
 >
-> 店里是一个**完整空间**：有吧台、餐桌、门口、窗和钟，客人会**走进来排队**；赚到的钱可以**买家具装修**（桌布、绿植、地毯、吊灯、霓虹招牌……），玩得越久**解锁越多食材和新顾客类型**。
+> 店里是一个**完整空间**：有吧台、五张餐桌、外带窗口、门口、窗和钟，客人会**走进来排队**——堂食的排队点单后入座，外带的在窗口取餐即走；吃完的桌子会变脏，收拾干净算一次**翻台**。赚到的钱可以**买家具装修**（桌布、绿植、地毯、吊灯、霓虹招牌……，凑齐同一套系还有额外加成），玩得越久**解锁越多食材和新顾客类型**，店主还有**等级与称号**的长线成长。
+>
+> 对战除了实时竞速，还能**观战**别人的对局、给场上选手**发表情**，排行榜按**赛季**（自然季度）结算。
 
 画面全部由代码程序化绘制（Canvas2D + GLSL），唯一的二进制资源是一款开源字体（见 [docs/ASSETS.md](docs/ASSETS.md)）。
 
@@ -26,10 +28,10 @@
 | 要求 | 实现情况 | 代码位置 |
 | --- | --- | --- |
 | **必做项：着色器效果** | 5 段式 WebGL2 后处理管线：fbm 噪声氛围、烤盘热浪 UV 扰动、色散、Bloom、暗角/胶片颗粒；参数随游戏状态实时变化 | `public/js/gl.js` |
-| **必做项：完整可交互系统** | **前厅空间**（顾客走动 / 排队 / 点单 / 就座用餐）+ 厨房（双面煎烤与熟度判定 / 顺序装配 / 评分）+ **装修商店**（10 件家具带实际效果）+ 天数难度曲线 / 顾客类型与食材解锁 / 排行榜 | `public/js/restaurant.js`、`public/js/game.js`、`public/js/decor.js` |
+| **必做项：完整可交互系统** | **前厅空间**（顾客走动 / 双动线排队 / 点单 / 就座用餐 / 外带窗口 / 脏桌翻台）+ 厨房（双面煎烤与熟度判定 / 顺序装配 / 评分）+ **装修商店**（10 件家具 + 3 套风格套系加成）+ 天数难度曲线 / 顾客类型与食材解锁 / **等级经验** / 排行榜与赛季 | `public/js/restaurant.js`、`public/js/game.js`、`public/js/decor.js`、`public/js/shared/progress.js` |
 | **加分项：Git 提交** | 按 `feat/fix/style/test/docs` 规范分模块提交，单文件单职责逐步演进 | `git log --oneline` |
 | **特别加分项：数据存储** | Node.js 后端 + SQLite（`node:sqlite`）：`runs` / `players` / `matches` 三张表，REST 接口读写 | `server/db.js`、`server/index.js` |
-| **终极加分项：联机对战** | WebSocket 匹配房间，双方拿到同一份种子订单实时竞速，服务端裁决胜负并落库 | `server/rooms.js`、`public/js/net.js` |
+| **终极加分项：联机对战** | WebSocket 匹配房间，双方拿到同一份种子订单实时竞速，服务端裁决胜负并落库；带**观战**（第三方实时看比分）、**表情**（白名单校验的双向广播）、**赛季**排行榜 | `server/rooms.js`、`public/js/net.js`、`public/js/shared/season.js` |
 
 ---
 
@@ -69,7 +71,11 @@ npm run dev
 - 你出餐后，客人端着汉堡走到**空餐桌坐下**用餐，吃完付钱离开，座位腾出来给下一位；
 - 耐心归零的客人会直接走人，扣声望。点一下走掉的客人可以看到原因。
 
-点单台右下角有「排队提示」，能看出当前队伍长度和是否会满员。队伍满员时新客人不再进店（错过生意）。
+**两条动线**：一部分客人是**外带**（头顶气泡带蓝色「打包！」角标，小票上有「外带」徽标）。外带客人不占座位，出餐后直接走到左侧**外带窗口**取餐台离开，客单价 ×1.12 但耐心只有 82%；代价是窗口同时只能站 2 个人。堂食队伍和外带队伍**分别限流**，所以高峰期两条队会一起动。
+
+**五张桌与翻台**：窗边 2 桌 + 大厅 3 桌，共 10 个座位。客人吃完离席时桌上会留下**餐盘和杯子（脏桌）**，脏桌不能坐人；等 9 秒会自动收拾干净，也可以**直接点桌子**立刻收拾 —— 一次收拾算一次「翻台」，还额外 +0.8 声望。打烊结算里能看到当天翻台次数，这同时也是等级经验的一部分。
+
+点单台右下角有「排队提示」，能看出当前两条队伍长度和是否会满员。队伍满员时新客人不再进店（错过生意）。
 
 ### 厨房（`Tab` 切到「厨房」）
 
@@ -92,6 +98,8 @@ npm run dev
 | 逛装修商店 | 用赚到的钱买家具，**每件都有真实数值效果**，已在用的不能重复买 |
 | 继续营业 | 进入第 N+1 天，客人更多、要求更严格、解锁新东西 |
 
+结算页还会显示本局的**经验条**：`本局 +xx XP`、进度条、`Lv.N 称号 · 当前/升级所需`，升级时会亮出「升级！」。
+
 ### 装修商店
 
 前厅右侧可以打开商店，10 件家具分 10 个位置（桌布 / 地面 A~D / 墙面 A~C / 天花 / 吧台），同一位置只能装一件，买新的会替换旧的，效果按已买的累加。
@@ -110,6 +118,30 @@ npm run dev
 | 卡座沙发 | 260 | 地面 D | 同时接单 +1 · 耐心 +5% |
 
 买完之后前厅的背景（墙、地、桌、吧台）会立刻变样，灯光氛围、客人耐心下降速度和小费倍率都会跟着变。
+
+### 家具套系
+
+10 件家具分属 3 个**风格套系**，商店顶部有三张进度卡（色点 + `已集齐/总数` + 进度方块），集齐套系会在单件效果之上再叠一层**套系加成**：
+
+| 套系 | 家具 | 集齐加成 | 定位 |
+| --- | --- | --- | --- |
+| 🎵 复古美式 | 点唱机 · 霓虹招牌 · 卡座沙发 | 小费 +12% · 声望 +0.2/单 | 走高客单价的爆发流 |
+| 🌿 绿意小店 | 绿植 · 复古地毯 · 落地窗 | 耐心 +14% · 小费 +3% | 高峰期的容错流 |
+| 🕰 老派好味 | 格纹桌布 · 汉堡海报 · 黄铜收银机 · 暖光吊灯 | 小费 +8% · 声望 +0.3/单 · 耐心 +4% | 四件套的长线稳定流 |
+
+数值在 `public/js/decor.js` 的 `DECOR_SETS` / `decorEffects()` 里集中定义，单件效果与套系加成会在 `Game.decorBonus` 里相加，再和等级加成一起进入 `Game.bonus`。
+
+### 等级与经验
+
+`public/js/shared/progress.js` 是一份**纯函数**模块（前后端共用，`server/db.js` 也引用它做上限校验）：
+
+- 出餐得分 → `serveXp()`：基础 6 + 得分×0.2，95 分以上 +4，顺序完全正确 +2；
+- 每天打烊 → `dayXp()`：出餐数×4 + 天数×6，**零流失**再 +25；
+- 升级曲线 → `xpNeed(level) = 160 + (level-1)×120`，最高 30 级，`gainXp()` 支持一次升多级；
+- 等级带来**被动加成**：每级小费 +2%、顾客耐心 +1%，每 3 级多 1 个接单位（`levelPerks()`）；
+- 称号随等级变化：街头小摊 → 新手厨师 → 掌勺 → 主厨 → 名厨 → 传奇主厨。
+
+等级与经验存在浏览器本地存档里（跨天、跨局保留，「重新开业」也只清店铺不清档案），同时会随每局战绩一起上报到服务端 `players.level/xp/title`。
 
 ### 解锁曲线
 
@@ -164,9 +196,12 @@ burgeria/
 │     ├─ decor.js       家具目录（价格/位置/效果）与两套绘制（场景尺寸 + 商店图标）
 │     ├─ art.js         程序化美术：汉堡图层、肉饼、走路顾客、气泡、图标
 │     ├─ audio.js       WebAudio 合成音效（无音频文件）
-│     ├─ net.js         REST 封装 + WebSocket 客户端
+│     ├─ net.js         REST 封装 + WebSocket 客户端（含观战/表情）
 │     ├─ main.js        入口装配：循环、界面流程、存档、网络事件
-│     └─ shared/recipes.js  前后端共用的可种子复现配方生成器（含解锁与顾客类型表）
+│     └─ shared/
+│        ├─ recipes.js  前后端共用的可种子复现配方生成器（含解锁、顾客类型、外带率）
+│        ├─ progress.js 等级 / 经验 / 称号 / 被动加成（纯函数，前后端共用）
+│        └─ season.js   赛季切分（自然季度，前后端共用）
 ├─ scripts/         Playwright 冒烟 / 联机 / 前厅全流程回归测试
 └─ docs/            素材许可说明（ASSETS.md）与 README 截图
 ```
@@ -195,24 +230,30 @@ burgeria/
 | --- | --- | --- |
 | GET | `/api/health` | 健康检查（含运行时长、Node 版本、DB 类型） |
 | GET | `/api/stats` | 总局数 / 玩家数 / 汉堡总数 / 最近对战 |
-| GET | `/api/leaderboard?mode=solo&limit=10` | 排行榜 |
+| GET | `/api/leaderboard?mode=solo&limit=10&season=current` | 排行榜，`season` 可为 `current` / `all` / `2026-S4` |
+| GET | `/api/seasons` | 赛季列表（当前赛季 + 历史赛季场次数） |
+| GET | `/api/rooms` | 正在进行的对战房间（观战大厅用） |
 | GET | `/api/players/:name` | 某玩家近期战绩 |
 | POST | `/api/runs` | 提交一局战绩 |
 
 ```jsonc
 // POST /api/runs
 { "player": "铁板小王", "mode": "solo", "score": 480, "money": 294, "orders": 5,
-  "day": 3, "bestCombo": 5, "accuracy": 0.96, "durationMs": 182000, "upgrades": ["fastGrill"] }
+  "day": 3, "bestCombo": 5, "accuracy": 0.96, "durationMs": 182000, "upgrades": ["fastGrill"],
+  "level": 7, "xp": 180, "title": "掌勺" }
 // → { "ok": true, "rank": 2 }
 ```
 
-表结构：
+表结构（`season` 由服务端按自然季度写入，无需客户端传）：
 
 ```sql
-players(name PK, runs, best_score, total_money, created_at, last_seen)
-runs(id PK, player, mode, score, money, orders, day, best_combo, accuracy, upgrades, duration_ms, created_at)
-matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at)
+players(name PK, runs, best_score, total_money, created_at, last_seen, level, xp, title)
+runs(id PK, player, mode, score, money, orders, day, best_combo, accuracy, upgrades,
+     duration_ms, created_at, level, xp, title, season, turnovers)
+matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at, season)
 ```
+
+**迁移策略**：`server/db.js` 顶部维护一张 `COLUMNS` 表，启动时用 `PRAGMA table_info` 逐列检查，缺什么就 `ALTER TABLE ADD COLUMN` 补什么 —— 加字段不用删库，老存档照常能读。
 
 ---
 
@@ -229,9 +270,17 @@ matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at)
 | S→C | `{t:'opp', served, score}` | 对手进度（实时同步） |
 | S→C | `{t:'result', youWon, you, opponent, reason}` | 服务端裁决结果 |
 | C→S | `{t:'surrender'}` / `{t:'cancel'}` / `{t:'leave'}` | 认输 / 取消匹配 / 离开 |
+| C→S | `{t:'rooms'}` / S→C `{t:'rooms', rows}` | 拉一次进行中的房间列表 |
+| C→S | `{t:'spectate', room}` / S→C `{t:'spectate_ok', room, players, target}` | 进入观战，拿到双方当前比分 |
+| S→C | `{t:'spec', players, spectators, last}` | 观战中：任意一方出餐后广播的最新比分 |
+| S→C | `{t:'spec_count', n}` | 围观人数变化（对局双方 HUD 也会显示） |
+| C→S | `{t:'unspectate'}` / S→C `{t:'spec_end', reason}` | 退出观战 / 房间已关闭 |
+| C→S | `{t:'emote', e}` / S→C `{t:'emote', from, e}` | 表情（服务端白名单 `['🔥','👏','😭','🙌','😤','🍔']`，原样转发给同房间的选手与观众） |
 
 判定规则：先上完 3 单者胜；若双方都完成，则总分高者胜。房间结果写入 `matches` 表。
 服务端带 25s 心跳，掉线一方会被判定离线并通知对手。
+
+**观战是只读的**：观战者收不到订单数据，也改不了比分，只接收 `spec` 快照；一局结束时服务端会给所有观战者单独推一条 `result`（带 `spectated: true` 和双方最终比分），前端据此走「结局播报」而不是选手的胜负页。单个房间最多 40 名观战者。
 
 匹配 6 秒没人时，界面会提供「与练习对手开一局」，用本地模拟对手兜底，方便单机演示。
 
@@ -245,12 +294,13 @@ npm start                 # 另开一个终端先起服务
 node scripts/smoke.mjs    # 冒烟：菜单→营业→烤饼→装配→出餐，截图 + 控制台报错检查
 node scripts/flow.mjs     # 回归：单机一天结算+升级 / 双端联机对战 / 结果页
 node scripts/room.mjs     # 回归：前厅全流程（进店→排队→点单→出餐→就座→离开）+ 买家具
+node scripts/watch.mjs    # 回归：三方观战（大厅→进入→实时比分→双向表情→结局播报）+ 排行榜赛季切换
 npm run shots             # 重拍 README 配图到 docs/screenshots（jpg）
 ```
 
-（后三个也有别名：`npm test` / `npm run test:flow` / `npm run test:room`。）
+（`npm test` / `npm run test:flow` / `npm run test:room` / `npm run test:watch` 是上面四个脚本的别名。）
 
-截图输出在 `shots/`（已 gitignore）。三个测试脚本都会在存在 `console.error` / 页面异常时以非 0 退出。
+截图输出在 `shots/`（已 gitignore）。四个测试脚本都会在存在 `console.error` / 页面异常时以非 0 退出。`watch.mjs` 会开三个浏览器上下文（两名选手 + 一名观众）跑完整观战链路。
 
 ---
 
@@ -281,8 +331,11 @@ curl "http://localhost:5173/api/players/铁板小王"
 
 - 两人拿到**同一份种子订单**，先出餐 3 单者胜；
 - 顶部 HUD 实时显示对手进度条与分数（WebSocket 双向同步）；
+- 点左下角 😀 发表情，对手屏幕上会飘出带名字的表情气泡；
 - 结算由**服务端裁决**，结果页同时给出双方分数；
 - 战绩落到 `matches` 表：`curl "http://localhost:5173/api/stats"` 里的 `recent` 就有这一场。
+
+**观战 / 赛季（30 秒）**：开第三个无痕窗口 → 菜单点「观战」→ 大厅里列出正在进行的房间（双方名字、已进行时长、围观人数）→ 点「观战」进入，能看到双方比分实时跳动、选手出餐时比分立刻更新，自己发的表情也会出现在选手屏幕上；选手打完时观战者收到「🏆 XX 获胜」的结局播报。再回菜单打开「排行榜」，在 `本赛季 / 历史总榜` 之间切换，赛季说明会显示当前季度与剩余结算天数。
 
 > 只有一个窗口时，匹配 6 秒后会提供「与练习对手开一局」，用本地模拟对手兜底演示。
 
@@ -294,11 +347,8 @@ git log --oneline --graph | head -30
 
 ---
 
-## 九、可以继续做的事
+## 九、还能继续做的事
 
-- 用 `three.js` 换成 3D 场景，把烤盘做成真实网格；
-- 前厅再加更多座位区、外卖窗口、翻台动线；
-- 家具做「风格套系」：同一套系集齐后触发额外加成；
-- 存档玩家等级与升级，做「小店经营」长线；
-- 对战加入观战、表情、排行榜赛季；
-- 把 SQLite 换成 MySQL/PostgreSQL（`server/db.js` 已把 SQL 集中在文件顶部，便于迁移）。
+- 用 `three.js` 把前厅和烤盘换成真正的 3D 网格（渲染结果仍交给现有 WebGL2 后处理，保留 2D 降级）；
+- 持久层加一层适配：默认 `node:sqlite`，可通过环境变量切到 PostgreSQL / MySQL；
+- 更多赛季玩法（赛季奖励皮肤、赛季段位）、观战者弹幕、房间内观战人数排行。

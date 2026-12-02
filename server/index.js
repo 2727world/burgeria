@@ -141,6 +141,15 @@ export async function createServer() {
         });
       }
 
+      if (path === '/api/rooms' && req.method === 'GET') {
+        try {
+          const { listRooms, EMOTES } = await import('./rooms.js');
+          return sendJSON(res, 200, { ok: true, rows: listRooms(), emotes: EMOTES });
+        } catch {
+          return sendJSON(res, 200, { ok: true, rows: [], emotes: [] });
+        }
+      }
+
       if (path.startsWith('/api/players/') && req.method === 'GET') {
         const name = decodeURIComponent(path.slice('/api/players/'.length));
         return sendJSON(res, 200, { ok: true, name, rows: playerHistory(name, 5) });

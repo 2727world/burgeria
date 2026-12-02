@@ -5,12 +5,16 @@
 import { WebSocketServer } from 'ws';
 import { makeOrderSeries, hashSeed } from '../public/js/shared/recipes.js';
 import { recordMatch } from './db.js';
+import { currentSeason } from '../public/js/shared/season.js';
 
 export const TARGET_ORDERS = 3;
 
-const clients = new Map(); // ws -> { id, name, room, served, score, finished, alive }
+/** 允许的表情（白名单，避免被塞任意字符） */
+export const EMOTES = ['🔥', '👏', '😭', '🙌', '😤', '🍔'];
+
+const clients = new Map(); // ws -> { id, name, room, watching, served, score, finished, alive }
 const queue = []; // 等待匹配的 ws
-const rooms = new Map(); // roomId -> { id, players:[ws], seed, orders, startedAt, ended }
+const rooms = new Map(); // roomId -> { id, players:[ws], spectators:[ws], seed, orders, startedAt, ended }
 let onlinePeak = 0;
 let roomSeq = 0;
 
@@ -20,8 +24,43 @@ function send(ws, payload) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
 }
 
+/** 广播给房间里的所有人（含观战） */
 function broadcast(room, payload, except) {
   for (const ws of room.players) if (ws !== except) send(ws, payload);
+  for (const ws of room.spectators || []) if (ws !== except) send(ws, payload);
+}
+
+/** 只广播给观战者 */
+function broadcastSpec(room, payload) {
+  for (const ws of room.spectators || []) send(ws, payload);
+}
+
+/** 房间快照（给观战列表 / 观战者初次进入用） */
+function roomSnapshot(room) {
+  return {
+    room: room.id,
+    target: TARGET_ORDERS,
+    startedAt: room.startedAt,
+    spectators: (room.spectators || []).length,
+    players: room.players.map((ws) => {
+      const c = clients.get(ws);
+      return { name: c?.name || '厨师', served: c?.served || 0, score: c?.score || 0 };
+    }),
+  };
+}
+
+/** 正在进行的房间列表（REST / 观战弹窗用） */
+export function listRooms() {
+  return [...rooms.values()].map((room) => {
+    const snap = roomSnapshot(room);
+    return {
+      id: snap.room,
+      target: snap.target,
+      elapsedMs: Date.now() - snap.startedAt,
+      spectators: snap.spectators,
+      players: snap.players,
+    };
+  });
 }
 
 function onlineCount() {
@@ -32,7 +71,15 @@ function onlineCount() {
 }
 
 function broadcastOnline() {
-  const payload = { t: 'online', n: onlineCount(), peak: onlinePeak, rooms: rooms.size };
+  let specs = 0;
+  for (const room of rooms.values()) specs += room.spectators.length;
+  const payload = {
+    t: 'online',
+    n: onlineCount(),
+    peak: onlinePeak,
+    rooms: rooms.size,
+    spectators: specs,
+  };
   for (const ws of clients.keys()) send(ws, payload);
 }
 
@@ -41,8 +88,27 @@ function removeFromQueue(ws) {
   if (i >= 0) queue.splice(i, 1);
 }
 
+/** 观战者退出（只从 spectators 里摘掉，不动房间） */
+function leaveSpectate(ws) {
+  const me = clients.get(ws);
+  if (!me?.watching) return;
+  const room = rooms.get(me.watching);
+  me.watching = null;
+  if (!room) return;
+  const i = room.spectators.indexOf(ws);
+  if (i >= 0) room.spectators.splice(i, 1);
+  sendCounts(room);
+}
+
+/** 把观战人数同步给房间里的人（客户端顶部显示「N 人围观」） */
+function sendCounts(room) {
+  const n = room.spectators.length;
+  broadcast(room, { t: 'spec_count', n });
+}
+
 function leaveRoom(ws, reason = 'left') {
   const me = clients.get(ws);
+  if (me?.watching) leaveSpectate(ws);
   const room = me?.room && rooms.get(me.room);
   if (!room) return;
   const other = room.players.find((p) => p !== ws);
@@ -52,6 +118,13 @@ function leaveRoom(ws, reason = 'left') {
     const info = clients.get(p);
     if (info) info.room = null;
   }
+  // 房间没了，观战者留在原地也没意义，转为「观战结束」回到菜单
+  for (const spec of room.spectators) {
+    const info = clients.get(spec);
+    if (info) info.watching = null;
+    send(spec, { t: 'spec_end', reason: 'room_closed' });
+  }
+  room.spectators.length = 0;
   broadcastOnline();
 }
 
@@ -66,7 +139,7 @@ function tryMatch() {
     const id = roomId();
     const seed = hashSeed(id);
     const orders = makeOrderSeries(seed, TARGET_ORDERS, { day: 2 });
-    const room = { id, players: [a, b], seed, orders, startedAt: Date.now(), ended: false };
+    const room = { id, players: [a, b], spectators: [], seed, orders, startedAt: Date.now(), ended: false };
     rooms.set(id, room);
 
     for (const [idx, ws] of [a, b].entries()) {
@@ -113,6 +186,23 @@ function finishRoom(room, winnerWs, reason) {
     });
   }
 
+  // 观战者收到「结局播报」，随后被请回菜单
+  for (const spec of room.spectators) {
+    const info = clients.get(spec);
+    if (info) info.watching = null;
+    send(spec, {
+      t: 'result',
+      spectated: true,
+      winner: winnerInfo?.name || '-',
+      reason,
+      players: [scoreA, scoreB].map((score, i) => {
+        const c = clients.get(room.players[i]);
+        return { name: c?.name || '厨师', served: c?.served || 0, score };
+      }),
+    });
+  }
+  room.spectators.length = 0;
+
   try {
     recordMatch({
       room: room.id,
@@ -121,6 +211,7 @@ function finishRoom(room, winnerWs, reason) {
       scoreB,
       rounds: TARGET_ORDERS,
       durationMs: Date.now() - room.startedAt,
+      season: currentSeason(),
     });
   } catch (err) {
     console.warn('[db] 记录对战失败：', err.message);
@@ -146,6 +237,7 @@ export function attachRooms(server) {
       id: `P${Date.now().toString(36)}${(seq += 1).toString(36)}`,
       name: '匿名厨师',
       room: null,
+      watching: null,
       served: 0,
       score: 0,
       finished: false,
@@ -198,6 +290,12 @@ export function attachRooms(server) {
           info.served = served;
           info.score = score;
           broadcast(room, { t: 'opp', served, score, lastScore: Number(msg.lastScore) || 0 }, ws);
+          // 观战者需要知道是谁在涨分
+          broadcastSpec(room, {
+            t: 'spec',
+            ...roomSnapshot(room),
+            last: { name: info.name, score, served },
+          });
 
           if (served >= TARGET_ORDERS) {
             const [a, b] = room.players;
@@ -209,6 +307,37 @@ export function attachRooms(server) {
               finishRoom(room, ws, 'race');
             }
           }
+          break;
+        }
+        case 'spectate': {
+          if (info.room) return send(ws, { t: 'error', msg: '对战中不能观战' });
+          const room = rooms.get(String(msg.room || ''));
+          if (!room) return send(ws, { t: 'spec_end', reason: 'room_closed' });
+          if (room.ended) return send(ws, { t: 'spec_end', reason: 'ended' });
+          if (info.watching === room.id) return send(ws, { t: 'spectate_ok', ...roomSnapshot(room) });
+          if (info.watching) leaveSpectate(ws);
+          if (room.spectators.length >= 40) return send(ws, { t: 'error', msg: '围观人数已满' });
+          room.spectators.push(ws);
+          info.watching = room.id;
+          send(ws, { t: 'spectate_ok', ...roomSnapshot(room) });
+          sendCounts(room);
+          break;
+        }
+        case 'unspectate': {
+          leaveSpectate(ws);
+          send(ws, { t: 'spec_end', reason: 'left' });
+          break;
+        }
+        case 'emote': {
+          const emote = String(msg.e || '');
+          if (!EMOTES.includes(emote)) return;
+          const room = (info.room && rooms.get(info.room)) || (info.watching && rooms.get(info.watching));
+          if (!room) return;
+          broadcast(room, { t: 'emote', from: info.name, e: emote }, ws);
+          break;
+        }
+        case 'rooms': {
+          send(ws, { t: 'rooms', rows: listRooms() });
           break;
         }
         case 'surrender': {

@@ -7,7 +7,7 @@ import { Sfx } from './audio.js';
 import { api, DuelClient } from './net.js';
 import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES } from './shared/recipes.js';
 import { titleOf, xpNeed } from './shared/progress.js';
-import { currentSeason, seasonLabel } from './shared/season.js';
+import { currentSeason, seasonLabel, seasonDaysLeft } from './shared/season.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -70,6 +70,13 @@ let lastFrame = performance.now();
 let currentMode = 'solo';
 let botTimer = null;
 let matchOrders = null;
+
+/** 排行榜筛选状态 */
+const boardState = { mode: 'solo', season: 'current' };
+/** 观战状态 */
+const specState = { room: '', players: [], target: 3 };
+
+const EMOTES = ['🔥', '👏', '😭', '🙌', '😤', '🍔'];
 
 /* ------------------------------------------------------------------ 初始化 */
 
@@ -251,8 +258,13 @@ function bindUI() {
   $('#btn-duel').addEventListener('click', startDuelMatch);
   $('#btn-board').addEventListener('click', () => {
     openModal('modal-board');
-    loadBoard('solo');
+    loadBoard();
   });
+  $('#btn-watch').addEventListener('click', () => {
+    openModal('modal-watch');
+    loadWatch();
+  });
+  $('#btn-watch-refresh').addEventListener('click', loadWatch);
   $('#btn-help').addEventListener('click', () => openModal('modal-help'));
   $('#btn-audio').addEventListener('click', () => {
     audio.unlock();
@@ -270,7 +282,16 @@ function bindUI() {
     const tab = ev.target.closest('.tab');
     if (!tab) return;
     $$('#board-tabs .tab').forEach((t) => t.classList.toggle('is-active', t === tab));
-    loadBoard(tab.dataset.mode);
+    boardState.mode = tab.dataset.mode;
+    loadBoard();
+  });
+
+  $('#season-tabs').addEventListener('click', (ev) => {
+    const tab = ev.target.closest('.tab');
+    if (!tab) return;
+    $$('#season-tabs .tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+    boardState.season = tab.dataset.season;
+    loadBoard();
   });
 
   $('#btn-cancel-queue').addEventListener('click', () => {
@@ -279,6 +300,14 @@ function bindUI() {
   });
 
   $('#btn-bot').addEventListener('click', () => startBotDuel());
+
+  $('#btn-stop-spectate').addEventListener('click', stopSpectate);
+
+  buildEmotePanel();
+  $('#btn-emote').addEventListener('click', () => {
+    const panel = $('#emote-panel');
+    panel.hidden = !panel.hidden;
+  });
 
   $('#btn-next-day').addEventListener('click', nextDay);
   $('#btn-back-menu').addEventListener('click', () => {
@@ -299,6 +328,36 @@ function bindUI() {
   duel.on('online', (m) => {
     $('#lobby-online').textContent = m.n ?? 0;
   });
+  duel.on('rooms', (m) => renderWatchList(m.rows || []));
+  duel.on('spectate_ok', (m) => {
+    specState.room = m.room;
+    specState.target = m.target || 3;
+    specState.players = m.players || [];
+    specState.spectators = m.spectators ?? 0;
+    renderSpectate();
+    showScreen('screen-spectate');
+    setEmoteDock(false);
+  });
+  duel.on('spec', (m) => {
+    if (currentMode !== 'spectate') return;
+    specState.players = m.players || specState.players;
+    if (typeof m.spectators === 'number') specState.spectators = m.spectators;
+    renderSpectate();
+  });
+  duel.on('spec_count', (m) => {
+    game.spectators = m.n || 0;
+    const el = $('#spec-count');
+    if (el) el.textContent = `${m.n || 0} 人围观`;
+  });
+  duel.on('spec_end', (m) => {
+    if (currentMode !== 'spectate') return;
+    currentMode = 'bot';
+    setEmoteDock(false);
+    showScreen('screen-menu');
+    refreshMenuData();
+    toast(m.reason === 'ended' || m.reason === 'room_closed' ? '这场对战已经结束了' : '已退出观战');
+  });
+  duel.on('emote', (m) => pushEmote(m.from || '对手', m.e));
   duel.on('queued', (m) => {
     $('#lobby-online').textContent = m.online ?? 0;
     setTimeout(() => {
@@ -311,6 +370,7 @@ function bindUI() {
     currentMode = 'duel';
     showScreen(null);
     audio.start();
+    setEmoteDock(true);
     game.room = msg.room || '';
     game.startDuel({ orders: msg.orders, target: msg.target, opponent: msg.opponent });
     toast(`对手：${msg.opponent?.name || '厨师'} · 先出餐 ${msg.target} 单者胜`);
@@ -325,6 +385,7 @@ function bindUI() {
   duel.on('opp_left', () => {
     if (!game.running) return;
     game.running = false;
+    setEmoteDock(false);
     onDuelResult({
       youWon: true,
       reason: '对手离开',
@@ -334,6 +395,7 @@ function bindUI() {
   });
   duel.on('error', (m) => toast(m.msg || '联机出错'));
   duel.on('closed', () => {
+    setEmoteDock(false);
     if (duel.status === 'matched') toast('与服务器断开连接');
   });
 }
@@ -347,6 +409,7 @@ function startSoloRun() {
   store.name = name;
   currentMode = 'solo';
   matchOrders = null;
+  setEmoteDock(false);
   // 「重新开业」只清店铺，等级和经验属于玩家档案，继续保留
   const prev = store.save || {};
   const level = prev.level || 1;
@@ -366,6 +429,7 @@ function continueRun() {
   store.name = ($('#player-name').value || '').trim() || store.name || randomName();
   currentMode = 'solo';
   matchOrders = null;
+  setEmoteDock(false);
   showScreen(null);
   game.startSolo({
     day: sv.day,
@@ -574,6 +638,7 @@ function startBotDuel() {
   currentMode = 'bot';
   showScreen(null);
   audio.start();
+  setEmoteDock(false);
   game.startDuel({ orders, target: 3, opponent: { name: '练习对手·阿铁' } });
   toast('练习赛：先出餐 3 单者胜');
 
@@ -646,9 +711,40 @@ function handleFinish(info) {
 }
 
 function onDuelResult(msg) {
+  setEmoteDock(false);
+
+  // 观战者的结果播报：不参与胜负，只播放结局
+  if (msg.spectated) {
+    clearInterval(botTimer);
+    currentMode = 'bot';
+    showScreen('screen-result');
+    const [a, b] = msg.players || [];
+    $('#result-title').textContent = `🏆 ${msg.winner || '—'} 获胜`;
+    $('#result-title').className = 'win';
+    $('#result-sub').textContent = msg.reason === 'surrender' ? '对手认输，比赛提前结束' : '观战结束，这就是本场的最终比分';
+    $('#result-versus').innerHTML = `
+      <div class="side ${a?.name === msg.winner ? 'me' : ''}">
+        <b>${escapeHtml(a?.name || '厨师')}</b>
+        <em>${a?.score ?? 0}</em>
+        <span>出餐 ${a?.served ?? 0} 单</span>
+      </div>
+      <div class="vs">VS</div>
+      <div class="side ${b?.name === msg.winner ? 'me' : ''}">
+        <b>${escapeHtml(b?.name || '厨师')}</b>
+        <em>${b?.score ?? 0}</em>
+        <span>出餐 ${b?.served ?? 0} 单</span>
+      </div>`;
+    $('#btn-again').hidden = true;
+    $('#btn-result-menu').textContent = '回到菜单';
+    audio.win();
+    return;
+  }
+
   clearInterval(botTimer);
   game.running = false;
   showScreen('screen-result');
+  $('#btn-again').hidden = false;
+  $('#btn-result-menu').textContent = '返回菜单';
 
   const you = msg.you || { served: 0, score: 0 };
   const opp = msg.opponent || { served: 0, score: 0 };
@@ -693,23 +789,176 @@ function onDuelResult(msg) {
 
 /* ------------------------------------------------------------------ 排行榜 */
 
-async function loadBoard(mode) {
+async function loadBoard() {
   const list = $('#board-list');
+  const line = $('#season-line');
   list.innerHTML = '<li class="empty">加载中…</li>';
+
+  const season = boardState.season;
+  if (line) {
+    line.innerHTML = season === 'all'
+      ? '历史总榜：<b>所有赛季</b>的战绩合并排名'
+      : `本赛季 <b>${seasonLabel(currentSeason())}</b> · 还剩 <b>${seasonDaysLeft()}</b> 天结算`;
+  }
+
   try {
-    const { rows } = await api.leaderboard(mode, 10);
+    const { rows } = await api.leaderboard(boardState.mode, 8, season);
     list.innerHTML = rows.length
-      ? rows.map((r, i) => `
+      ? rows
+        .map((r, i) => `
         <li class="${r.player === store.name ? 'me' : ''}">
           <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
-          <span class="name">${escapeHtml(r.player)}<small>第 ${r.day} 天 · ${r.orders} 单</small></span>
+          <span class="name">${escapeHtml(r.player)}<small>${
+            r.season && season === 'all' ? `${seasonLabel(r.season)} · ` : ''
+          }第 ${r.day} 天 · ${r.orders} 单${r.level ? ` · Lv.${r.level}` : ''}</small></span>
           <span class="score">${r.score}</span>
-        </li>`).join('')
-      : '<li class="empty">还没有战绩，去做第一个汉堡吧</li>';
+        </li>`)
+        .join('')
+      : `<li class="empty">${season === 'all' ? '还没有历史战绩' : '本赛季还没有战绩，去做第一个汉堡吧'}</li>`;
   } catch {
     list.innerHTML = '<li class="empty">排行榜加载失败（后端未启动？）</li>';
   }
 }
+
+/* ------------------------------------------------------------------ 观战 */
+
+async function loadWatch() {
+  const list = $('#watch-list');
+  const line = $('#watch-line');
+  list.innerHTML = '<li class="empty">正在查找…</li>';
+  try {
+    const data = await api.rooms();
+    if (line) {
+      line.innerHTML = data.rows?.length
+        ? `正在进行 <b>${data.rows.length}</b> 场对战 · 点「观战」围观，不影响双方比赛`
+        : '现在没有进行中的对战，先自己开一局练习赛试试';
+    }
+    renderWatchList(data.rows || []);
+  } catch {
+    if (line) line.textContent = '观战列表加载失败（后端未启动？）';
+    list.innerHTML = '<li class="empty">连接不上服务器</li>';
+  }
+}
+
+function renderWatchList(rows) {
+  const list = $('#watch-list');
+  if (!list) return;
+  if (!rows.length) {
+    list.innerHTML = '<li class="empty">现在没有人在对战，等等再来看看</li>';
+    return;
+  }
+  list.innerHTML = rows
+    .map((r) => {
+      const [a, b] = r.players || [];
+      const mm = Math.floor((r.elapsedMs || 0) / 60000);
+      const ss = String(Math.floor(((r.elapsedMs || 0) % 60000) / 1000)).padStart(2, '0');
+      return `<li>
+        <span class="vs-line"><b>${escapeHtml(a?.name || '厨师')}</b> vs <b>${escapeHtml(
+        b?.name || '厨师'
+      )}</b><i>${mm}:${ss} · 目标 ${r.target} 单</i></span>
+        <span class="mini-score">${a?.served ?? 0} : ${b?.served ?? 0}</span>
+        <span class="eye">👁 ${r.spectators ?? 0}</span>
+        <button class="btn btn--ghost" data-room="${escapeHtml(r.id)}" data-name="${escapeHtml(
+        a?.name || ''
+      )}">观战</button>
+      </li>`;
+    })
+    .join('');
+
+  $$('#watch-list [data-room]').forEach((btn) => {
+    btn.addEventListener('click', () => startSpectate(btn.dataset.room));
+  });
+}
+
+async function startSpectate(roomId) {
+  if (!roomId) return;
+  closeModals();
+  try {
+    await duel.connect(($('#player-name').value || '').trim() || store.name || randomName());
+  } catch (err) {
+    toast(`连不上对战服务器：${err.message}`);
+    return;
+  }
+  currentMode = 'spectate';
+  specState.room = roomId;
+  specState.players = [];
+  showScreen('screen-spectate');
+  duel.spectate(roomId);
+}
+
+function stopSpectate() {
+  if (duel.ws) duel.unspectate();
+  currentMode = 'bot';
+  setEmoteDock(false);
+  showScreen('screen-menu');
+  refreshMenuData();
+}
+
+function renderSpectate() {
+  const roomEl = $('#spec-room');
+  if (roomEl) roomEl.textContent = specState.room ? `· ${specState.room}` : '';
+  const countEl = $('#spec-count');
+  if (countEl) countEl.textContent = `${specState.spectators ?? 0} 人围观`;
+  const arena = $('#spec-arena');
+  if (!arena) return;
+  const players = specState.players.length ? specState.players : [{ name: '厨师', served: 0, score: 0 }, { name: '厨师', served: 0, score: 0 }];
+  const [a, b] = players;
+  const lead = (a.score || 0) === (b.score || 0) ? -1 : (a.score || 0) > (b.score || 0) ? 0 : 1;
+  const target = specState.target || 3;
+
+  const side = (p, idx) => {
+    const pips = Array.from({ length: target }, (_, i) =>
+      `<i class="${i < (p.served || 0) ? 'on' : ''}"></i>`).join('');
+    return `<div class="spec-side ${lead === idx ? 'lead' : ''}">
+      <div class="who"><b>${escapeHtml(p.name || '厨师')}</b>${lead === idx ? '<em>领先</em>' : ''}</div>
+      <div class="big">${p.score || 0}</div>
+      <div class="pips">${pips}</div>
+      <div class="sub"><span>出餐 ${p.served || 0}/${target}</span><span>${
+        (p.served || 0) >= target ? '已完成' : '进行中'
+      }</span></div>
+    </div>`;
+  };
+
+  arena.innerHTML = `${side(a, 0)}<div class="spec-vs">VS</div>${side(b, 1)}`;
+}
+
+/* ------------------------------------------------------------------ 表情 */
+
+function buildEmotePanel() {
+  const panel = $('#emote-panel');
+  const row = $('#spec-emotes');
+  const buttons = EMOTES.map((e) => `<button data-e="${e}">${e}</button>`).join('');
+  if (panel) panel.innerHTML = buttons;
+  if (row) row.innerHTML = buttons;
+
+  $$('#emote-panel [data-e], #spec-emotes [data-e]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      duel.emote(btn.dataset.e);
+      pushEmote('你', btn.dataset.e);
+      if (btn.closest('#emote-panel')) $('#emote-panel').hidden = true;
+    });
+  });
+}
+
+function setEmoteDock(on) {
+  const dock = $('#emote-dock');
+  if (!dock) return;
+  dock.hidden = !on;
+  if (!on) $('#emote-panel').hidden = true;
+}
+
+function pushEmote(from, emoji) {
+  const feed = $('#emote-feed');
+  if (!feed || !emoji) return;
+  const el = document.createElement('div');
+  el.className = 'emote-bubble';
+  el.innerHTML = `<span>${emoji}</span><b>${escapeHtml(from)}</b>`;
+  feed.appendChild(el);
+  setTimeout(() => el.remove(), 2700);
+  while (feed.children.length > 6) feed.firstElementChild.remove();
+}
+
+/* ------------------------------------------------------------------ 菜单数据 */
 
 async function refreshMenuData() {
   try {
