@@ -80,6 +80,12 @@ async function boot() {
     return;
   }
 
+  // 画布也要用到 Baloo 2，先主动触发字体加载
+  if (document.fonts?.load) {
+    document.fonts.load('700 16px "Baloo 2"');
+    document.fonts.load('800 16px "Baloo 2"');
+  }
+
   $('#player-name').value = store.name || randomName();
   game.quality = localStorage.getItem('burgeria.quality') === 'low' ? 0.5 : 1;
   stage.quality = game.quality;

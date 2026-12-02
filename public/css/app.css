@@ -1,3 +1,22 @@
+/* Baloo 2 — Google Fonts，SIL Open Font License 1.1，仅拉丁子集，中文回落系统字体 */
+@font-face {
+  font-family: "Baloo 2";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/Baloo2-700-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122;
+}
+
+@font-face {
+  font-family: "Baloo 2";
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url("../fonts/Baloo2-800-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122;
+}
+
 :root {
   --bg: #120c0e;
   --ink: #f7ecdc;
@@ -10,7 +29,7 @@
   --panel: rgba(24, 17, 19, 0.82);
   --edge: rgba(255, 196, 120, 0.16);
   --radius: 20px;
-  --sans: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --sans: "Baloo 2", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
 }
 
 * { box-sizing: border-box; }

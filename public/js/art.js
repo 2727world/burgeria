@@ -46,7 +46,8 @@ export function panel(ctx, x, y, w, h, { r = 18, fill = PALETTE.panel, edge = PA
 
 export function text(ctx, str, x, y, { size = 16, color = PALETTE.text, weight = 500, align = 'left', baseline = 'middle', font = '' } = {}) {
   ctx.save();
-  ctx.font = `${weight} ${size}px ${font || '"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif'}`;
+  // Baloo 2 来自 Google Fonts（SIL OFL 1.1），只含拉丁字形，中文自动回落到系统字体
+  ctx.font = `${weight} ${size}px ${font || '"Baloo 2","Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif'}`;
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = baseline;
