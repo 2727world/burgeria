@@ -972,7 +972,7 @@ export class Game {
         pl.x + pl.w / 2, pl.y + pl.h / 2, pl.w * 0.72
       );
       vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(1, 'rgba(12,7,8,0.6)');
+      vg.addColorStop(1, 'rgba(12,7,8,0.42)');
       ctx.fillStyle = vg;
       ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
     } else {
@@ -1043,41 +1043,62 @@ export class Game {
       }
 
       if (!patty) {
-        text(ctx, '空位', cx, cy + 2, { size: 11, color: 'rgba(200,180,160,0.35)', align: 'center' });
+        text(ctx, '空位', cx, cy - 20, { size: 11, color: 'rgba(200,180,160,0.4)', align: 'center' });
       } else {
         if (!use3d) {
           const cook = patty.flipped ? patty.b : patty.a;
           drawPatty(ctx, cx, cy, 40, { cook, flipped: patty.flipped });
         }
         const info = donenessLabel(patty.flipped ? Math.min(patty.a, patty.b) : patty.a);
-        text(ctx, info.label, cx, cy - 38, { size: 13, color: info.color, align: 'center', weight: 700 });
+        text(ctx, info.label, cx, cy - (use3d ? 54 : 38), {
+          size: 13, color: info.color, align: 'center', weight: 700,
+        });
 
-        // 双面熟度弧
-        ctx.save();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 50, Math.PI * 1.05, Math.PI * 1.95);
-        ctx.stroke();
-        ctx.strokeStyle = patty.a > 1.06 ? PALETTE.bad : PALETTE.good;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 50, Math.PI * 1.05, Math.PI * 1.05 + Math.PI * 0.9 * clamp(patty.a / 1.2, 0, 1));
-        ctx.stroke();
-        if (patty.flipped) {
+        if (use3d) {
+          // 3D 下肉饼本身是网格，熟度改成两条贴在饼下方的细进度条，不抢画面
+          const bar = (v, y, color) => {
+            ctx.save();
+            roundRect(ctx, cx - 26, y, 52, 4, 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            ctx.fill();
+            ctx.globalAlpha = 0.8;
+            roundRect(ctx, cx - 26, y, 52 * clamp(v / 1.2, 0, 1), 4, 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.restore();
+          };
+          bar(patty.a, cy + 4, patty.a > 1.06 ? PALETTE.bad : PALETTE.good);
+          if (patty.flipped) bar(patty.b, cy + 12, patty.b > 1.06 ? PALETTE.bad : '#9fdcff');
+        } else {
+          // 双面熟度弧
+          ctx.save();
+          ctx.lineWidth = 4;
           ctx.strokeStyle = 'rgba(255,255,255,0.15)';
           ctx.beginPath();
-          ctx.arc(cx, cy, 58, Math.PI * 1.05, Math.PI * 1.95);
+          ctx.arc(cx, cy, 50, Math.PI * 1.05, Math.PI * 1.95);
           ctx.stroke();
-          ctx.strokeStyle = patty.b > 1.06 ? PALETTE.bad : '#9fdcff';
+          ctx.strokeStyle = patty.a > 1.06 ? PALETTE.bad : PALETTE.good;
           ctx.beginPath();
-          ctx.arc(cx, cy, 58, Math.PI * 1.05, Math.PI * 1.05 + Math.PI * 0.9 * clamp(patty.b / 1.2, 0, 1));
+          ctx.arc(cx, cy, 50, Math.PI * 1.05, Math.PI * 1.05 + Math.PI * 0.9 * clamp(patty.a / 1.2, 0, 1));
           ctx.stroke();
+          if (patty.flipped) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 58, Math.PI * 1.05, Math.PI * 1.95);
+            ctx.stroke();
+            ctx.strokeStyle = patty.b > 1.06 ? PALETTE.bad : '#9fdcff';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 58, Math.PI * 1.05, Math.PI * 1.05 + Math.PI * 0.9 * clamp(patty.b / 1.2, 0, 1));
+            ctx.stroke();
+          }
+          ctx.restore();
         }
-        ctx.restore();
 
         const q = this.pattyQuality(patty);
         if (patty.flipped && q > 0.55) {
-          text(ctx, '熟了，点它出餐', cx, cy + 44, { size: 10, color: 'rgba(180,255,200,0.65)', align: 'center' });
+          text(ctx, '熟了，点它出餐', cx, cy + (use3d ? 34 : 44), {
+            size: 10, color: 'rgba(180,255,200,0.65)', align: 'center',
+          });
         }
       }
 
