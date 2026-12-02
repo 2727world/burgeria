@@ -206,7 +206,10 @@ export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
       ctx.lineWidth = 4;
       for (let i = 0; i < 3; i += 1) {
         ctx.beginPath();
-        ctx.ellipse(cx, baseY - h * 0.45, w * 0.36 - i * 7, h * 0.55 - i * 2, 0, 0.15, Math.PI - 0.15);
+        // 小尺寸（小票上的迷你汉堡）下也要保证半径为正
+        const rx = Math.max(1, w * 0.36 * (1 - i * 0.22));
+        const ry = Math.max(0.8, h * 0.55 * (1 - i * 0.2));
+        ctx.ellipse(cx, baseY - h * 0.45, rx, ry, 0, 0.15, Math.PI - 0.15);
         ctx.stroke();
       }
       break;

@@ -363,14 +363,200 @@ export function drawDecor(ctx, id, x, y, s = 1) {
   ctx.restore();
 }
 
-/** 商店里的小图标 */
-export function drawDecorIcon(ctx, id, cx, cy, size = 64) {
+/** 商店里的小图标（专门画的紧凑版，不复用大图） */
+export function drawShopIcon(ctx, id, cx, cy, s = 64) {
+  const u = s / 64; // 以 64 为基准
   ctx.save();
   ctx.translate(cx, cy);
-  const s = size / 150;
-  ctx.scale(s, s);
-  ctx.translate(0, 70);
-  drawDecor(ctx, id, 0, 0, 1);
+  ctx.scale(u, u);
+  switch (id) {
+    case 'plaid': {
+      ctx.fillStyle = '#d8cec0';
+      roundRect(ctx, -26, -18, 52, 36, 5);
+      ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, -26, -18, 52, 36, 5);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(206,80,72,0.85)';
+      for (let i = -3; i <= 3; i += 1) ctx.fillRect(-30 + i * 14, -20, 8, 42);
+      ctx.fillStyle = 'rgba(206,80,72,0.45)';
+      for (let i = -3; i <= 3; i += 1) ctx.fillRect(-30, -20 + i * 12, 62, 6);
+      ctx.restore();
+      break;
+    }
+    case 'plant': {
+      ctx.fillStyle = '#a8613f';
+      ctx.beginPath();
+      ctx.moveTo(-13, -4);
+      ctx.lineTo(13, -4);
+      ctx.lineTo(9, 20);
+      ctx.lineTo(-9, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#3f7d3a';
+      for (let i = 0; i < 4; i += 1) {
+        const a = -Math.PI / 2 + (i - 1.5) * 0.55;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * 15, -14 + Math.sin(a) * 12, 10, 6.5, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'poster': {
+      ctx.fillStyle = '#f3e3c8';
+      roundRect(ctx, -18, -24, 36, 46, 4);
+      ctx.fill();
+      ctx.fillStyle = '#d59a4f';
+      ctx.beginPath();
+      ctx.arc(0, -8, 12, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8b4a2f';
+      roundRect(ctx, -12, -8, 24, 5, 2);
+      ctx.fill();
+      ctx.fillStyle = '#7cc85c';
+      roundRect(ctx, -11, -2, 22, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = '#6b4a32';
+      ctx.fillRect(-10, 8, 20, 3);
+      ctx.fillRect(-10, 14, 14, 3);
+      break;
+    }
+    case 'rug': {
+      ctx.fillStyle = '#7d3b46';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 28, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,210,160,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 20, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'register': {
+      ctx.fillStyle = '#c9a24a';
+      roundRect(ctx, -20, -6, 40, 24, 5);
+      ctx.fill();
+      ctx.fillStyle = '#efd28a';
+      roundRect(ctx, -16, -20, 32, 14, 4);
+      ctx.fill();
+      ctx.fillStyle = '#2b2018';
+      roundRect(ctx, -11, -17, 22, 8, 2);
+      ctx.fill();
+      ctx.fillStyle = '#8c6b28';
+      for (let i = 0; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.arc(-11 + i * 11, 6, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'lamp': {
+      ctx.strokeStyle = '#3a2c24';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -26);
+      ctx.lineTo(0, -12);
+      ctx.stroke();
+      ctx.fillStyle = '#e8b268';
+      ctx.beginPath();
+      ctx.moveTo(-15, -2);
+      ctx.lineTo(15, -2);
+      ctx.lineTo(9, -13);
+      ctx.lineTo(-9, -13);
+      ctx.closePath();
+      ctx.fill();
+      const lg = ctx.createRadialGradient(0, 0, 2, 0, 16, 26);
+      lg.addColorStop(0, 'rgba(255,214,140,0.35)');
+      lg.addColorStop(1, 'rgba(255,214,140,0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.moveTo(-13, 0);
+      ctx.lineTo(13, 0);
+      ctx.lineTo(24, 24);
+      ctx.lineTo(-24, 24);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'jukebox': {
+      const g = ctx.createLinearGradient(-14, -22, 14, 20);
+      g.addColorStop(0, '#c45a4a');
+      g.addColorStop(1, '#7a3131');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(-14, 20);
+      ctx.lineTo(-13, -8);
+      ctx.quadraticCurveTo(0, -26, 13, -8);
+      ctx.lineTo(14, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(0, -8, 9, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(20,12,10,0.6)';
+      ctx.beginPath();
+      ctx.arc(0, -8, 6, Math.PI, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'neon': {
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,90,140,0.9)';
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#ff6b9d';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-24, 10);
+      ctx.lineTo(-24, -10);
+      ctx.quadraticCurveTo(-24, -20, -14, -20);
+      ctx.quadraticCurveTo(-4, -20, -4, -10);
+      ctx.lineTo(-4, 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,190,120,0.95)';
+      ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('BURGER', 2, -2);
+      ctx.restore();
+      break;
+    }
+    case 'window': {
+      ctx.fillStyle = '#3c506e';
+      roundRect(ctx, -22, -22, 44, 44, 5);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,220,160,0.25)';
+      roundRect(ctx, -19, -19, 38, 38, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#3a2c26';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.lineTo(0, 20);
+      ctx.moveTo(-20, 0);
+      ctx.lineTo(20, 0);
+      ctx.stroke();
+      break;
+    }
+    case 'booth': {
+      ctx.fillStyle = '#7a3b45';
+      roundRect(ctx, -26, -22, 52, 16, 6);
+      ctx.fill();
+      ctx.fillStyle = '#a4475a';
+      roundRect(ctx, -22, -8, 44, 10, 4);
+      ctx.fill();
+      ctx.fillStyle = '#8a5a3a';
+      roundRect(ctx, -16, 6, 32, 8, 3);
+      ctx.fill();
+      ctx.fillStyle = '#5e2b34';
+      roundRect(ctx, -26, 16, 52, 6, 3);
+      ctx.fill();
+      break;
+    }
+    default:
+      break;
+  }
   ctx.restore();
 }
 
