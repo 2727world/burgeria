@@ -1,0 +1,1100 @@
+/**
+ * 游戏核心：订单队列 / 烤制 / 装配 / 评分 / 天数循环 / 对战模式
+ * 坐标系统一为 1280×760 的逻辑分辨率。
+ */
+import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF } from './shared/recipes.js';
+import {
+  PALETTE, roundRect, panel, text, drawLayer, drawMiniBurger, drawIcon,
+  drawPatty, drawCustomer, layerName,
+} from './art.js';
+
+export const VIEW = { W: 1280, H: 760 };
+
+const L = {
+  hud: { x: 0, y: 0, w: VIEW.W, h: 64 },
+  tickets: { x: 18, y: 78, w: 296, h: 664 },
+  grill: { x: 330, y: 78, w: 572, h: 258 },
+  tray: { x: 330, y: 346, w: 572, h: 80 },
+  assembly: { x: 330, y: 440, w: 572, h: 302 },
+  side: { x: 916, y: 78, w: 346, h: 664 },
+  plate: { x: 346, y: 108, w: 540, h: 214 },
+  board: { x: 348, y: 476, w: 536, h: 246 },
+  serveBtn: { x: 932, y: 664, w: 314, h: 62 },
+};
+
+const COOK_TIME = 6.4;        // 单面烤熟所需秒数
+const MAX_STACK = 12;
+const MAX_QUEUE = 3;
+const GRILL_SLOTS = 4;
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/** 单面熟度 → 0~1 质量 */
+function sideQuality(p) {
+  if (p < 0.5) return (p / 0.5) * 0.4;
+  if (p < 0.78) return 0.4 + ((p - 0.5) / 0.28) * 0.56;
+  if (p <= 1.03) return 1;
+  return Math.max(0, 1 - (p - 1.03) * 2.6);
+}
+
+function donenessLabel(p) {
+  if (p < 0.32) return { label: '生', color: '#ff9f9f' };
+  if (p < 0.62) return { label: '半熟', color: '#ffc46b' };
+  if (p < 0.82) return { label: '刚好', color: PALETTE.good };
+  if (p <= 1.06) return { label: '完美', color: PALETTE.good };
+  if (p < 1.3) return { label: '过火', color: '#ffab6b' };
+  return { label: '焦了', color: PALETTE.bad };
+}
+
+export class Game {
+  constructor({ audio, onDayEnd, onServe, onFinish, onToast } = {}) {
+    this.audio = audio;
+    this.onDayEnd = onDayEnd || (() => {});
+    this.onServe = onServe || (() => {});
+    this.onFinish = onFinish || (() => {});
+    this.onToast = onToast || (() => {});
+
+    this.reset();
+    this.hits = [];
+    this.pointer = { x: -1, y: -1, down: false };
+    this.time = 0;
+    this.fx = { heat: 0.3, chroma: 0.5, shake: 0, flash: 0, flashColor: [1, 0.8, 0.5], mood: 0.5 };
+  }
+
+  reset() {
+    this.mode = 'solo';
+    this.running = false;
+    this.day = 1;
+    this.money = 0;
+    this.rep = 72;
+    this.combo = 0;
+    this.bestCombo = 0;
+    this.served = 0;
+    this.lost = 0;
+    this.scoreSum = 0;
+    this.perfects = 0;
+    this.target = 5;
+    this.queue = [];
+    this.pending = [];
+    this.spawnDelay = 0.4;
+    this.grill = Array.from({ length: GRILL_SLOTS }, () => null);
+    this.tray = [];
+    this.stack = [];
+    this.selected = 0;
+    this.effects = [];
+    this.particles = [];
+    this.dayOver = false;
+    this.startedAt = 0;
+    this.elapsed = 0;
+    this.upgrades = { fastGrill: false, warmLamp: false, secretSauce: false };
+    this.duel = null;
+    this.lastResult = null;
+    this.hint = '';
+    this.hintLife = 0;
+    this.sizzleTimer = 0;
+    this.pattySeq = 0;
+    this.newOrderPulse = 0;
+  }
+
+  /* ------------------------------------------------------------ 启动 */
+
+  startSolo({ day = 1, money = 0, rep = 72, upgrades = {} } = {}) {
+    const carryMoney = money;
+    const carryRep = rep;
+    this.reset();
+    this.mode = 'solo';
+    this.day = day;
+    this.money = carryMoney;
+    this.rep = carryRep;
+    this.upgrades = { ...this.upgrades, ...upgrades };
+    this.target = clamp(4 + day, 5, 14);
+    const seed = (Date.now() ^ (day * 7919)) >>> 0;
+    this.pending = makeOrderSeries(seed, this.target + 4, { day });
+    this.running = true;
+    this.startedAt = performance.now();
+    this.newOrderPulse = 1;
+  }
+
+  startDuel({ orders, target, opponent }) {
+    const carry = { money: this.money, rep: this.rep, upgrades: this.upgrades };
+    this.reset();
+    this.mode = 'duel';
+    this.money = carry.money;
+    this.rep = carry.rep;
+    this.upgrades = carry.upgrades;
+    this.target = target || orders.length;
+    this.pending = orders.map((o) => ({ ...o, patience: Math.max(30000, o.patience) }));
+    this.duel = {
+      opponent: { name: opponent?.name || '对手', served: 0, score: 0 },
+      you: { served: 0, score: 0 },
+      target: this.target,
+      lastScore: 0,
+      opponentLastScore: 0,
+    };
+    this.running = true;
+    this.startedAt = performance.now();
+    this.newOrderPulse = 1;
+  }
+
+  /* ------------------------------------------------------------ 订单 */
+
+  spawnOrder() {
+    if (this.queue.length >= MAX_QUEUE) return;
+    if (!this.pending.length) return;
+    if (this.served + this.lost + this.queue.length >= this.target) return;
+    const base = this.pending.shift();
+    const lamp = 1 + (this.upgrades.warmLamp ? 0.35 : 0);
+    this.queue.push({
+      ...base,
+      patience: base.patience * lamp,
+      patienceLeft: base.patience * lamp,
+      maxPatience: base.patience * lamp,
+      state: 'waiting',
+      bornAt: this.elapsed,
+      mood: 1,
+    });
+    this.newOrderPulse = 1;
+  }
+
+  get activeOrder() {
+    return this.queue[clamp(this.selected, 0, Math.max(0, this.queue.length - 1))] || null;
+  }
+
+  /* ------------------------------------------------------------ 烤台 */
+
+  addRawPatty() {
+    const idx = this.grill.findIndex((s) => s === null);
+    if (idx < 0) {
+      this.flashHint('烤台满了');
+      this.audio.error();
+      return;
+    }
+    this.pattySeq += 1;
+    this.grill[idx] = { id: this.pattySeq, a: 0, b: 0, active: 0, flipped: false, born: this.elapsed };
+    this.audio.click();
+  }
+
+  clickGrillSlot(i) {
+    const patty = this.grill[i];
+    if (!patty) {
+      this.addRawPatty();
+      return;
+    }
+    const pA = patty.a;
+    const pB = patty.flipped ? patty.b : null;
+    const q = this.pattyQuality(patty);
+
+    if (!patty.flipped) {
+      patty.flipped = true;
+      patty.active = 1;
+      this.audio.flip();
+      this.popText(`翻面！`, L.plate.x + 60 + i * 135, L.plate.y + 30, PALETTE.gold, 16, 0.8);
+      this.fx.shake = Math.max(this.fx.shake, 0.25);
+      return;
+    }
+
+    if (q < 0.2) {
+      this.grill[i] = null;
+      this.audio.burn();
+      this.popText('焦了，丢掉', L.plate.x + 60 + i * 135, L.plate.y + 30, PALETTE.bad, 16, 0.9);
+      this.fx.shake = Math.max(this.fx.shake, 0.4);
+      this.fx.flash = 0.25;
+      this.fx.flashColor = [1, 0.3, 0.2];
+      return;
+    }
+
+    if (this.tray.length >= 4) {
+      this.flashHint('保温盘满了');
+      return;
+    }
+    this.grill[i] = null;
+    this.tray.push({ id: patty.id, quality: q, cook: patty.b });
+    this.audio.ready();
+    if (q > 0.92) this.popText('完美肉饼', L.plate.x + 60 + i * 135, L.plate.y + 24, PALETTE.good, 16, 0.9);
+    else this.popText('出餐', L.plate.x + 60 + i * 135, L.plate.y + 24, PALETTE.text, 15, 0.7);
+  }
+
+  pattyQuality(patty) {
+    const qa = sideQuality(patty.a);
+    const qb = patty.flipped ? sideQuality(patty.b) : 0;
+    return (qa + qb) / 2;
+  }
+
+  /* ------------------------------------------------------------ 装配 */
+
+  pushLayer(type, extra = {}) {
+    if (this.stack.length >= MAX_STACK) {
+      this.flashHint('汉堡太高了');
+      return;
+    }
+    this.stack.push({ type, ...extra });
+    this.audio.add();
+  }
+
+  undo() {
+    if (!this.stack.length) return;
+    this.stack.pop();
+    this.audio.click();
+  }
+
+  clearStack() {
+    if (!this.stack.length) return;
+    this.stack = [];
+    this.audio.click();
+  }
+
+  takeTray(i) {
+    const patty = this.tray[i];
+    if (!patty) return;
+    this.tray.splice(i, 1);
+    this.pushLayer('patty', { quality: patty.quality, cook: patty.cook });
+  }
+
+  /* ------------------------------------------------------------ 出餐 */
+
+  serve() {
+    const order = this.activeOrder;
+    if (!order) return;
+    if (!this.stack.length) {
+      this.flashHint('先做个汉堡吧');
+      this.audio.error();
+      return;
+    }
+
+    const need = stackOf(order.recipe);
+    const got = this.stack.map((l) => l.type);
+    const exact = need.length === got.length && need.every((t, i) => t === got[i]);
+    const match = lcsLength(need, got) / Math.max(need.length, got.length, 1);
+    const patties = this.stack.filter((l) => l.type === 'patty');
+    const pattyQ = patties.length ? patties.reduce((s, p) => s + (p.quality ?? 0), 0) / patties.length : 0;
+    const timeRatio = clamp(order.patienceLeft / order.maxPatience, 0, 1);
+
+    const seqScore = exact ? 56 : 56 * Math.pow(match, 1.7);
+    const pattyScore = 26 * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
+    const speedScore = 18 * timeRatio;
+    let score = Math.round(clamp(seqScore + pattyScore + speedScore, 0, 100));
+
+    const typo = this.stack.length !== need.length || patties.length !== order.pattyCount;
+    if (exact && typo) score = Math.min(score, 78);
+    if (!exact) score = Math.min(score, 74);
+
+    const tipMult = 1 + (this.upgrades.secretSauce ? 0.5 : 0);
+    const pay = Math.round(8 + order.reward * (0.35 + score / 100) * tipMult);
+    this.money += pay;
+    this.served += 1;
+    this.scoreSum += score;
+    if (score >= 95) this.perfects += 1;
+    if (score >= 85) {
+      this.combo += 1;
+      this.bestCombo = Math.max(this.bestCombo, this.combo);
+      this.audio.perfect();
+    } else {
+      this.combo = 0;
+    }
+    this.rep = clamp(this.rep + (score >= 85 ? 1.4 : score >= 60 ? 0.5 : -1.8), 0, 100);
+
+    this.lastResult = { score, exact, pay, order, need, got };
+
+    // 视觉反馈
+    const boardCx = L.board.x + L.board.w / 2;
+    this.popText(`+¥${pay}`, boardCx, L.board.y + 40, PALETTE.gold, 30, 1.2);
+    this.popText(`${score} 分`, boardCx, L.board.y + 78, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
+    if (exact && score >= 95) this.popText('完美出餐！', boardCx, L.board.y + 116, PALETTE.gold, 26, 1.5);
+    else if (!exact) this.popText('配料顺序不对', boardCx, L.board.y + 116, PALETTE.bad, 18, 1.3);
+
+    this.fx.flash = exact && score >= 85 ? 0.5 : 0.22;
+    this.fx.flashColor = exact && score >= 85 ? [1, 0.85, 0.4] : [1, 0.45, 0.3];
+    this.fx.shake = Math.max(this.fx.shake, exact ? 0.5 : 0.9);
+    this.audio.money();
+
+    for (let i = 0; i < 14; i += 1) {
+      this.particles.push({
+        x: boardCx + (Math.random() - 0.5) * 120,
+        y: L.board.y + 60,
+        vx: (Math.random() - 0.5) * 220,
+        vy: -Math.random() * 240 - 60,
+        life: 0.9,
+        max: 0.9,
+        color: i % 2 ? PALETTE.gold : '#fff2d0',
+        size: 3 + Math.random() * 3,
+      });
+    }
+
+    this.queue.splice(this.queue.indexOf(order), 1);
+    this.selected = 0;
+    this.stack = [];
+    this.spawnDelay = 0.5;
+
+    if (this.mode === 'duel' && this.duel) {
+      this.duel.you.served = this.served;
+      this.duel.you.score += score;
+      this.duel.lastScore = score;
+      this.onServe({
+        served: this.served,
+        score: this.duel.you.score,
+        lastScore: score,
+        total: this.target,
+      });
+      if (this.served >= this.target) {
+        this.running = false;
+        this.onFinish({ served: this.served, score: this.duel.you.score });
+      }
+    }
+  }
+
+  customerLeave(order) {
+    this.lost += 1;
+    this.combo = 0;
+    this.rep = clamp(this.rep - 6, 0, 100);
+    this.audio.error();
+    this.fx.flash = 0.35;
+    this.fx.flashColor = [1, 0.25, 0.2];
+    this.flashHint(`${order.customer.name} 等太久，走了`);
+    const idx = this.queue.indexOf(order);
+    if (idx >= 0) this.queue.splice(idx, 1);
+    this.selected = 0;
+    if (this.mode === 'duel' && this.duel) {
+      this.duel.you.score = Math.max(0, this.duel.you.score - 8);
+    }
+  }
+
+  /* ------------------------------------------------------------ 更新 */
+
+  update(dt) {
+    this.time += dt;
+    this.fx.shake = Math.max(0, this.fx.shake - dt * 3.2);
+    this.fx.flash = Math.max(0, this.fx.flash - dt * 2.4);
+    this.newOrderPulse = Math.max(0, this.newOrderPulse - dt * 2);
+    this.hintLife = Math.max(0, this.hintLife - dt);
+
+    if (!this.running) {
+      this.fx.heat = lerp(this.fx.heat, 0.25, dt * 3);
+      this.audio.setSizzle(0);
+      this.updateEffects(dt);
+      return;
+    }
+
+    this.elapsed += dt;
+    const cookRate = (1 / COOK_TIME) * (this.upgrades.fastGrill ? 1.45 : 1);
+    let cookingCount = 0;
+
+    for (const patty of this.grill) {
+      if (!patty) continue;
+      cookingCount += 1;
+      if (patty.active === 0) patty.a = Math.min(1.8, patty.a + dt * cookRate);
+      else patty.b = Math.min(1.8, patty.b + dt * cookRate);
+    }
+
+    // 排队与耐心
+    this.spawnDelay -= dt;
+    if (this.spawnDelay <= 0) {
+      this.spawnOrder();
+      this.spawnDelay = 0.8;
+    }
+
+    for (const order of [...this.queue]) {
+      if (order.state !== 'waiting') continue;
+      order.patienceLeft -= dt * 1000;
+      const ratio = order.patienceLeft / order.maxPatience;
+      order.mood = clamp(ratio, 0, 1);
+      if (order.patienceLeft <= 0) this.customerLeave(order);
+    }
+
+    // 烤盘滋啦声
+    this.sizzleTimer -= dt;
+    if (this.sizzleTimer <= 0) {
+      this.audio.setSizzle(cookingCount / GRILL_SLOTS);
+      this.sizzleTimer = 0.25;
+      if (cookingCount > 0) {
+        for (let i = 0; i < cookingCount; i += 1) {
+          if (Math.random() < 0.6) this.addSmoke(i);
+        }
+      }
+    }
+
+    // 烤盘热度 → 着色器
+    const targetHeat = 0.25 + (cookingCount / GRILL_SLOTS) * 1.15;
+    this.fx.heat = lerp(this.fx.heat, targetHeat, dt * 2);
+    this.fx.chroma = 0.45 + this.fx.shake * 2.6 + (this.stack.length > 0 ? 0.15 : 0);
+
+    this.updateEffects(dt);
+
+    // 一天结束
+    if (!this.dayOver && this.queue.length === 0 && this.mode === 'solo' &&
+        this.served + this.lost >= this.target) {
+      this.dayOver = true;
+      this.running = false;
+      this.onDayEnd(this.summary());
+    }
+  }
+
+  summary() {
+    return {
+      day: this.day,
+      money: this.money,
+      rep: Math.round(this.rep),
+      served: this.served,
+      lost: this.lost,
+      score: this.scoreSum,
+      bestCombo: this.bestCombo,
+      perfects: this.perfects,
+      accuracy: this.served ? this.scoreSum / this.served / 100 : 0,
+      durationMs: Math.round(this.elapsed * 1000),
+      upgrades: Object.entries(this.upgrades).filter(([, v]) => v).map(([k]) => k),
+    };
+  }
+
+  addSmoke(slot) {
+    const cx = this.slotX(slot);
+    this.particles.push({
+      x: cx + (Math.random() - 0.5) * 40,
+      y: L.plate.y + 120,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -30 - Math.random() * 30,
+      life: 1.4,
+      max: 1.4,
+      color: 'rgba(255,235,210,0.5)',
+      size: 12 + Math.random() * 14,
+      smoke: true,
+    });
+  }
+
+  updateEffects(dt) {
+    for (const e of this.effects) {
+      e.life -= dt;
+      e.y += (e.vy || 0) * dt;
+    }
+    this.effects = this.effects.filter((e) => e.life > 0);
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += (p.smoke ? 12 : 240) * dt;
+      p.vx *= 0.99;
+    }
+    this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  popText(str, x, y, color, size = 18, life = 1) {
+    this.effects.push({ str, x, y, color, size, life, max: life, vy: -34 });
+  }
+
+  flashHint(str) {
+    this.hint = str;
+    this.hintLife = 2.2;
+    this.onToast?.(str);
+  }
+
+  slotX(i) {
+    const pad = 18;
+    const usable = L.plate.w - pad * 2;
+    return L.plate.x + pad + usable * ((i + 0.5) / GRILL_SLOTS);
+  }
+
+  /* ------------------------------------------------------------ 渲染 */
+
+  render(ctx) {
+    this.hits = [];
+    const shakeAmp = this.fx.shake * 7;
+    ctx.save();
+    if (shakeAmp > 0.2) {
+      ctx.translate(
+        Math.sin(this.time * 61) * shakeAmp,
+        Math.cos(this.time * 53) * shakeAmp
+      );
+    }
+    this.drawHud(ctx);
+    this.drawTickets(ctx);
+    this.drawGrill(ctx);
+    this.drawTray(ctx);
+    this.drawAssembly(ctx);
+    this.drawSide(ctx);
+    this.drawParticles(ctx);
+    this.drawEffects(ctx);
+    ctx.restore();
+    this.drawHint(ctx);
+  }
+
+  drawHud(ctx) {
+    const { hud } = L;
+    const g = ctx.createLinearGradient(0, 0, 0, hud.h);
+    g.addColorStop(0, 'rgba(12,8,9,0.88)');
+    g.addColorStop(1, 'rgba(12,8,9,0.10)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, hud.w, hud.h);
+
+    // logo
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,140,50,0.65)';
+    ctx.shadowBlur = 18;
+    text(ctx, 'BURGERIA', 26, 28, { size: 24, weight: 800, color: PALETTE.accent });
+    ctx.restore();
+    text(ctx, '汉堡工坊', 26, 48, { size: 11, color: PALETTE.muted, weight: 500 });
+
+    // 进度
+    if (this.mode === 'duel' && this.duel) {
+      const bw = 168;
+      text(ctx, `对战 · 先出餐 ${this.duel.target} 单者胜`, 300, 17, { size: 11, color: PALETTE.muted });
+      this.progressBar(ctx, 300, 32, bw, 9, this.served / this.duel.target, PALETTE.accent,
+        `你 ${this.duel.you.score} 分`);
+      this.progressBar(ctx, 500, 32, bw, 9, this.duel.opponent.served / this.duel.target, '#7bb0ff',
+        `${this.duel.opponent.name} ${this.duel.opponent.score} 分`);
+    } else {
+      text(ctx, `第 ${this.day} 天`, 300, 17, { size: 11, color: PALETTE.muted });
+      this.progressBar(ctx, 300, 32, 238, 9, (this.served + this.lost) / this.target, PALETTE.accent,
+        `顾客 ${this.served} / ${this.target}`);
+    }
+
+    // 数值
+    this.chip(ctx, 700, 18, 196, 30, `¥ ${this.money}`, PALETTE.gold, `${Math.round(this.rep)} 声望`);
+    if (this.combo > 1) this.chip(ctx, 906, 18, 92, 30, `x${this.combo}`, '#ff9c4a');
+
+    // 小按钮
+    this.hudButton(ctx, 1108, 14, 46, 34, this.audio.enabled ? '🔊' : '🔇', 'toggleAudio');
+    this.hudButton(ctx, 1160, 14, 46, 34, '✕', 'quit');
+  }
+
+  hudButton(ctx, x, y, w, h, label, id) {
+    const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
+    roundRect(ctx, x, y, w, h, 10);
+    ctx.fillStyle = hover ? 'rgba(255,180,90,0.22)' : 'rgba(255,255,255,0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,140,0.18)';
+    ctx.stroke();
+    text(ctx, label, x + w / 2, y + h / 2 + 1, { size: 15, align: 'center' });
+    this.hits.push({ id, x, y, w, h });
+  }
+
+  chip(ctx, x, y, w, h, label, color, sub) {
+    roundRect(ctx, x, y, w, h, 9);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.stroke();
+    text(ctx, label, x + 12, y + h / 2 + 1, { size: 13, color, weight: 700 });
+    if (sub) text(ctx, sub, x + w - 12, y + h / 2 + 1, { size: 11, color: PALETTE.muted, align: 'right' });
+  }
+
+  progressBar(ctx, x, y, w, h, ratio, color, label) {
+    roundRect(ctx, x, y, w, h, h / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fill();
+    const fw = clamp(ratio, 0, 1) * w;
+    if (fw > 2) {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, color);
+      g.addColorStop(1, '#fff0c0');
+      roundRect(ctx, x, y, fw, h, h / 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    if (label) text(ctx, label, x + w + 10, y + h / 2 + 1, { size: 11, color: PALETTE.muted });
+  }
+
+  drawTickets(ctx) {
+    const p = L.tickets;
+    panel(ctx, p.x, p.y, p.w, p.h, { glow: this.newOrderPulse * 0.6 });
+    text(ctx, '订单小票', p.x + 18, p.y + 24, { size: 15, weight: 700, color: PALETTE.text });
+    text(ctx, `${this.queue.length} / ${MAX_QUEUE}`, p.x + p.w - 20, p.y + 24, {
+      size: 12, color: PALETTE.muted, align: 'right',
+    });
+
+    if (!this.queue.length) {
+      text(ctx, '等待客人点单…', p.x + p.w / 2, p.y + 200, { size: 14, color: PALETTE.muted, align: 'center' });
+      text(ctx, this.mode === 'duel' ? '把 3 单都做出来' : '慢慢来，先熟悉流程', p.x + p.w / 2, p.y + 224, {
+        size: 12, color: 'rgba(200,180,160,0.55)', align: 'center',
+      });
+      return;
+    }
+
+    this.queue.forEach((order, i) => {
+      const x = p.x + 10;
+      const y = p.y + 42 + i * 158;
+      const w = p.w - 20;
+      const h = 146;
+      const active = i === this.selected;
+      const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
+
+      roundRect(ctx, x, y, w, h, 14);
+      ctx.fillStyle = active ? 'rgba(255,178,86,0.14)' : hover ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.035)';
+      ctx.fill();
+      ctx.strokeStyle = active ? 'rgba(255,190,110,0.75)' : 'rgba(255,255,255,0.09)';
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+
+      // 顾客
+      drawCustomer(ctx, order.customer, x + 40, y + 46, 24, order.mood);
+      text(ctx, order.customer.name, x + 74, y + 28, { size: 14, weight: 600 });
+      text(ctx, `#${order.index + 1}`, x + w - 12, y + 24, { size: 12, color: PALETTE.muted, align: 'right' });
+
+      // 耐心
+      const ratio = clamp(order.patienceLeft / order.maxPatience, 0, 1);
+      const col = ratio > 0.55 ? PALETTE.good : ratio > 0.28 ? PALETTE.gold : PALETTE.bad;
+      this.progressBar(ctx, x + 74, y + 40, 96, 7, ratio, col);
+
+      // 迷你汉堡
+      const mbCx = x + w - 52;
+      drawMiniBurger(ctx, order.recipe, mbCx, y + h - 14, 78, 8);
+      text(ctx, `${order.recipe.length - 2} 层`, mbCx, y + h - 8, { size: 10, color: PALETTE.muted, align: 'center' });
+
+      // 标签
+      text(ctx, active ? '正在制作' : '点击接单', x + 12, y + h - 14, {
+        size: 11, color: active ? PALETTE.accent : 'rgba(220,200,180,0.5)',
+      });
+
+      this.hits.push({ id: 'ticket', index: i, x, y, w, h });
+    });
+  }
+
+  drawGrill(ctx) {
+    const p = L.grill;
+    panel(ctx, p.x, p.y, p.w, p.h);
+    text(ctx, '烤台', p.x + 18, p.y + 24, { size: 15, weight: 700 });
+    text(ctx, '点击下饼 · 再点翻面 · 再三点击出餐', p.x + 62, p.y + 24, { size: 11, color: PALETTE.muted });
+
+    const pl = L.plate;
+    roundRect(ctx, pl.x, pl.y, pl.w, pl.h, 16);
+    const g = ctx.createLinearGradient(0, pl.y, 0, pl.y + pl.h);
+    g.addColorStop(0, 'rgba(52,38,34,0.95)');
+    g.addColorStop(1, 'rgba(28,20,18,0.98)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,150,70,0.22)';
+    ctx.stroke();
+
+    // 加热丝
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.strokeStyle = '#ff5d16';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 6; i += 1) {
+      const y = pl.y + 12 + i * 10;
+      ctx.beginPath();
+      ctx.moveTo(pl.x + 20, y);
+      for (let k = 0; k < 12; k += 1) {
+        ctx.lineTo(pl.x + 20 + k * 42, y + (k % 2 ? 4 : -4));
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    for (let i = 0; i < GRILL_SLOTS; i += 1) {
+      const cx = this.slotX(i);
+      const cy = pl.y + 112;
+      const patty = this.grill[i];
+      const hover = this.inRect(this.pointer.x, this.pointer.y, cx - 44, cy - 44, 88, 88) ||
+        (patty && Math.hypot(this.pointer.x - cx, (this.pointer.y - cy) / 0.5) < 50);
+
+      // 烤位
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 46, 22, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fill();
+      ctx.strokeStyle = hover ? 'rgba(255,190,110,0.7)' : 'rgba(255,255,255,0.10)';
+      ctx.lineWidth = hover ? 2 : 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      if (!patty) {
+        text(ctx, '空位', cx, cy + 2, { size: 11, color: 'rgba(200,180,160,0.35)', align: 'center' });
+      } else {
+        const cook = patty.flipped ? patty.b : patty.a;
+        drawPatty(ctx, cx, cy, 40, { cook, flipped: patty.flipped });
+        const info = donenessLabel(patty.flipped ? Math.min(patty.a, patty.b) : patty.a);
+        text(ctx, info.label, cx, cy - 34, { size: 13, color: info.color, align: 'center', weight: 700 });
+
+        // 双面熟度弧
+        ctx.save();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 50, Math.PI * 1.05, Math.PI * 1.95);
+        ctx.stroke();
+        ctx.strokeStyle = patty.a > 1.06 ? PALETTE.bad : PALETTE.good;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 50, Math.PI * 1.05, Math.PI * 1.05 + Math.PI * 0.9 * clamp(patty.a / 1.2, 0, 1));
+        ctx.stroke();
+        if (patty.flipped) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 58, Math.PI * 1.05, Math.PI * 1.95);
+          ctx.stroke();
+          ctx.strokeStyle = patty.b > 1.06 ? PALETTE.bad : '#9fdcff';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 58, Math.PI * 1.05, Math.PI * 1.05 + Math.PI * 0.9 * clamp(patty.b / 1.2, 0, 1));
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        const q = this.pattyQuality(patty);
+        if (patty.flipped && q > 0.55) {
+          text(ctx, '熟了，点它出餐', cx, cy + 40, { size: 10, color: 'rgba(180,255,200,0.65)', align: 'center' });
+        }
+      }
+
+      this.hits.push({ id: 'grill', index: i, x: cx - 48, y: cy - 44, w: 96, h: 96 });
+    }
+  }
+
+  drawTray(ctx) {
+    const p = L.tray;
+    panel(ctx, p.x, p.y, p.w, p.h);
+    text(ctx, '保温盘', p.x + 18, p.y + 22, { size: 13, weight: 700 });
+    if (!this.tray.length) {
+      text(ctx, '做好的肉饼会放在这里，点它就能夹进汉堡', p.x + 78, p.y + 22, { size: 11, color: PALETTE.muted });
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const x = p.x + 92 + i * 88;
+      const y = p.y + 46;
+      const patty = this.tray[i];
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(x, y, 34, 16, 0, 0, Math.PI * 2);
+      ctx.fillStyle = patty ? 'rgba(255,180,90,0.10)' : 'rgba(255,255,255,0.03)';
+      ctx.fill();
+      ctx.strokeStyle = patty ? 'rgba(255,200,140,0.35)' : 'rgba(255,255,255,0.07)';
+      ctx.stroke();
+      ctx.restore();
+      if (patty) {
+        drawPatty(ctx, x, y - 2, 30, { cook: patty.cook ?? 0.9, quality: patty.quality });
+        const hover = this.inRect(this.pointer.x, this.pointer.y, x - 34, y - 26, 68, 52);
+        if (hover) {
+          roundRect(ctx, x - 30, y + 12, 60, 16, 8);
+          ctx.fillStyle = 'rgba(255,180,80,0.22)';
+          ctx.fill();
+        }
+        text(ctx, `点击夹入`, x, y + 20, { size: 9, color: PALETTE.accent, align: 'center' });
+        this.hits.push({ id: 'tray', index: i, x: x - 34, y: y - 28, w: 68, h: 56 });
+      }
+    }
+  }
+
+  drawAssembly(ctx) {
+    const p = L.assembly;
+    panel(ctx, p.x, p.y, p.w, p.h);
+    text(ctx, '装配台', p.x + 18, p.y + 24, { size: 15, weight: 700 });
+    text(ctx, '从下往上叠，顺序要和小票一致', p.x + 78, p.y + 24, { size: 11, color: PALETTE.muted });
+
+    const b = L.board;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 14);
+    const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+    g.addColorStop(0, 'rgba(58,40,32,0.55)');
+    g.addColorStop(1, 'rgba(32,22,18,0.75)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,190,120,0.13)';
+    ctx.stroke();
+
+    const cx = b.x + 200;
+    const baseY = b.y + b.h - 26;
+    const layerW = 224;
+    const lh = this.stack.length > 8 ? 16 : 19;
+
+    if (!this.stack.length) {
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      drawLayer(ctx, 'bun_bottom', cx, baseY, layerW, lh);
+      ctx.restore();
+      text(ctx, '点右侧配料开始叠汉堡', cx, baseY - 62, {
+        size: 13, color: 'rgba(220,200,175,0.6)', align: 'center',
+      });
+      text(ctx, '肉饼要先在烤台上烤到"完美"', cx, baseY - 40, {
+        size: 11, color: 'rgba(220,200,175,0.4)', align: 'center',
+      });
+    } else {
+      let y = baseY;
+      drawLayer(ctx, 'bun_bottom', cx, y, layerW, lh);
+      y -= lh - 1;
+      this.stack.forEach((layer, i) => {
+        drawLayer(ctx, layer.type, cx, y, layerW, lh, {
+          cook: layer.cook ?? 0.85,
+          seeds: null,
+        });
+        // 序号
+        text(ctx, String(i + 1), cx - layerW / 2 - 12, y - lh / 2, {
+          size: 10, color: 'rgba(255,255,255,0.28)', align: 'right',
+        });
+        y -= lh - 1;
+      });
+      // 顶堡半透明悬空
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      drawLayer(ctx, 'bun_top', cx, y + 4, layerW, lh * 1.2);
+      ctx.restore();
+      text(ctx, '顶堡', cx + layerW / 2 + 14, y - 2, { size: 10, color: 'rgba(255,255,255,0.3)' });
+    }
+
+    // 层高尺
+    ctx.save();
+    ctx.globalAlpha = 0.25;
+    ctx.strokeStyle = PALETTE.accent;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(b.x + 40, baseY + 6);
+    ctx.lineTo(b.x + 40, b.y + 18);
+    ctx.stroke();
+    ctx.restore();
+
+    // 撤销 / 清空
+    this.smallButton(ctx, p.x + p.w - 168, p.y + 6, 72, 28, '撤销', 'undo');
+    this.smallButton(ctx, p.x + p.w - 88, p.y + 6, 72, 28, '清空', 'clear');
+
+    // 目标对比
+    const order = this.activeOrder;
+    if (order) {
+      const need = stackOf(order.recipe);
+      const got = this.stack.map((l) => l.type);
+      let firstErr = -1;
+      for (let i = 0; i < Math.max(need.length, got.length); i += 1) {
+        if (need[i] !== got[i]) {
+          firstErr = i;
+          break;
+        }
+      }
+      const panelX = b.x + 400;
+      text(ctx, '小票要求', panelX, b.y + 26, { size: 12, color: PALETTE.muted });
+      let ny = b.y + 48;
+      need.forEach((t, i) => {
+        const ok = got[i] === t;
+        const bad = firstErr === i;
+        const col = ok ? 'rgba(160,235,190,0.9)' : bad ? PALETTE.bad : 'rgba(220,205,190,0.6)';
+        text(ctx, `${i + 1}. ${layerName(t)}`, panelX, ny, { size: 12, color: col });
+        if (ok) text(ctx, '✓', panelX + 118, ny, { size: 12, color: PALETTE.good });
+        ny += 18;
+      });
+    }
+  }
+
+  drawSide(ctx) {
+    const p = L.side;
+    panel(ctx, p.x, p.y, p.w, p.h);
+    text(ctx, '配料台', p.x + 18, p.y + 26, { size: 15, weight: 700 });
+    text(ctx, '快捷键 1-7', p.x + p.w - 18, p.y + 26, { size: 11, color: PALETTE.muted, align: 'right' });
+
+    const items = SHELF;
+    const colW = 152;
+    const rowH = 72;
+    items.forEach((type, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = p.x + 14 + col * (colW + 8);
+      const y = p.y + 44 + row * (rowH + 6);
+      this.shelfButton(ctx, x, y, colW, rowH, type, `shelf:${type}`);
+    });
+
+    // 生肉饼
+    const rawY = p.y + 44 + 4 * (rowH + 6) - 6;
+    this.shelfButton(ctx, p.x + 14, rawY, p.w - 28, 62, 'patty', 'rawPatty', {
+      label: '生肉饼 → 烤台', sub: '空格键',
+    });
+
+    // 当前订单信息
+    const infoY = rawY + 76;
+    roundRect(ctx, p.x + 14, infoY, p.w - 28, 92, 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+    ctx.stroke();
+    const order = this.activeOrder;
+    if (order) {
+      text(ctx, `当前 #${order.index + 1} · ${order.customer.name}`, p.x + 28, infoY + 22, { size: 12, weight: 600 });
+      const ratio = clamp(order.patienceLeft / order.maxPatience, 0, 1);
+      this.progressBar(ctx, p.x + 28, infoY + 42, p.w - 84, 8, ratio,
+        ratio > 0.5 ? PALETTE.good : ratio > 0.25 ? PALETTE.gold : PALETTE.bad);
+      text(ctx, `${Math.ceil(order.patienceLeft / 1000)}s`, p.x + p.w - 24, infoY + 46, {
+        size: 12, color: PALETTE.muted, align: 'right',
+      });
+      const patties = this.stack.filter((l) => l.type === 'patty').length;
+      text(ctx, `需要肉饼 ${order.pattyCount} 个 · 已放 ${patties} 个`, p.x + 28, infoY + 68, {
+        size: 11, color: patties === order.pattyCount ? PALETTE.good : PALETTE.muted,
+      });
+    } else {
+      text(ctx, '暂无订单', p.x + 28, infoY + 46, { size: 12, color: PALETTE.muted });
+    }
+
+    // 出餐
+    this.serveButton(ctx);
+  }
+
+  shelfButton(ctx, x, y, w, h, type, id, opts = {}) {
+    const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
+    roundRect(ctx, x, y, w, h, 12);
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, hover ? 'rgba(255,190,110,0.20)' : 'rgba(255,255,255,0.055)');
+    g.addColorStop(1, hover ? 'rgba(255,140,60,0.10)' : 'rgba(255,255,255,0.025)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = hover ? 'rgba(255,190,110,0.55)' : 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = hover ? 2 : 1;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+
+    drawIcon(ctx, type, x + 30, y + h / 2, 34);
+    const label = opts.label || LAYERS[type]?.name || type;
+    text(ctx, label, x + 56, y + h / 2 - (opts.sub ? 8 : 0), { size: 13, weight: 600 });
+    if (opts.sub) text(ctx, opts.sub, x + 56, y + h / 2 + 12, { size: 10, color: PALETTE.muted });
+
+    this.hits.push({ id, x, y, w, h });
+  }
+
+  serveButton(ctx) {
+    const b = L.serveBtn;
+    const order = this.activeOrder;
+    const enabled = !!order && this.stack.length > 0;
+    const hover = this.inRect(this.pointer.x, this.pointer.y, b.x, b.y, b.w, b.h);
+    roundRect(ctx, b.x, b.y, b.w, b.h, 14);
+    if (enabled) {
+      const g = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+      g.addColorStop(0, hover ? '#ffcf6b' : '#ffb347');
+      g.addColorStop(1, '#ff7a3d');
+      ctx.fillStyle = g;
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,140,60,0.5)';
+      ctx.shadowBlur = hover ? 26 : 14;
+      ctx.fill();
+      ctx.restore();
+      text(ctx, '出餐 · 递给客人', b.x + b.w / 2, b.y + b.h / 2 - 8, {
+        size: 17, weight: 800, color: '#2b1408', align: 'center',
+      });
+      text(ctx, '空格键', b.x + b.w / 2, b.y + b.h / 2 + 14, {
+        size: 10, color: 'rgba(43,20,8,0.6)', align: 'center',
+      });
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fill();
+      text(ctx, '先做一个汉堡', b.x + b.w / 2, b.y + b.h / 2, {
+        size: 14, color: 'rgba(220,200,180,0.4)', align: 'center',
+      });
+    }
+    ctx.strokeStyle = enabled ? 'rgba(255,230,180,0.5)' : 'rgba(255,255,255,0.08)';
+    ctx.stroke();
+    this.hits.push({ id: 'serve', x: b.x, y: b.y, w: b.w, h: b.h });
+  }
+
+  smallButton(ctx, x, y, w, h, label, id) {
+    const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
+    roundRect(ctx, x, y, w, h, 9);
+    ctx.fillStyle = hover ? 'rgba(255,180,90,0.20)' : 'rgba(255,255,255,0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,150,0.18)';
+    ctx.stroke();
+    text(ctx, label, x + w / 2, y + h / 2 + 1, { size: 12, color: PALETTE.text, align: 'center' });
+    this.hits.push({ id, x, y, w, h });
+  }
+
+  drawParticles(ctx) {
+    for (const p of this.particles) {
+      const a = clamp(p.life / p.max, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a * (p.smoke ? 0.5 : 0.95);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (p.smoke ? 1 + (1 - a) * 1.8 : 1), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  drawEffects(ctx) {
+    for (const e of this.effects) {
+      const a = clamp(e.life / e.max, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 8;
+      text(ctx, e.str, e.x, e.y, { size: e.size, color: e.color, align: 'center', weight: 800 });
+      ctx.restore();
+    }
+  }
+
+  drawHint(ctx) {
+    if (this.hintLife <= 0) return;
+    const a = Math.min(1, this.hintLife / 0.5);
+    ctx.save();
+    ctx.globalAlpha = a;
+    const w = 300;
+    const x = VIEW.W / 2 - w / 2;
+    const y = 78;
+    roundRect(ctx, x, y, w, 40, 20);
+    ctx.fillStyle = 'rgba(220,60,50,0.85)';
+    ctx.fill();
+    text(ctx, this.hint, VIEW.W / 2, y + 21, { size: 14, align: 'center', weight: 700 });
+    ctx.restore();
+  }
+
+  /* ------------------------------------------------------------ 交互 */
+
+  inRect(px, py, x, y, w, h) {
+    return px >= x && px <= x + w && py >= y && py <= y + h;
+  }
+
+  pointerDown(x, y) {
+    this.pointer.x = x;
+    this.pointer.y = y;
+    if (!this.running) return;
+    for (let i = this.hits.length - 1; i >= 0; i -= 1) {
+      const h = this.hits[i];
+      if (this.inRect(x, y, h.x, h.y, h.w, h.h)) {
+        this.dispatch(h);
+        return;
+      }
+    }
+  }
+
+  pointerMove(x, y) {
+    this.pointer.x = x;
+    this.pointer.y = y;
+  }
+
+  dispatch(hit) {
+    const { id } = hit;
+    if (id === 'ticket') {
+      this.selected = hit.index;
+      this.audio.click();
+    } else if (id === 'grill') {
+      this.clickGrillSlot(hit.index);
+    } else if (id === 'tray') {
+      this.takeTray(hit.index);
+    } else if (id === 'rawPatty') {
+      this.addRawPatty();
+    } else if (id === 'serve') {
+      this.serve();
+    } else if (id === 'undo') {
+      this.undo();
+    } else if (id === 'clear') {
+      this.clearStack();
+    } else if (id === 'toggleAudio') {
+      this.audio.setEnabled(!this.audio.enabled);
+    } else if (id === 'quit') {
+      this.running = false;
+      this.onFinish({ quit: true, summary: this.summary() });
+    } else if (id.startsWith('shelf:')) {
+      this.pushLayer(id.slice(6));
+    }
+  }
+
+  key(code, key) {
+    if (!this.running) return false;
+    const n = Number(key);
+    if (n >= 1 && n <= SHELF.length) {
+      this.pushLayer(SHELF[n - 1]);
+      return true;
+    }
+    if (key === ' ') {
+      this.serve();
+      return true;
+    }
+    if (key === 'z' || key === 'Z') {
+      this.undo();
+      return true;
+    }
+    if (key === 'r' || key === 'R') {
+      this.addRawPatty();
+      return true;
+    }
+    return false;
+  }
+}

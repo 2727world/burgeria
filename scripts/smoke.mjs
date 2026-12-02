@@ -1,0 +1,72 @@
+/**
+ * 冒烟测试：启动无头浏览器跑一遍核心流程，截图 + 收集控制台错误
+ * 用法：node scripts/smoke.mjs [baseUrl]
+ */
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+
+const BASE = process.argv[2] || 'http://localhost:5173';
+const OUT = 'shots';
+mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+
+const errors = [];
+page.on('console', (m) => {
+  if (m.type() === 'error') errors.push(`console: ${m.text()}`);
+});
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+
+await page.goto(BASE, { waitUntil: 'networkidle' });
+await page.waitForTimeout(1600);
+await page.screenshot({ path: `${OUT}/01-menu.png` });
+
+// 开始营业
+await page.click('#btn-solo');
+await page.waitForTimeout(2000);
+await page.screenshot({ path: `${OUT}/02-play.png` });
+
+const box = await page.locator('#gl').boundingBox();
+const click = async (lx, ly) => {
+  await page.mouse.click(box.x + (lx / 1280) * box.width, box.y + (ly / 760) * box.height);
+  await page.waitForTimeout(120);
+};
+
+// 点击烤台第 1 个位置（空位 → 放生肉饼）
+await click(425, 220);
+await page.waitForTimeout(2600);
+await page.screenshot({ path: `${OUT}/03-grill.png` });
+
+// 翻面
+await click(425, 220);
+await page.waitForTimeout(2600);
+
+// 取下肉饼到保温盘
+await click(425, 220);
+await page.screenshot({ path: `${OUT}/04-tray.png` });
+
+// 加几层配料
+await click(1008, 150); // cheese
+await click(1008, 228); // lettuce
+await click(1008, 306); // tomato
+await page.screenshot({ path: `${OUT}/05-stack.png` });
+
+// 点保温盘的肉饼
+await click(422, 392);
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${OUT}/06-assembled.png` });
+
+// 出餐
+await click(1089, 695);
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${OUT}/07-served.png` });
+
+const info = await page.evaluate(() => ({
+  title: document.title,
+  screens: [...document.querySelectorAll('.screen.is-active')].map((e) => e.id),
+}));
+
+console.log(JSON.stringify({ info, errors }, null, 2));
+await browser.close();
+process.exit(errors.length ? 1 : 0);

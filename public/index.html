@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Burgeria · 汉堡工坊</title>
+<meta name="description" content="WebGL 着色器 + Node 后端 + WebSocket 联机对战的料理经营游戏" />
+<link rel="stylesheet" href="/css/app.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='48' font-size='48'%3E%F0%9F%8D%94%3C/text%3E%3C/svg%3E" />
+</head>
+<body>
+<div class="app">
+  <div class="stage" id="stage">
+    <canvas id="gl"></canvas>
+
+    <div class="ui" id="ui">
+      <!-- ---------- 主菜单 ---------- -->
+      <section class="screen screen--menu is-active" id="screen-menu">
+        <div class="menu">
+          <div class="menu__hero">
+            <div class="brand">
+              <span class="brand__mark">🍔</span>
+              <div>
+                <h1>BURGERIA<span>汉堡工坊</span></h1>
+                <p>烤到刚好，叠得刚刚好</p>
+              </div>
+            </div>
+            <ul class="features">
+              <li><b>WebGL2 着色器</b><span>热浪扰动 / Bloom / 色散</span></li>
+              <li><b>SQLite 后端</b><span>战绩与排行榜持久化</span></li>
+              <li><b>WebSocket 联机</b><span>实时对战，先出餐者胜</span></li>
+            </ul>
+            <div class="menu__actions">
+              <label class="field">
+                <span>厨师名字</span>
+                <input id="player-name" maxlength="12" placeholder="匿名厨师" autocomplete="off" />
+              </label>
+              <div class="btns">
+                <button class="btn btn--primary" id="btn-solo">开始营业</button>
+                <button class="btn" id="btn-duel">联机对战</button>
+              </div>
+              <div class="btns btns--sub">
+                <button class="btn btn--ghost" id="btn-board">排行榜</button>
+                <button class="btn btn--ghost" id="btn-help">玩法说明</button>
+                <button class="btn btn--ghost" id="btn-audio">音效：开</button>
+              </div>
+            </div>
+            <p class="tip-line">提示：肉饼要翻一次面才算熟，点一下饼翻面，再点一下取下来。</p>
+          </div>
+
+          <aside class="menu__side">
+            <div class="card">
+              <h3>今日排行榜</h3>
+              <ol class="board" id="board-preview"><li class="empty">加载中…</li></ol>
+            </div>
+            <div class="card card--stats">
+              <h3>服务器数据</h3>
+              <div class="stats" id="server-stats">
+                <div><b>—</b><span>总局数</span></div>
+                <div><b>—</b><span>玩家</span></div>
+                <div><b>—</b><span>汉堡</span></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ---------- 匹配 ---------- -->
+      <section class="screen screen--lobby" id="screen-lobby">
+        <div class="lobby card card--wide">
+          <div class="spinner"></div>
+          <h2>正在匹配对手…</h2>
+          <p id="lobby-tip">同一份订单，谁先上菜谁赢。</p>
+          <p class="lobby__online">在线厨师 <b id="lobby-online">0</b> 人</p>
+          <div class="btns">
+            <button class="btn btn--ghost" id="btn-cancel-queue">取消匹配</button>
+            <button class="btn btn--ghost" id="btn-bot" hidden>与练习对手开一局</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 每日结算 ---------- -->
+      <section class="screen screen--dayend" id="screen-dayend">
+        <div class="card card--wide dayend">
+          <h2 id="dayend-title">第 1 天 · 打烊</h2>
+          <div class="grid" id="dayend-stats"></div>
+          <h3>升级厨房</h3>
+          <div class="upgrades" id="upgrade-list"></div>
+          <div class="btns">
+            <button class="btn btn--primary" id="btn-next-day">继续营业</button>
+            <button class="btn btn--ghost" id="btn-back-menu">收工回家</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 对战结果 ---------- -->
+      <section class="screen screen--result" id="screen-result">
+        <div class="card card--wide result">
+          <h2 id="result-title">胜利</h2>
+          <p id="result-sub"></p>
+          <div class="versus-result" id="result-versus"></div>
+          <div class="btns">
+            <button class="btn btn--primary" id="btn-again">再来一局</button>
+            <button class="btn btn--ghost" id="btn-result-menu">返回菜单</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 排行榜 ---------- -->
+      <div class="modal" id="modal-board">
+        <div class="card card--wide">
+          <div class="card__head">
+            <h2>排行榜</h2>
+            <button class="icon-btn" data-close>✕</button>
+          </div>
+          <div class="tabs" id="board-tabs">
+            <button class="tab is-active" data-mode="solo">单机模式</button>
+            <button class="tab" data-mode="duel">对战模式</button>
+          </div>
+          <ol class="board board--full" id="board-list"></ol>
+        </div>
+      </div>
+
+      <!-- ---------- 玩法说明 ---------- -->
+      <div class="modal" id="modal-help">
+        <div class="card card--wide">
+          <div class="card__head">
+            <h2>玩法说明</h2>
+            <button class="icon-btn" data-close>✕</button>
+          </div>
+          <ol class="steps">
+            <li><b>接单</b> 左侧小票会显示配方，从下往上依次是面包、酱、肉饼、配料。</li>
+            <li><b>烤肉饼</b> 点「生肉饼」放到烤台，烤到「完美」后点一下翻面，两面都好后点一下取到保温盘。</li>
+            <li><b>装配</b> 点右侧配料、点保温盘里的肉饼，顺序必须和小票一致。</li>
+            <li><b>出餐</b> 点「出餐」交给当前选中的客人。分数 = 顺序 + 熟度 + 速度。</li>
+          </ol>
+          <p class="tip-line">快捷键：1-7 加配料 · 空格出餐 · Z 撤销 · R 上生肉饼</p>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+      <div class="boot" id="boot">
+        <div class="spinner"></div>
+        <p>正在点燃烤炉…</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<canvas id="scene" class="offscreen" width="1280" height="760"></canvas>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

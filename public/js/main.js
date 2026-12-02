@@ -1,0 +1,518 @@
+/**
+ * 入口：装配 WebGL 舞台 / 游戏逻辑 / 界面流程 / 联机
+ */
+import { ShaderStage } from './gl.js';
+import { Game, VIEW } from './game.js';
+import { Sfx } from './audio.js';
+import { api, DuelClient } from './net.js';
+import { makeOrderSeries } from './shared/recipes.js';
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+const stageEl = $('#stage');
+const glCanvas = $('#gl');
+const sceneCanvas = $('#scene');
+const sceneCtx = sceneCanvas.getContext('2d', { alpha: true });
+
+const audio = new Sfx();
+const game = new Game({
+  audio,
+  onDayEnd: handleDayEnd,
+  onServe: (info) => {
+    if (currentMode === 'duel' && duel) duel.progress(info);
+  },
+  onFinish: handleFinish,
+  onToast: (msg) => toast(msg),
+});
+const duel = new DuelClient();
+
+const UPGRADES = [
+  { id: 'fastGrill', name: '速烤铁板', desc: '肉饼熟得更快 +45%', price: 48, icon: '🔥' },
+  { id: 'warmLamp', name: '保温射灯', desc: '顾客耐心 +35%', price: 56, icon: '💡' },
+  { id: 'secretSauce', name: '秘制酱料', desc: '小费收入 +50%', price: 64, icon: '🧂' },
+];
+
+const store = {
+  get name() {
+    return localStorage.getItem('burgeria.name') || '';
+  },
+  set name(v) {
+    localStorage.setItem('burgeria.name', v);
+  },
+  get best() {
+    return Number(localStorage.getItem('burgeria.best') || 0);
+  },
+  set best(v) {
+    localStorage.setItem('burgeria.best', String(v));
+  },
+};
+
+let stage;
+let lastFrame = performance.now();
+let currentMode = 'solo';
+let botTimer = null;
+let matchOrders = null;
+
+/* ------------------------------------------------------------------ 初始化 */
+
+async function boot() {
+  try {
+    stage = new ShaderStage(glCanvas);
+  } catch (err) {
+    $('#boot').innerHTML = `<p class="error">你的浏览器不支持 WebGL2，无法启动着色器渲染。<br/>请使用新版 Chrome / Edge / Firefox。</p>`;
+    console.error(err);
+    return;
+  }
+
+  $('#player-name').value = store.name || randomName();
+  bindUI();
+  resize();
+  window.addEventListener('resize', resize);
+  audio.setEnabled(localStorage.getItem('burgeria.sound') !== 'off');
+  $('#btn-audio').textContent = `音效：${audio.enabled ? '开' : '关'}`;
+
+  requestAnimationFrame(frame);
+  setTimeout(() => $('#boot').classList.add('is-hidden'), 320);
+
+  refreshMenuData();
+  setInterval(refreshMenuData, 30000);
+}
+
+function randomName() {
+  const pool = ['铁板小王', '洋葱骑士', '芝士狂热', '双层堡主', '番茄诗人', '烤肉师傅'];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function resize() {
+  const s = Math.min(window.innerWidth / VIEW.W, window.innerHeight / VIEW.H);
+  stageEl.style.setProperty('--stage-scale', String(s));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const cw = Math.max(2, Math.round(VIEW.W * s * dpr));
+  const ch = Math.max(2, Math.round(VIEW.H * s * dpr));
+  stage.resize(cw, ch);
+  sceneCanvas.width = cw;
+  sceneCanvas.height = ch;
+  sceneCtx.setTransform(cw / VIEW.W, 0, 0, ch / VIEW.H, 0, 0);
+}
+
+/* ------------------------------------------------------------------ 主循环 */
+
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  lastFrame = now;
+
+  game.update(dt);
+  sceneCtx.clearRect(0, 0, VIEW.W, VIEW.H);
+  game.render(sceneCtx);
+
+  const pl = { x: 346, y: 108, w: 540, h: 214 };
+  stage.render(sceneCanvas, {
+    time: game.time,
+    heat: game.fx.heat,
+    heatRect: [pl.x / VIEW.W, 1 - (pl.y + pl.h) / VIEW.H, pl.w / VIEW.W, pl.h / VIEW.H],
+    chroma: game.fx.chroma,
+    shake: game.fx.shake,
+    flash: game.fx.flash,
+    flashColor: game.fx.flashColor,
+    mood: game.rep / 100,
+    bloom: 0.9,
+    grain: 0.02,
+    vignette: 0.5,
+  });
+
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------------ 输入 */
+
+function toLogical(ev) {
+  const r = glCanvas.getBoundingClientRect();
+  return {
+    x: ((ev.clientX - r.left) / r.width) * VIEW.W,
+    y: ((ev.clientY - r.top) / r.height) * VIEW.H,
+  };
+}
+
+glCanvas.addEventListener('pointermove', (ev) => {
+  const p = toLogical(ev);
+  game.pointerMove(p.x, p.y);
+});
+
+glCanvas.addEventListener('pointerdown', (ev) => {
+  audio.unlock();
+  const p = toLogical(ev);
+  game.pointerMove(p.x, p.y);
+  game.pointerDown(p.x, p.y);
+});
+
+window.addEventListener('keydown', (ev) => {
+  audio.unlock();
+  if (ev.target instanceof HTMLInputElement) return;
+  if (game.key(ev.code, ev.key)) ev.preventDefault();
+});
+
+/* ------------------------------------------------------------------ 界面 */
+
+function showScreen(id) {
+  $$('.screen').forEach((el) => el.classList.toggle('is-active', el.id === id));
+}
+
+function openModal(id) {
+  $('#' + id).classList.add('is-active');
+}
+
+function closeModals() {
+  $$('.modal').forEach((el) => el.classList.remove('is-active'));
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-on'), 2200);
+}
+
+function bindUI() {
+  $('#btn-solo').addEventListener('click', startSoloRun);
+  $('#btn-duel').addEventListener('click', startDuelMatch);
+  $('#btn-board').addEventListener('click', () => {
+    openModal('modal-board');
+    loadBoard('solo');
+  });
+  $('#btn-help').addEventListener('click', () => openModal('modal-help'));
+  $('#btn-audio').addEventListener('click', () => {
+    audio.unlock();
+    audio.setEnabled(!audio.enabled);
+    localStorage.setItem('burgeria.sound', audio.enabled ? 'on' : 'off');
+    $('#btn-audio').textContent = `音效：${audio.enabled ? '开' : '关'}`;
+  });
+
+  $$('[data-close]').forEach((btn) => btn.addEventListener('click', closeModals));
+  $$('.modal').forEach((m) => m.addEventListener('click', (ev) => {
+    if (ev.target === m) closeModals();
+  }));
+
+  $('#board-tabs').addEventListener('click', (ev) => {
+    const tab = ev.target.closest('.tab');
+    if (!tab) return;
+    $$('#board-tabs .tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+    loadBoard(tab.dataset.mode);
+  });
+
+  $('#btn-cancel-queue').addEventListener('click', () => {
+    duel.cancel();
+    showScreen('screen-menu');
+  });
+
+  $('#btn-bot').addEventListener('click', () => startBotDuel());
+
+  $('#btn-next-day').addEventListener('click', nextDay);
+  $('#btn-back-menu').addEventListener('click', () => {
+    showScreen('screen-menu');
+    refreshMenuData();
+  });
+
+  $('#btn-again').addEventListener('click', () => {
+    showScreen(null);
+    if (currentMode === 'bot') startBotDuel();
+    else startDuelMatch();
+  });
+  $('#btn-result-menu').addEventListener('click', () => {
+    showScreen('screen-menu');
+    refreshMenuData();
+  });
+
+  duel.on('online', (m) => {
+    $('#lobby-online').textContent = m.n ?? 0;
+  });
+  duel.on('queued', (m) => {
+    $('#lobby-online').textContent = m.online ?? 0;
+    setTimeout(() => {
+      if (duel.status === 'queued') $('#btn-bot').hidden = false;
+    }, 6000);
+  });
+  duel.on('matched', (msg) => {
+    $('#btn-bot').hidden = true;
+    matchOrders = msg.orders;
+    currentMode = 'duel';
+    showScreen(null);
+    audio.start();
+    game.startDuel({ orders: msg.orders, target: msg.target, opponent: msg.opponent });
+    toast(`对手：${msg.opponent?.name || '厨师'} · 先出餐 ${msg.target} 单者胜`);
+  });
+  duel.on('opp', (m) => {
+    if (!game.duel) return;
+    game.duel.opponent.served = m.served;
+    game.duel.opponent.score = m.score;
+    if (m.lastScore) game.duel.opponentLastScore = m.lastScore;
+  });
+  duel.on('result', onDuelResult);
+  duel.on('opp_left', () => {
+    if (!game.running) return;
+    game.running = false;
+    onDuelResult({
+      youWon: true,
+      reason: '对手离开',
+      you: { served: game.served, score: game.duel?.you.score || 0 },
+      opponent: game.duel?.opponent || { name: '对手', served: 0, score: 0 },
+    });
+  });
+  duel.on('error', (m) => toast(m.msg || '联机出错'));
+  duel.on('closed', () => {
+    if (duel.status === 'matched') toast('与服务器断开连接');
+  });
+}
+
+/* ------------------------------------------------------------------ 单机流程 */
+
+function startSoloRun() {
+  audio.unlock();
+  audio.start();
+  const name = ($('#player-name').value || '').trim() || randomName();
+  store.name = name;
+  currentMode = 'solo';
+  matchOrders = null;
+  showScreen(null);
+  game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {} });
+  toast('第 1 天开始营业 · 先烤饼，再叠料');
+}
+
+function handleDayEnd(summary) {
+  showScreen('screen-dayend');
+  $('#dayend-title').textContent = `第 ${summary.day} 天 · 打烊`;
+
+  const items = [
+    ['营业收入', `¥${summary.money}`],
+    ['出餐', `${summary.served} 单`],
+    ['平均分', `${Math.round((summary.accuracy || 0) * 100)}`],
+    ['最高连击', `x${summary.bestCombo}`],
+  ];
+  $('#dayend-stats').innerHTML = items
+    .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
+    .join('');
+
+  renderUpgrades();
+
+  api.submitRun({
+    player: store.name || '匿名厨师',
+    mode: 'solo',
+    score: summary.score,
+    money: summary.money,
+    orders: summary.served,
+    day: summary.day,
+    bestCombo: summary.bestCombo,
+    accuracy: summary.accuracy,
+    durationMs: summary.durationMs,
+    upgrades: summary.upgrades,
+  }).catch(() => toast('战绩未同步到服务器'));
+
+  if (summary.score > store.best) {
+    store.best = summary.score;
+  }
+  audio.win();
+}
+
+function renderUpgrades() {
+  $('#upgrade-list').innerHTML = UPGRADES.map((u) => {
+    const owned = !!game.upgrades[u.id];
+    const poor = game.money < u.price;
+    return `<button class="upgrade ${owned ? 'is-owned' : poor ? 'is-poor' : ''}" data-up="${u.id}">
+      <b>${u.icon} ${u.name}</b>
+      <small>${u.desc}</small>
+      <em>${owned ? '已拥有' : `¥${u.price}`}</em>
+    </button>`;
+  }).join('');
+
+  $$('#upgrade-list .upgrade').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const u = UPGRADES.find((x) => x.id === btn.dataset.up);
+      if (!u || game.upgrades[u.id]) return;
+      if (game.money < u.price) {
+        toast('钱不够，明天多接几单');
+        audio.error();
+        return;
+      }
+      game.money -= u.price;
+      game.upgrades[u.id] = true;
+      audio.money();
+      renderUpgrades();
+      toast(`${u.name} 已购入`);
+    });
+  });
+}
+
+function nextDay() {
+  const summary = game.summary();
+  game.startSolo({
+    day: game.day + 1,
+    money: game.money,
+    rep: game.rep,
+    upgrades: game.upgrades,
+  });
+  showScreen(null);
+  audio.start();
+  toast(`第 ${game.day} 天 · 客人更多了`);
+  void summary;
+}
+
+/* ------------------------------------------------------------------ 联机流程 */
+
+async function startDuelMatch() {
+  audio.unlock();
+  const name = ($('#player-name').value || '').trim() || randomName();
+  store.name = name;
+  $('#btn-bot').hidden = true;
+  showScreen('screen-lobby');
+  $('#lobby-tip').textContent = '同一份订单，谁先上菜谁赢。';
+  try {
+    await duel.connect(name);
+    duel.queue(name);
+  } catch (err) {
+    $('#lobby-tip').textContent = `连不上对战服务器：${err.message}`;
+    $('#btn-bot').hidden = false;
+  }
+}
+
+function startBotDuel() {
+  if (duel.ws) duel.close();
+  const orders = makeOrderSeries((Math.random() * 1e9) | 0, 3, { day: 2 });
+  currentMode = 'bot';
+  showScreen(null);
+  audio.start();
+  game.startDuel({ orders, target: 3, opponent: { name: '练习对手·阿铁' } });
+  toast('练习赛：先出餐 3 单者胜');
+
+  clearInterval(botTimer);
+  let botServed = 0;
+  let botScore = 0;
+  const tick = () => {
+    if (!game.running) return;
+    botServed += 1;
+    botScore += 62 + Math.round(Math.random() * 34);
+    if (game.duel) {
+      game.duel.opponent.served = botServed;
+      game.duel.opponent.score = botScore;
+    }
+    if (botServed >= 3) {
+      clearInterval(botTimer);
+      game.running = false;
+      onDuelResult({
+        youWon: false,
+        reason: '对手先完成 3 单',
+        you: { served: game.served, score: game.duel?.you.score || 0 },
+        opponent: { name: '练习对手·阿铁', served: botServed, score: botScore },
+      });
+    }
+  };
+  botTimer = setInterval(tick, 6200);
+}
+
+function handleFinish(info) {
+  if (currentMode !== 'bot') return; // 联机结果由服务器裁决
+  if (info?.quit) return;
+  clearInterval(botTimer);
+  onDuelResult({
+    youWon: true,
+    reason: '你先完成了 3 单',
+    you: { served: info.served, score: info.score },
+    opponent: game.duel?.opponent || { name: '练习对手·阿铁', served: 0, score: 0 },
+  });
+}
+
+function onDuelResult(msg) {
+  clearInterval(botTimer);
+  game.running = false;
+  showScreen('screen-result');
+
+  const you = msg.you || { served: 0, score: 0 };
+  const opp = msg.opponent || { served: 0, score: 0 };
+  const win = !!msg.youWon;
+
+  $('#result-title').textContent = win ? '胜 利' : '惜 败';
+  $('#result-title').className = win ? 'win' : 'lose';
+  $('#result-sub').textContent = msg.reason === 'race'
+    ? '你先完成了全部订单'
+    : msg.reason === 'both_done'
+      ? '双方都完成了，按总分判定'
+      : msg.reason || '';
+
+  $('#result-versus').innerHTML = `
+    <div class="side me">
+      <b>你</b>
+      <em>${you.score}</em>
+      <span>出餐 ${you.served} 单</span>
+    </div>
+    <div class="vs">VS</div>
+    <div class="side">
+      <b>${opp.name || '对手'}</b>
+      <em>${opp.score}</em>
+      <span>出餐 ${opp.served} 单</span>
+    </div>`;
+
+  win ? audio.win() : audio.lose();
+
+  api.submitRun({
+    player: store.name || '匿名厨师',
+    mode: 'duel',
+    score: you.score,
+    money: game.money,
+    orders: you.served,
+    day: 1,
+    bestCombo: game.bestCombo,
+    accuracy: you.served ? you.score / you.served / 100 : 0,
+    durationMs: Math.round(game.elapsed * 1000),
+    upgrades: Object.entries(game.upgrades).filter(([, v]) => v).map(([k]) => k),
+  }).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ 排行榜 */
+
+async function loadBoard(mode) {
+  const list = $('#board-list');
+  list.innerHTML = '<li class="empty">加载中…</li>';
+  try {
+    const { rows } = await api.leaderboard(mode, 10);
+    list.innerHTML = rows.length
+      ? rows.map((r, i) => `
+        <li>
+          <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
+          <span class="name">${escapeHtml(r.player)}<small>第 ${r.day} 天 · ${r.orders} 单</small></span>
+          <span class="score">${r.score}</span>
+        </li>`).join('')
+      : '<li class="empty">还没有战绩，去做第一个汉堡吧</li>';
+  } catch {
+    list.innerHTML = '<li class="empty">排行榜加载失败（后端未启动？）</li>';
+  }
+}
+
+async function refreshMenuData() {
+  try {
+    const [{ rows }, statsData] = await Promise.all([api.leaderboard('solo', 5), api.stats()]);
+    $('#board-preview').innerHTML = rows.length
+      ? rows.map((r, i) => `
+        <li>
+          <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
+          <span class="name">${escapeHtml(r.player)}<small>${r.orders} 单</small></span>
+          <span class="score">${r.score}</span>
+        </li>`).join('')
+      : '<li class="empty">暂无记录</li>';
+
+    $('#server-stats').innerHTML = `
+      <div><b>${statsData.runs ?? 0}</b><span>总局数</span></div>
+      <div><b>${statsData.players ?? 0}</b><span>玩家</span></div>
+      <div><b>${statsData.burgers ?? 0}</b><span>汉堡</span></div>`;
+  } catch {
+    $('#board-preview').innerHTML = '<li class="empty">后端未连接</li>';
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+boot();
