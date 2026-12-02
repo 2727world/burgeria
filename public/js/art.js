@@ -264,6 +264,89 @@ export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
       ctx.stroke();
       break;
     }
+    case 'mushroom': {
+      // 煎蘑菇片：厚实伞盖 + 浅色切面
+      for (let i = 0; i < 4; i += 1) {
+        const px = x + 16 + i * ((w - 32) / 3);
+        ctx.fillStyle = i % 2 ? '#b08a63' : '#c9ab86';
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.38, 15, h * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(240,224,200,0.75)';
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.48, 7, h * 0.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'jalapeno': {
+      for (let i = 0; i < 5; i += 1) {
+        const px = x + 12 + i * ((w - 24) / 4);
+        ctx.strokeStyle = i % 2 ? '#4fa83f' : '#3f8f33';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.42, 13, h * 0.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(230,70,50,0.85)';
+      for (let i = 0; i < 4; i += 1) {
+        ctx.beginPath();
+        ctx.arc(x + 22 + i * ((w - 40) / 3), baseY - h * 0.5, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'pineapple': {
+      for (let i = 0; i < 3; i += 1) {
+        const px = x + w * (0.24 + i * 0.26);
+        const g = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+        g.addColorStop(0, '#ffe36b');
+        g.addColorStop(1, '#e5b52c');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.4, w * 0.13, h * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(190,140,20,0.55)';
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.4, w * 0.045, h * 0.16, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'egg': {
+      ctx.fillStyle = '#fbf6e6';
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY - h * 0.4, w * 0.42, h * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f6b93b';
+      ctx.beginPath();
+      ctx.ellipse(cx + w * 0.06, baseY - h * 0.44, w * 0.15, h * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(cx + w * 0.02, baseY - h * 0.56, w * 0.05, h * 0.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'truffle': {
+      ctx.strokeStyle = '#4a3d2f';
+      ctx.lineWidth = Math.max(5, h * 0.72);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x + 16, baseY - h * 0.45);
+      for (let i = 1; i <= 5; i += 1) {
+        const px = x + 16 + ((w - 32) * i) / 5;
+        ctx.quadraticCurveTo(px - 12, baseY - h * (i % 2 ? 0.7 : 0.2), px, baseY - h * 0.45);
+      }
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(232,214,180,0.75)';
+      for (let i = 0; i < 5; i += 1) {
+        ctx.beginPath();
+        ctx.arc(x + 24 + i * ((w - 48) / 4), baseY - h * (0.35 + (i % 2) * 0.2), 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
     default:
       break;
   }
@@ -396,6 +479,55 @@ export function drawIcon(ctx, type, cx, cy, s) {
     case 'bun_top':
       ctx.fillStyle = '#e0a75f';
       roundRect(ctx, -s * 0.42, -s * 0.2, s * 0.84, s * 0.4, s * 0.16);
+      ctx.fill();
+      break;
+    case 'mushroom':
+      ctx.fillStyle = '#c9ab86';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.42, s * 0.3, 0, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(245,232,212,0.85)';
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.04, -s * 0.06, s * 0.2, s * 0.12, 0, 0, 7);
+      ctx.fill();
+      break;
+    case 'jalapeno':
+      ctx.strokeStyle = '#4fa83f';
+      ctx.lineWidth = s * 0.16;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.36, s * 0.3, 0, 0, 7);
+      ctx.stroke();
+      ctx.fillStyle = '#e64632';
+      ctx.beginPath();
+      ctx.arc(s * 0.12, -s * 0.16, s * 0.06, 0, 7);
+      ctx.fill();
+      break;
+    case 'pineapple':
+      ctx.fillStyle = '#f2d14a';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.4, s * 0.32, 0, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(180,130,20,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.13, s * 0.1, 0, 0, 7);
+      ctx.fill();
+      break;
+    case 'egg':
+      ctx.fillStyle = '#fbf6e6';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.44, s * 0.34, 0, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = '#f6b93b';
+      ctx.beginPath();
+      ctx.arc(s * 0.04, -s * 0.02, s * 0.16, 0, 7);
+      ctx.fill();
+      break;
+    case 'truffle':
+      ctx.fillStyle = '#3f3529';
+      roundRect(ctx, -s * 0.26, -s * 0.38, s * 0.52, s * 0.5, s * 0.12);
+      ctx.fill();
+      ctx.fillStyle = '#c9b183';
+      roundRect(ctx, -s * 0.16, -s * 0.44, s * 0.32, s * 0.12, s * 0.05);
       ctx.fill();
       break;
     default:
@@ -537,4 +669,182 @@ export function drawCustomer(ctx, c, cx, cy, r, mood = 0.8) {
 }
 
 /** 食物名称（用于提示） */
+/**
+ * 店里走动的小人（俯视 3/4 视角）
+ * (x, y) 是脚底中心；dir=1 面朝右，-1 面朝左
+ */
+export function drawWalker(ctx, c, x, y, {
+  t = 0, dir = 1, scale = 1, mood = 1, walking = false, sitting = false, carrying = false,
+} = {}) {
+  const swing = walking && !sitting ? Math.sin(t * 11) : 0;
+  const bob = walking && !sitting ? Math.abs(Math.sin(t * 11)) * 1.6 : 0;
+
+  ctx.save();
+  ctx.translate(x, y - bob);
+
+  // 影子
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  ctx.beginPath();
+  ctx.ellipse(0, bob + 1, 19 * scale, 6 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.scale(scale * (dir < 0 ? -1 : 1), scale);
+
+  // 腿
+  ctx.fillStyle = '#3b2f2a';
+  roundRect(ctx, -9 + swing * 3, -26, 7.5, sitting ? 20 : 27, 3.5);
+  ctx.fill();
+  roundRect(ctx, 2 - swing * 3, -26, 7.5, sitting ? 20 : 27, 3.5);
+  ctx.fill();
+
+  // 鞋
+  ctx.fillStyle = '#241b18';
+  ctx.beginPath();
+  ctx.ellipse(-5 + swing * 3, -1, 5.4, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(6 - swing * 3, -1, 5.4, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 身子
+  const g = ctx.createLinearGradient(0, -58, 0, -22);
+  g.addColorStop(0, shade(c.shirt, 16));
+  g.addColorStop(1, c.shirt);
+  ctx.fillStyle = g;
+  roundRect(ctx, -13, -58, 26, 34, 9);
+  ctx.fill();
+
+  // 围裙/衣领细节
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  roundRect(ctx, -3, -56, 6, 26, 3);
+  ctx.fill();
+
+  // 手臂
+  ctx.fillStyle = shade(c.shirt, -14);
+  ctx.beginPath();
+  ctx.ellipse(-13, -42 + swing * 2, 4.6, 9, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(13, -42 - swing * 2, 4.6, 9, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 手
+  ctx.fillStyle = c.skin;
+  ctx.beginPath();
+  ctx.arc(-13, -33 + swing * 2, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(13, -33 - swing * 2, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 脖子
+  ctx.fillStyle = shade(c.skin, -12);
+  roundRect(ctx, -4, -63, 8, 7, 3);
+  ctx.fill();
+
+  // 头
+  ctx.fillStyle = c.skin;
+  ctx.beginPath();
+  ctx.arc(0, -72, 12.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 头发（俯视：遮住上半与后脑）
+  ctx.fillStyle = c.hair;
+  ctx.beginPath();
+  if (c.hairstyle === 0) {
+    ctx.arc(0, -74, 12.8, Math.PI * 0.98, Math.PI * 2.02);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-6, -68, 6, 5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (c.hairstyle === 1) {
+    ctx.ellipse(0, -80, 12, 8.5, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = shade(c.hair, 18);
+    ctx.beginPath();
+    ctx.arc(-11, -70, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (c.hairstyle === 2) {
+    ctx.ellipse(0, -76, 13, 10, 0, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, -88, 5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.arc(0, -72, 12.8, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-10, -64, 5, 7, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 五官（侧面只露一只眼）
+  ctx.fillStyle = '#241a17';
+  ctx.beginPath();
+  ctx.arc(5.4, -71, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(36,26,23,0.75)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (mood < 0.45) {
+    // 不耐烦：皱眉 + 撇嘴
+    ctx.moveTo(3.4, -76);
+    ctx.lineTo(7.2, -74.6);
+    ctx.moveTo(3.6, -64.4);
+    ctx.quadraticCurveTo(6.4, -66.4, 9, -64.6);
+  } else if (mood > 0.75) {
+    ctx.moveTo(3.6, -66.4);
+    ctx.quadraticCurveTo(6.6, -63.4, 9.4, -66.4);
+  } else {
+    ctx.moveTo(3.8, -65.4);
+    ctx.lineTo(9, -65.4);
+  }
+  ctx.stroke();
+
+  // 手里的托盘
+  if (carrying) {
+    ctx.fillStyle = 'rgba(240,232,214,0.95)';
+    ctx.beginPath();
+    ctx.ellipse(16, -44, 12, 4.4, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e8b268';
+    ctx.beginPath();
+    ctx.ellipse(16, -49, 8, 3.4, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#8b4a2f';
+    ctx.beginPath();
+    ctx.ellipse(16, -52, 7.4, 2.6, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/** 情绪气泡（不参与翻转，单独画） */
+export function drawMoodBubble(ctx, x, y, mood, label = '') {
+  const w = label ? 34 + label.length * 9 : 34;
+  const h = 26;
+  ctx.save();
+  ctx.fillStyle = 'rgba(18,12,14,0.86)';
+  roundRect(ctx, x - w / 2, y - h, w, h, 9);
+  ctx.fill();
+  ctx.strokeStyle = mood < 0.45 ? 'rgba(255,107,107,0.75)' : 'rgba(255,196,120,0.4)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 5, y - 1);
+  ctx.lineTo(x, y + 6);
+  ctx.lineTo(x + 5, y - 1);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(18,12,14,0.86)';
+  ctx.fill();
+
+  const face = mood > 0.72 ? '😊' : mood > 0.4 ? '😐' : '😠';
+  text(ctx, `${face}${label ? ' ' + label : ''}`, x, y - h / 2 + 1, {
+    size: 13, align: 'center', color: PALETTE.text,
+  });
+  ctx.restore();
+}
+
 export const layerName = (type) => LAYERS[type]?.name || type;
