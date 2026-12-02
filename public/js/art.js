@@ -1,0 +1,540 @@
+/**
+ * 全部画面都是代码画的，没有一张图片资源。
+ * 这里提供汉堡配料、肉饼、顾客、图标等程序化绘制函数。
+ */
+import { LAYERS } from './shared/recipes.js';
+
+export const PALETTE = {
+  bg: '#1a1214',
+  panel: 'rgba(24,17,19,0.74)',
+  panelEdge: 'rgba(255,196,120,0.16)',
+  text: '#f7ecdc',
+  muted: '#ad9c8b',
+  accent: '#ffb347',
+  accent2: '#ff7a3d',
+  good: '#6ee7a8',
+  bad: '#ff6b6b',
+  gold: '#ffd166',
+};
+
+export function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+export function panel(ctx, x, y, w, h, { r = 18, fill = PALETTE.panel, edge = PALETTE.panelEdge, glow = 0 } = {}) {
+  ctx.save();
+  if (glow > 0) {
+    ctx.shadowColor = `rgba(255,150,60,${0.25 * glow})`;
+    ctx.shadowBlur = 24 * glow;
+  }
+  roundRect(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function text(ctx, str, x, y, { size = 16, color = PALETTE.text, weight = 500, align = 'left', baseline = 'middle', font = '' } = {}) {
+  ctx.save();
+  ctx.font = `${weight} ${size}px ${font || '"Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif'}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = baseline;
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+
+function shade(hex, amount) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.min(255, (n >> 16) + amount));
+  const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + amount));
+  const b = Math.max(0, Math.min(255, (n & 255) + amount));
+  return `rgb(${r},${g},${b})`;
+}
+
+/** 肉饼熟度 → 颜色 */
+function pattyColor(cook) {
+  const c = Math.max(0, Math.min(1.5, cook));
+  if (c < 0.35) return { a: '#b4635a', b: '#8c4339' };
+  if (c < 0.9) {
+    const t = (c - 0.35) / 0.55;
+    return { a: `rgb(${Math.round(180 - 60 * t)},${Math.round(99 - 33 * t)},${Math.round(90 - 42 * t)})`, b: '#5f2f20' };
+  }
+  const t = Math.min(1, (c - 0.9) / 0.5);
+  return { a: `rgb(${Math.round(120 - 70 * t)},${Math.round(66 - 42 * t)},${Math.round(48 - 30 * t)})`, b: '#241209' };
+}
+
+/** 单层配料：底线在 y 处，向上生长 h */
+export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
+  const x = cx - w / 2;
+  ctx.save();
+  switch (type) {
+    case 'bun_bottom': {
+      const g = ctx.createLinearGradient(0, baseY - h, 0, baseY + 6);
+      g.addColorStop(0, '#e9b371');
+      g.addColorStop(0.6, '#d99f57');
+      g.addColorStop(1, '#b97b3c');
+      ctx.fillStyle = g;
+      roundRect(ctx, x, baseY - h, w, h + 8, 9);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(120,70,30,0.25)';
+      roundRect(ctx, x + 6, baseY + 1, w - 12, 6, 3);
+      ctx.fill();
+      break;
+    }
+    case 'bun_top': {
+      const g = ctx.createLinearGradient(0, baseY - h - 6, 0, baseY);
+      g.addColorStop(0, '#f6cf8d');
+      g.addColorStop(1, '#d79a4f');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x, baseY);
+      ctx.quadraticCurveTo(x + w * 0.04, baseY - h * 1.5, cx, baseY - h * 1.45);
+      ctx.quadraticCurveTo(x + w * 0.96, baseY - h * 1.5, x + w, baseY);
+      ctx.closePath();
+      ctx.fill();
+      // 芝麻
+      const rngList = opts.seeds || [
+        [-0.3, 0.55], [-0.12, 0.75], [0.08, 0.82], [0.28, 0.6], [0.42, 0.4], [-0.44, 0.35], [0.18, 0.5], [-0.02, 0.35],
+      ];
+      ctx.fillStyle = 'rgba(255,240,205,0.95)';
+      for (const [dx, dy] of rngList) {
+        ctx.beginPath();
+        ctx.ellipse(cx + dx * w * 1.5, baseY - h * 0.55 - dy * h * 0.95, 4, 2.4, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'patty': {
+      const cook = opts.cook ?? 0.85;
+      const { a, b } = pattyColor(cook);
+      const g = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+      g.addColorStop(0, shade(a, 18));
+      g.addColorStop(0.35, a);
+      g.addColorStop(1, b);
+      ctx.fillStyle = g;
+      roundRect(ctx, x, baseY - h, w, h, h / 2);
+      ctx.fill();
+      // 焦痕
+      ctx.strokeStyle = 'rgba(30,15,8,0.45)';
+      ctx.lineWidth = 2.5;
+      for (let i = 1; i <= 3; i += 1) {
+        const yy = baseY - (h * i) / 4;
+        ctx.beginPath();
+        ctx.moveTo(x + 12, yy);
+        ctx.lineTo(x + w - 12, yy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      roundRect(ctx, x + 8, baseY - h + 3, w - 16, 4, 2);
+      ctx.fill();
+      break;
+    }
+    case 'cheese': {
+      const g = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+      g.addColorStop(0, '#ffdb63');
+      g.addColorStop(1, '#f0ab2e');
+      ctx.fillStyle = g;
+      roundRect(ctx, x + 4, baseY - h - 2, w - 8, h + 4, 5);
+      ctx.fill();
+      // 融化下垂
+      ctx.beginPath();
+      ctx.moveTo(x + 8, baseY - 2);
+      ctx.quadraticCurveTo(x + 2, baseY + 10, x + 16, baseY + 9);
+      ctx.quadraticCurveTo(x + 24, baseY + 8, x + 26, baseY - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x + w - 26, baseY - 2);
+      ctx.quadraticCurveTo(x + w - 18, baseY + 11, x + w - 8, baseY + 8);
+      ctx.quadraticCurveTo(x + w - 2, baseY + 7, x + w - 8, baseY - 2);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'lettuce': {
+      ctx.fillStyle = '#6fbb4f';
+      ctx.beginPath();
+      const n = 7;
+      ctx.moveTo(x - 4, baseY);
+      for (let i = 0; i <= n; i += 1) {
+        const px = x - 6 + ((w + 12) * i) / n;
+        const py = baseY - h * (0.55 + 0.45 * Math.sin(i * 1.7));
+        ctx.quadraticCurveTo(px - 8, py + 4, px, py);
+      }
+      ctx.lineTo(x + w + 6, baseY);
+      ctx.closePath();
+      ctx.fillStyle = '#5aa83f';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x, baseY - 2);
+      for (let i = 0; i <= n; i += 1) {
+        const px = x + 2 + ((w - 4) * i) / n;
+        const py = baseY - h * (0.42 + 0.4 * Math.sin(i * 1.9 + 1));
+        ctx.quadraticCurveTo(px - 6, py + 3, px, py);
+      }
+      ctx.lineTo(x + w, baseY);
+      ctx.closePath();
+      ctx.fillStyle = '#7cc85c';
+      ctx.fill();
+      break;
+    }
+    case 'tomato': {
+      const g = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+      g.addColorStop(0, '#f0685a');
+      g.addColorStop(1, '#c33b2f');
+      ctx.fillStyle = g;
+      roundRect(ctx, x + 10, baseY - h, w - 20, h, h / 2.2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,170,150,0.55)';
+      roundRect(ctx, x + 20, baseY - h + 3, w - 40, h * 0.28, 3);
+      ctx.fill();
+      break;
+    }
+    case 'onion': {
+      ctx.strokeStyle = '#d9b8e8';
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.ellipse(cx, baseY - h * 0.45, w * 0.36 - i * 7, h * 0.55 - i * 2, 0, 0.15, Math.PI - 0.15);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'pickle': {
+      ctx.fillStyle = '#8dbb46';
+      for (let i = 0; i < 4; i += 1) {
+        const px = x + 12 + i * ((w - 24) / 3.4);
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.45, 16, h * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(210,240,160,0.5)';
+      for (let i = 0; i < 4; i += 1) {
+        const px = x + 12 + i * ((w - 24) / 3.4);
+        ctx.beginPath();
+        ctx.ellipse(px - 3, baseY - h * 0.55, 4, 2.5, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case 'bacon': {
+      ctx.fillStyle = '#c2553a';
+      ctx.beginPath();
+      ctx.moveTo(x + 6, baseY);
+      for (let i = 0; i <= 8; i += 1) {
+        const px = x + 6 + ((w - 12) * i) / 8;
+        ctx.quadraticCurveTo(px - 8, baseY - h - 4, px, baseY - h * 0.7);
+      }
+      ctx.lineTo(x + w - 6, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,215,190,0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 10, baseY - h * 0.4);
+      for (let i = 0; i <= 7; i += 1) {
+        const px = x + 10 + ((w - 20) * i) / 7;
+        ctx.quadraticCurveTo(px - 6, baseY - h * 0.85, px, baseY - h * 0.55);
+      }
+      ctx.stroke();
+      break;
+    }
+    case 'sauce': {
+      ctx.strokeStyle = '#f0873a';
+      ctx.lineWidth = Math.max(4, h * 0.7);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x + 14, baseY - h * 0.4);
+      for (let i = 1; i <= 6; i += 1) {
+        const px = x + 14 + ((w - 28) * i) / 6;
+        const py = baseY - h * 0.4 + (i % 2 === 0 ? -3 : 3);
+        ctx.quadraticCurveTo(px - 10, py, px, py);
+      }
+      ctx.stroke();
+      break;
+    }
+    default:
+      break;
+  }
+  ctx.restore();
+}
+
+/** 迷你汉堡：给订单小票用。recipe 从底到顶 */
+export function drawMiniBurger(ctx, recipe, cx, baseY, w, layerH = 11) {
+  let y = baseY;
+  for (const type of recipe) {
+    const h = type === 'bun_top' ? layerH * 1.5 : type === 'bun_bottom' ? layerH : layerH * 0.95;
+    if (type === 'bun_top') {
+      drawLayer(ctx, 'bun_top', cx, y, w, layerH * 0.8, { seeds: [] });
+      y -= h;
+    } else {
+      drawLayer(ctx, type, cx, y, w, h, { cook: 0.85 });
+      y -= h - (type === 'bun_bottom' ? 0 : 1);
+    }
+  }
+  // 宽度参考线，帮助对齐
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.strokeStyle = PALETTE.accent;
+  ctx.setLineDash([3, 5]);
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2 - 14, baseY + 4);
+  ctx.lineTo(cx - w / 2 - 14, y + 4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 货架小图标 */
+export function drawIcon(ctx, type, cx, cy, s) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  switch (type) {
+    case 'cheese':
+      ctx.fillStyle = '#ffcf4d';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.5, s * 0.3);
+      ctx.lineTo(s * 0.5, s * 0.3);
+      ctx.lineTo(-s * 0.05, -s * 0.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(210,140,20,0.55)';
+      ctx.beginPath();
+      ctx.arc(-s * 0.16, s * 0.09, s * 0.075, 0, 7);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(s * 0.18, s * 0.16, s * 0.055, 0, 7);
+      ctx.fill();
+      break;
+    case 'lettuce':
+      ctx.fillStyle = '#78c455';
+      for (let i = 0; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.ellipse(0, -s * 0.05 + i * s * 0.16, s * 0.45 - i * s * 0.05, s * 0.13, i * 0.2 - 0.2, 0, 7);
+        ctx.fill();
+      }
+      break;
+    case 'tomato':
+      ctx.fillStyle = '#e0503f';
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.36, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = '#f8836f';
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.24, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = '#7ec35a';
+      ctx.beginPath();
+      ctx.ellipse(0, -s * 0.3, s * 0.14, s * 0.07, 0, 0, 7);
+      ctx.fill();
+      break;
+    case 'onion':
+      ctx.strokeStyle = '#d9b8e8';
+      ctx.lineWidth = s * 0.13;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.32, 0, 7);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.16, 0, 7);
+      ctx.stroke();
+      break;
+    case 'pickle':
+      ctx.fillStyle = '#9cc65a';
+      roundRect(ctx, -s * 0.36, -s * 0.14, s * 0.72, s * 0.28, s * 0.14);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(60,90,20,0.4)';
+      for (let i = 0; i < 3; i += 1) {
+        ctx.beginPath();
+        ctx.arc(-s * 0.16 + i * s * 0.16, 0, s * 0.04, 0, 7);
+        ctx.fill();
+      }
+      break;
+    case 'bacon':
+      ctx.strokeStyle = '#c9603f';
+      ctx.lineWidth = s * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.4, s * 0.1);
+      ctx.quadraticCurveTo(-s * 0.1, -s * 0.28, s * 0.1, s * 0.08);
+      ctx.quadraticCurveTo(s * 0.28, s * 0.34, s * 0.42, -s * 0.05);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,220,200,0.7)';
+      ctx.lineWidth = s * 0.05;
+      ctx.stroke();
+      break;
+    case 'sauce':
+      ctx.fillStyle = '#f0873a';
+      roundRect(ctx, -s * 0.15, -s * 0.45, s * 0.3, s * 0.34, s * 0.08);
+      ctx.fill();
+      ctx.fillStyle = '#ffb066';
+      roundRect(ctx, -s * 0.19, s * 0.02, s * 0.38, s * 0.34, s * 0.1);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      roundRect(ctx, -s * 0.1, s * 0.08, s * 0.08, s * 0.2, s * 0.04);
+      ctx.fill();
+      break;
+    case 'patty':
+      ctx.fillStyle = '#8b4a2f';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, s * 0.42, s * 0.28, 0, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.06, -s * 0.08, s * 0.3, s * 0.12, 0, 0, 7);
+      ctx.fill();
+      break;
+    case 'bun_bottom':
+    case 'bun_top':
+      ctx.fillStyle = '#e0a75f';
+      roundRect(ctx, -s * 0.42, -s * 0.2, s * 0.84, s * 0.4, s * 0.16);
+      ctx.fill();
+      break;
+    default:
+      break;
+  }
+  ctx.restore();
+}
+
+/** 烤盘上的生/熟肉饼 */
+export function drawPatty(ctx, cx, cy, r, { cook = 0, side = 0, flipped = false, quality = null } = {}) {
+  const { a, b } = pattyColor(cook);
+  ctx.save();
+  // 阴影
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + r * 0.28, r * 0.95, r * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const g = ctx.createRadialGradient(cx - r * 0.25, cy - r * 0.3, r * 0.15, cx, cy, r);
+  g.addColorStop(0, shade(a, 26));
+  g.addColorStop(0.7, a);
+  g.addColorStop(1, b);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r, r * 0.42, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 焦纹
+  ctx.strokeStyle = 'rgba(25,12,6,0.5)';
+  ctx.lineWidth = 3;
+  for (let i = -1; i <= 1; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.6, cy + i * r * 0.16);
+    ctx.lineTo(cx + r * 0.6, cy + i * r * 0.16 + r * 0.03);
+    ctx.stroke();
+  }
+  // 翻面标记
+  if (flipped) {
+    ctx.strokeStyle = 'rgba(255,220,170,0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r * 0.55, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // 熟度指示环
+  if (quality !== null) {
+    const col = quality > 0.85 ? PALETTE.good : quality > 0.6 ? PALETTE.gold : PALETTE.bad;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, Math.min(1, quality)));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** 顾客头像（程序化小脸） */
+export function drawCustomer(ctx, c, cx, cy, r, mood = 0.8) {
+  ctx.save();
+  // 衣服
+  ctx.fillStyle = c.shirt;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + r * 1.15, r * 1.05, r * 0.72, 0, Math.PI, Math.PI * 2);
+  ctx.fill();
+
+  // 头发底
+  ctx.fillStyle = c.hair;
+  ctx.beginPath();
+  ctx.arc(cx, cy - r * 0.08, r * 0.96, Math.PI * 1.02, Math.PI * 1.98);
+  ctx.fill();
+
+  // 脸
+  ctx.fillStyle = c.skin;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.84, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 刘海
+  ctx.fillStyle = c.hair;
+  ctx.beginPath();
+  if (c.hairstyle === 0) {
+    ctx.moveTo(cx - r * 0.86, cy - r * 0.1);
+    ctx.quadraticCurveTo(cx - r * 0.5, cy - r * 1.05, cx + r * 0.2, cy - r * 0.72);
+    ctx.quadraticCurveTo(cx + r * 0.7, cy - r * 0.5, cx + r * 0.86, cy - r * 0.05);
+    ctx.quadraticCurveTo(cx + r * 0.3, cy - r * 0.45, cx - r * 0.86, cy - r * 0.1);
+  } else if (c.hairstyle === 1) {
+    ctx.ellipse(cx, cy - r * 0.78, r * 0.9, r * 0.5, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.72, cy - r * 0.42, r * 0.24, 0, 7);
+    ctx.fill();
+  } else if (c.hairstyle === 2) {
+    ctx.moveTo(cx - r * 0.9, cy - r * 0.2);
+    ctx.quadraticCurveTo(cx, cy - r * 1.35, cx + r * 0.9, cy - r * 0.2);
+    ctx.quadraticCurveTo(cx, cy - r * 0.55, cx - r * 0.9, cy - r * 0.2);
+  } else {
+    ctx.ellipse(cx, cy - r * 0.55, r * 0.92, r * 0.62, 0, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.52, cy - r * 0.15, r * 0.2, r * 0.5, 0.2, 0, 7);
+    ctx.fill();
+  }
+  ctx.fill();
+
+  // 眼睛
+  const eyeY = cy - r * 0.02;
+  const blink = mood < 0.25;
+  ctx.fillStyle = '#2a1d18';
+  for (const dx of [-r * 0.32, r * 0.32]) {
+    if (blink) {
+      ctx.fillRect(cx + dx - r * 0.12, eyeY, r * 0.24, r * 0.05);
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(cx + dx, eyeY, r * 0.085, r * 0.11, 0, 0, 7);
+      ctx.fill();
+    }
+  }
+  // 嘴
+  ctx.strokeStyle = '#8a4a3a';
+  ctx.lineWidth = Math.max(1.8, r * 0.055);
+  ctx.beginPath();
+  if (mood > 0.6) {
+    ctx.arc(cx, cy + r * 0.3, r * 0.2, 0.2, Math.PI - 0.2);
+  } else if (mood > 0.3) {
+    ctx.moveTo(cx - r * 0.16, cy + r * 0.34);
+    ctx.lineTo(cx + r * 0.16, cy + r * 0.34);
+  } else {
+    ctx.arc(cx, cy + r * 0.5, r * 0.2, Math.PI + 0.3, Math.PI * 2 - 0.3);
+  }
+  ctx.stroke();
+  // 腮红
+  ctx.fillStyle = 'rgba(230,110,90,0.22)';
+  for (const dx of [-r * 0.5, r * 0.5]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + dx, cy + r * 0.2, r * 0.16, r * 0.1, 0, 0, 7);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** 食物名称（用于提示） */
+export const layerName = (type) => LAYERS[type]?.name || type;
