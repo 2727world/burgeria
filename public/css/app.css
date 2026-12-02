@@ -133,6 +133,7 @@ body {
 }
 
 .btn:hover { background: rgba(255, 190, 120, 0.16); transform: translateY(-1px); }
+.btn--primary:hover { background: linear-gradient(135deg, #ffda8c, #ff8b52); }
 .btn:active { transform: translateY(1px) scale(0.99); }
 
 .btn--primary {
@@ -190,6 +191,15 @@ body {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   padding: 30px 40px;
+}
+
+/* 结算 / 对战结果 / 排行榜：让着色器背景透出来，不要太黑 */
+.screen--dayend,
+.screen--result,
+.screen--board {
+  background: radial-gradient(900px 600px at 50% 12%, rgba(52, 24, 20, 0.38), rgba(8, 5, 6, 0.74));
+  backdrop-filter: blur(3px) saturate(1.1);
+  -webkit-backdrop-filter: blur(3px) saturate(1.1);
 }
 
 .menu {
@@ -319,6 +329,15 @@ body {
 
 .dayend h2 { font-size: 28px; text-align: center; }
 .dayend h3 { text-align: center; margin: 18px 0 10px; }
+.dayend .rank-line {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 18px;
+  letter-spacing: 0.4px;
+}
+.dayend .rank-line b { color: var(--gold); font-size: 15px; }
 
 .grid {
   display: grid;

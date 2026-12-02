@@ -338,6 +338,8 @@ function handleDayEnd(summary) {
 
   renderUpgrades();
 
+  const rankEl = $('#dayend-rank');
+  rankEl.textContent = '正在同步战绩…';
   api.submitRun({
     player: store.name || '匿名厨师',
     mode: 'solo',
@@ -349,7 +351,16 @@ function handleDayEnd(summary) {
     accuracy: summary.accuracy,
     durationMs: summary.durationMs,
     upgrades: summary.upgrades,
-  }).catch(() => toast('战绩未同步到服务器'));
+  })
+    .then((res) => {
+      if (!res || !res.rank) { rankEl.textContent = '战绩已保存'; return; }
+      rankEl.innerHTML = `本局得分 <b>${summary.score}</b> · 全服第 <b>${res.rank}</b> 名`;
+      refreshMenuData();
+    })
+    .catch(() => {
+      rankEl.textContent = '战绩未同步到服务器（离线游玩）';
+      toast('战绩未同步到服务器');
+    });
 
   if (summary.score > store.best) {
     store.best = summary.score;
