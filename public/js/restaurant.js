@@ -276,7 +276,7 @@ export class Restaurant {
     this.hits = hits;
 
     // 房间背景是静态的，缓存到离屏画布，避免每帧重复画几十个渐变
-    const key = ['poster', 'neon', 'lamp'].map((k) => (this.game.decor?.[k] ? 1 : 0)).join('');
+    const key = ['poster', 'neon', 'lamp', 'window'].map((k) => (this.game.decor?.[k] ? 1 : 0)).join('');
     if (!this.cache || this.cacheKey !== key) {
       const cv = document.createElement('canvas');
       cv.width = 1280;
@@ -424,32 +424,71 @@ export class Restaurant {
   }
 
   drawWindows(ctx) {
-    // 两扇窗
+    // 买了落地窗 → 换成两扇临街大窗，墙外能看见楼房和路灯
+    const big = !!this.game.decor?.window;
     for (const wx of [210, 330]) {
+      const w = big ? 136 : 104;
+      const h = big ? 122 : 78;
+      const top = big ? 58 : 96;
       ctx.fillStyle = 'rgba(18,26,40,0.85)';
-      roundRect(ctx, wx - 52, 96, 104, 78, 6);
+      roundRect(ctx, wx - w / 2 - 4, top - 4, w + 8, h + 8, 6);
       ctx.fill();
       ctx.fillStyle = 'rgba(60,90,130,0.35)';
-      roundRect(ctx, wx - 48, 100, 96, 70, 4);
+      roundRect(ctx, wx - w / 2, top, w, h, 4);
       ctx.fill();
+
+      // 窗外街景
+      if (big) {
+        ctx.save();
+        roundRect(ctx, wx - w / 2, top, w, h, 4);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(28,42,64,0.9)';
+        ctx.fillRect(wx - w / 2, top + h * 0.5, w, h * 0.5);
+        // 楼房剪影
+        const bw = [22, 16, 28, 18, 24];
+        let bx = wx - w / 2 - 4;
+        for (let i = 0; i < bw.length; i += 1) {
+          const bh = 26 + ((i * 13) % 34);
+          ctx.fillStyle = i % 2 ? 'rgba(24,32,48,0.95)' : 'rgba(34,44,62,0.95)';
+          ctx.fillRect(bx, top + h - bh, bw[i], bh);
+          // 亮着的窗
+          ctx.fillStyle = 'rgba(255,205,140,0.55)';
+          for (let r = 0; r < Math.floor(bh / 12); r += 1) {
+            for (let c = 0; c < 2; c += 1) {
+              if ((i + r + c) % 3 === 0) {
+                ctx.fillRect(bx + 5 + c * 9, top + h - bh + 6 + r * 12, 4, 5);
+              }
+            }
+          }
+          bx += bw[i] + 3;
+        }
+        // 路灯光晕
+        const gl = ctx.createRadialGradient(wx + w * 0.3, top + h * 0.62, 2, wx + w * 0.3, top + h * 0.62, 46);
+        gl.addColorStop(0, 'rgba(255,210,150,0.5)');
+        gl.addColorStop(1, 'rgba(255,200,140,0)');
+        ctx.fillStyle = gl;
+        ctx.fillRect(wx - w / 2, top, w, h);
+        ctx.restore();
+      }
+
       // 夜色光斑
-      const g = ctx.createLinearGradient(0, 100, 0, 170);
-      g.addColorStop(0, 'rgba(255,220,160,0.22)');
+      const g = ctx.createLinearGradient(0, top, 0, top + h);
+      g.addColorStop(0, `rgba(255,220,160,${big ? 0.28 : 0.22})`);
       g.addColorStop(1, 'rgba(255,180,110,0.02)');
       ctx.fillStyle = g;
-      roundRect(ctx, wx - 48, 100, 96, 70, 4);
+      roundRect(ctx, wx - w / 2, top, w, h, 4);
       ctx.fill();
       ctx.strokeStyle = 'rgba(80,52,40,0.9)';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(wx, 100);
-      ctx.lineTo(wx, 170);
-      ctx.moveTo(wx - 48, 134);
-      ctx.lineTo(wx + 48, 134);
+      ctx.moveTo(wx, top + 4);
+      ctx.lineTo(wx, top + h - 4);
+      ctx.moveTo(wx - w / 2 + 4, top + h / 2);
+      ctx.lineTo(wx + w / 2 - 4, top + h / 2);
       ctx.stroke();
       ctx.strokeStyle = 'rgba(255,200,150,0.14)';
       ctx.lineWidth = 2;
-      roundRect(ctx, wx - 52, 96, 104, 78, 6);
+      roundRect(ctx, wx - w / 2 - 4, top - 4, w + 8, h + 8, 6);
       ctx.stroke();
     }
 
@@ -713,33 +752,37 @@ export class Restaurant {
     // 点单气泡
     if (w.stage === 'ordering' && w.order) {
       const bx = w.x;
-      const by = w.y - 196;
+      const by = w.y - 246;
       ctx.save();
-      ctx.fillStyle = 'rgba(20,14,16,0.9)';
-      roundRect(ctx, bx - 40, by - 46, 80, 48, 10);
+      // 阴影，避免气泡和吧台糊在一起
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      roundRect(ctx, bx - 42, by - 42, 84, 54, 11);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,196,120,0.35)';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = 'rgba(26,17,18,0.95)';
+      roundRect(ctx, bx - 44, by - 46, 88, 54, 11);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,196,120,0.55)';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
       // 从气泡垂一条虚线到顾客头顶，避免气泡"悬空"
-      ctx.strokeStyle = 'rgba(255,196,120,0.35)';
+      ctx.strokeStyle = 'rgba(255,196,120,0.4)';
       ctx.lineWidth = 1.4;
-      ctx.setLineDash([3, 4]);
+      ctx.setLineDash([4, 5]);
       ctx.beginPath();
-      ctx.moveTo(bx, by + 4);
+      ctx.moveTo(bx, by + 8);
       ctx.lineTo(bx, w.y - 92);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.moveTo(bx - 6, by + 1);
-      ctx.lineTo(bx, by + 8);
-      ctx.lineTo(bx + 6, by + 1);
-      ctx.fillStyle = 'rgba(20,14,16,0.9)';
+      ctx.moveTo(bx - 7, by + 7);
+      ctx.lineTo(bx, by + 16);
+      ctx.lineTo(bx + 7, by + 7);
+      ctx.fillStyle = 'rgba(26,17,18,0.95)';
       ctx.fill();
-      drawMiniBurger(ctx, w.order.recipe, bx, by - 12, 46, 6);
+      drawMiniBurger(ctx, w.order.recipe, bx, by - 15, 50, 7);
       ctx.restore();
       if (w.bubble > 0) {
-        text(ctx, '我要这个！', bx, by - 52, {
+        text(ctx, '我要这个！', bx, by - 54, {
           size: 11, color: PALETTE.accent, align: 'center',
         });
       }
