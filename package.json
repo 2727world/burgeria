@@ -10,7 +10,8 @@
     "dev": "node --watch server/index.js",
     "check": "node --check server/index.js && node --check server/db.js && node --check server/rooms.js",
     "test": "node scripts/smoke.mjs",
-    "test:flow": "node scripts/flow.mjs"
+    "test:flow": "node scripts/flow.mjs",
+    "seed": "node scripts/seed.mjs"
   },
   "dependencies": {
     "ws": "^8.23.1"
