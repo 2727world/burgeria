@@ -1,0 +1,19 @@
+{
+  "name": "burgeria",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Burgeria · 汉堡工坊 — WebGL 着色器 + Node 后端 + WebSocket 联机对战的料理经营游戏",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "check": "node --check server/index.js && node --check server/db.js && node --check server/rooms.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
