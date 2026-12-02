@@ -59,6 +59,7 @@ export class Game {
     this.reset();
     this.hits = [];
     this.pointer = { x: -1, y: -1, down: false };
+    this.quality = 1;
     this.time = 0;
     this.fx = { heat: 0.3, chroma: 0.5, shake: 0, flash: 0, flashColor: [1, 0.8, 0.5], mood: 0.5 };
   }
@@ -96,6 +97,7 @@ export class Game {
     this.sizzleTimer = 0;
     this.pattySeq = 0;
     this.newOrderPulse = 0;
+    this.room = '';
   }
 
   /* ------------------------------------------------------------ 启动 */
@@ -537,7 +539,9 @@ export class Game {
     if (this.mode === 'duel' && this.duel) {
       const bw = 118;
       const oppName = (this.duel.opponent.name || '对手').slice(0, 4);
-      text(ctx, `对战 · 先出餐 ${this.duel.target} 单者胜`, 300, 15, { size: 11, color: PALETTE.muted });
+      text(ctx, `对战${this.room ? ` · 房间 ${this.room}` : ''} · 先出餐 ${this.duel.target} 单者胜`, 300, 15, {
+        size: 11, color: PALETTE.muted,
+      });
       this.progressBar(ctx, 300, 30, bw, 8, this.served / this.duel.target, PALETTE.accent);
       text(ctx, `你 ${this.duel.you.score} 分`, 300 + bw + 10, 34, { size: 11, color: PALETTE.accent });
       this.progressBar(ctx, 500, 30, bw, 8, this.duel.opponent.served / this.duel.target, '#7bb0ff');
@@ -553,6 +557,7 @@ export class Game {
     if (this.combo > 1) this.chip(ctx, 906, 18, 92, 30, `x${this.combo}`, '#ff9c4a');
 
     // 小按钮
+    this.hudButton(ctx, 1040, 14, 60, 34, this.quality > 0.5 ? '高清' : '流畅', 'quality');
     this.hudButton(ctx, 1108, 14, 46, 34, this.audio.enabled ? '🔊' : '🔇', 'toggleAudio');
     this.hudButton(ctx, 1160, 14, 46, 34, '✕', 'quit');
   }
@@ -1093,6 +1098,9 @@ export class Game {
       this.clearStack();
     } else if (id === 'toggleAudio') {
       this.audio.setEnabled(!this.audio.enabled);
+    } else if (id === 'quality') {
+      this.quality = this.quality > 0.5 ? 0.5 : 1;
+      this.flashHint(this.quality > 0.5 ? '画质：高清（含 Bloom）' : '画质：流畅（关闭 Bloom）');
     } else if (id === 'quit') {
       this.running = false;
       this.onQuit(this.summary());

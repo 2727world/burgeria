@@ -68,6 +68,8 @@ async function boot() {
   }
 
   $('#player-name').value = store.name || randomName();
+  game.quality = localStorage.getItem('burgeria.quality') === 'low' ? 0.5 : 1;
+  stage.quality = game.quality;
   bindUI();
   resize();
   window.addEventListener('resize', resize);
@@ -105,6 +107,10 @@ function frame(now) {
   lastFrame = now;
 
   game.update(dt);
+  if (stage.quality !== game.quality) {
+    stage.quality = game.quality;
+    localStorage.setItem('burgeria.quality', game.quality > 0.5 ? 'high' : 'low');
+  }
   sceneCtx.clearRect(0, 0, VIEW.W, VIEW.H);
   if (game.running) game.render(sceneCtx);
 
@@ -188,7 +194,22 @@ function toast(msg) {
 }
 
 function bindUI() {
-  $('#btn-solo').addEventListener('click', startSoloRun);
+  $('#btn-solo').addEventListener('click', () => {
+    audio.unlock();
+    if (localStorage.getItem('burgeria.tutorial') === 'done') {
+      startSoloRun();
+    } else {
+      openModal('modal-tutorial');
+    }
+  });
+  $('#btn-tutorial-ok').addEventListener('click', () => {
+    localStorage.setItem('burgeria.tutorial', 'done');
+    closeModals();
+    startSoloRun();
+  });
+  $$('[data-tutorial-close]').forEach((btn) =>
+    btn.addEventListener('click', () => localStorage.setItem('burgeria.tutorial', 'done'))
+  );
   $('#btn-duel').addEventListener('click', startDuelMatch);
   $('#btn-board').addEventListener('click', () => {
     openModal('modal-board');
@@ -252,6 +273,7 @@ function bindUI() {
     currentMode = 'duel';
     showScreen(null);
     audio.start();
+    game.room = msg.room || '';
     game.startDuel({ orders: msg.orders, target: msg.target, opponent: msg.opponent });
     toast(`对手：${msg.opponent?.name || '厨师'} · 先出餐 ${msg.target} 单者胜`);
   });
