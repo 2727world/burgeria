@@ -105,6 +105,7 @@ export class Game {
     this.view = 'lobby';        // lobby 前厅 / kitchen 厨房
     this.decor = {};            // 已购家具 { id: true }
     this.reserved = 0;          // 已从 pending 取出、还没下单的顾客
+    this.takeawayServed = 0;    // 打包带走的单数（不占座，翻台压力小）
     this.shelf = SHELF;         // 当前可用配料（随天数解锁）
     this.maxQueue = MAX_QUEUE;
     this.unlockNotice = '';
@@ -128,7 +129,9 @@ export class Game {
     if (!this.pending.length) return null;
     const cap = this.served + this.lost + this.queue.length + this.reserved;
     if (cap >= this.target) return null;
-    if (this.queue.length >= this.maxQueue) return null;
+    // 堂食与外卖各有各的容量
+    const takeoutRoom = this.restaurant?.takeoutCapacity ?? 0;
+    if (this.queue.length >= this.maxQueue + takeoutRoom) return null;
     const order = this.pending.shift();
     this.reserved += 1;
     return order;
@@ -138,7 +141,13 @@ export class Game {
   placeOrder(customerId) {
     const w = this.restaurant.byId(customerId);
     if (!w || !w.reserved) return null;
-    if (this.queue.length >= this.maxQueue) return null;
+    const takeaway = (w.kind || 'dine') === 'takeaway';
+    // 两条队伍分别限流
+    const cap = takeaway
+      ? this.restaurant.takeoutCapacity
+      : this.restaurant.capacity;
+    const sameKind = this.queue.filter((o) => !!o.takeaway === takeaway).length;
+    if (sameKind >= cap) return null;
     const base = w.reserved;
     const lamp = 1 + (this.upgrades.warmLamp ? 0.35 : 0) + this.bonus.patience;
     const order = {
@@ -402,6 +411,10 @@ export class Game {
     this.queue.splice(this.queue.indexOf(order), 1);
     this.selected = 0;
     this.stack = [];
+    if (order.takeaway) {
+      this.takeawayServed += 1;
+      this.popText('打包带走', boardCx, L.board.y + 66, '#9fdcff', 18, 1.1);
+    }
     if (order.customerId) this.restaurant.serve(order.customerId);
     this.audio.seat();
 
@@ -521,6 +534,8 @@ export class Game {
       perfects: this.perfects,
       accuracy: this.served ? this.scoreSum / this.served / 100 : 0,
       durationMs: Math.round(this.elapsed * 1000),
+      turnovers: this.restaurant?.turnovers || 0,
+      takeaway: this.takeawayServed,
       upgrades: Object.entries(this.upgrades).filter(([, v]) => v).map(([k]) => k),
     };
   }
@@ -717,7 +732,8 @@ export class Game {
     const p = rect;
     panel(ctx, p.x, p.y, p.w, p.h, { glow: this.newOrderPulse * 0.6 });
     text(ctx, '订单小票', p.x + 18, p.y + 24, { size: 15, weight: 700, color: PALETTE.text });
-    text(ctx, `${this.queue.length} / ${this.maxQueue}`, p.x + p.w - 20, p.y + 24, {
+    const takeoutCount = this.queue.filter((o) => o.takeaway).length;
+    text(ctx, takeoutCount ? `${this.queue.length} 单 · 外带 ${takeoutCount}` : `${this.queue.length} 单`, p.x + p.w - 20, p.y + 24, {
       size: 12, color: PALETTE.muted, align: 'right',
     });
 
@@ -748,6 +764,14 @@ export class Game {
       // 顾客
       drawCustomer(ctx, order.customer, x + 40, y + 46, 24, order.mood);
       text(ctx, order.customer.name, x + 74, y + 28, { size: 14, weight: 600 });
+      if (order.takeaway) {
+        roundRect(ctx, x + 74 + 8 + order.customer.name.length * 15, y + 16, 40, 16, 8);
+        ctx.fillStyle = 'rgba(120,190,255,0.18)';
+        ctx.fill();
+        text(ctx, '外带', x + 74 + 28 + order.customer.name.length * 15, y + 28, {
+          size: 10, color: '#9fdcff', align: 'center',
+        });
+      }
       text(ctx, `#${order.index + 1}`, x + w - 12, y + 24, { size: 12, color: PALETTE.muted, align: 'right' });
 
       // 耐心
@@ -1237,7 +1261,7 @@ export class Game {
     } else if (id === 'view') {
       this.setView(this.view === 'lobby' ? 'kitchen' : 'lobby');
     } else if (id.startsWith('r:')) {
-      this.restaurant.dispatch(id);
+      this.restaurant.dispatch(id, hit);
     } else if (id.startsWith('shelf:')) {
       this.pushLayer(id.slice(6));
     }

@@ -107,6 +107,18 @@ function makeCustomer(rng, day = 1) {
 }
 
 /**
+ * 外带概率：按顾客类型不同。
+ * 上班族最常打包（赶时间），评论家几乎一定要堂食（要坐下来品）。
+ */
+export const TAKEOUT_RATE = {
+  student: 0.28,
+  worker: 0.46,
+  regular: 0.12,
+  critic: 0.03,
+  foodie: 0.2,
+};
+
+/**
  * 生成一张订单。
  * 配方规则：面包底 →（酱）→ 肉饼 + 贴肉饼的芝士 → 蔬菜/配料 → 面包顶
  */
@@ -147,8 +159,11 @@ export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
 
   const recipe = ['bun_bottom', ...middle, 'bun_top'];
   const customer = makeCustomer(rng, day);
+  // 外带：不用等座位，但通常催得更紧、单价略高（省了餐具与服务）
+  const takeaway = rng() < (TAKEOUT_RATE[customer.kind] ?? 0.15);
   const patience = Math.round(
-    (Math.max(38000, 72000 - (day - 1) * 3200) + rng() * 6000) * customer.patience
+    (Math.max(38000, 72000 - (day - 1) * 3200) + rng() * 6000)
+    * customer.patience * (takeaway ? 0.82 : 1)
   );
 
   return {
@@ -158,7 +173,8 @@ export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
     pattyCount,
     customer,
     patience,
-    reward: Math.round((10 + middle.length * 3) * customer.price),
+    takeaway,
+    reward: Math.round((10 + middle.length * 3) * customer.price * (takeaway ? 1.12 : 1)),
   };
 }
 

@@ -21,9 +21,11 @@ export const ROOM = {
   door: { x: 470, y: 726 },
   doorTop: { x: 470, y: 664 },
   exit: { x: 470, y: 810 },
+  // 后墙左侧的外带窗口 + 窗口前的小台面
+  takeout: { x: 30, y: 124, w: 106, h: 92, ledge: { x: 24, y: 298, w: 120, h: 34 } },
 };
 
-// 排队位：默认最多 3 人在队里（MAX_QUEUE），买了「卡座沙发」+1 才会用上第 4 个位置
+// 堂食排队位：默认最多 3 人在队里（MAX_QUEUE），买了「卡座沙发」+1 才会用上第 4 个位置
 const QUEUE_SLOTS = [
   { x: 596, y: 616 },
   { x: 682, y: 616 },
@@ -31,14 +33,27 @@ const QUEUE_SLOTS = [
   { x: 854, y: 616 },
 ];
 
+// 外带排队位（站在外带窗口前的小台面前，拿到汉堡直接走）
+const TAKEOUT_SLOTS = [
+  { x: 188, y: 396 },
+  { x: 188, y: 488 },
+];
+
+/**
+ * 座位区一分为二：
+ * - window 靠窗区（左上，离窗近、光线好）
+ * - hall   大厅（中下，离门近、进出方便）
+ */
 const TABLES = [
-  { x: 150, y: 372, r: 52 },
-  { x: 150, y: 600, r: 52 },
-  { x: 362, y: 480, r: 50 },
-  { x: 362, y: 700, r: 46 },
+  { x: 300, y: 352, r: 46, zone: 'window' },
+  { x: 452, y: 330, r: 42, zone: 'window' },
+  { x: 330, y: 540, r: 48, zone: 'hall' },
+  { x: 140, y: 640, r: 46, zone: 'hall' },
+  { x: 300, y: 704, r: 42, zone: 'hall' },
 ];
 
 const WALK_SPEED = 132;
+const DIRTY_TIME = 9; // 桌子脏了之后多久自动收拾干净
 
 export class Restaurant {
   constructor(game) {
@@ -49,6 +64,8 @@ export class Restaurant {
     this.shopOpen = false;
     this.spawnTimer = 1.2;
     this.seatSeq = 0;
+    this.turnovers = 0;      // 翻台次数（收拾过的脏桌）
+    this.cleaned = 0;
     this.notice = { text: '', life: 0 };
     this.seats = this.buildSeats();
   }
@@ -56,10 +73,15 @@ export class Restaurant {
   buildSeats() {
     const seats = [];
     for (const t of TABLES) {
-      seats.push({ x: t.x - t.r - 22, y: t.y + 6, face: 1, taken: null });
-      seats.push({ x: t.x + t.r + 22, y: t.y + 6, face: -1, taken: null });
+      seats.push({ x: t.x - t.r - 22, y: t.y + 6, face: 1, taken: null, dirty: 0, table: t });
+      seats.push({ x: t.x + t.r + 22, y: t.y + 6, face: -1, taken: null, dirty: 0, table: t });
     }
     return seats;
+  }
+
+  /** 有空位的桌子（脏桌不算） */
+  freeSeat() {
+    return this.seats.find((s) => !s.taken && s.dirty <= 0);
   }
 
   reset() {
@@ -67,6 +89,8 @@ export class Restaurant {
     this.spawnTimer = 1.2;
     this.seats = this.buildSeats();
     this.shopOpen = false;
+    this.turnovers = 0;
+    this.cleaned = 0;
     this.notice = { text: '', life: 0 };
   }
 
@@ -77,11 +101,13 @@ export class Restaurant {
   /* ------------------------------------------------------------ 顾客 */
 
   spawn(order) {
+    const takeaway = !!order.takeaway;
     this.walkers.push({
       id: order.id,
       order: null,
       reserved: order,
       customer: order.customer,
+      kind: takeaway ? 'takeaway' : 'dine',
       x: ROOM.door.x,
       y: ROOM.exit.y,
       tx: ROOM.doorTop.x,
@@ -96,16 +122,25 @@ export class Restaurant {
       carrying: false,
       bubble: 0,
     });
-    this.notice = { text: `${order.customer.name} 进店了`, life: 2.4 };
+    this.notice = { text: `${order.customer.name} 进店了${takeaway ? '（外带）' : ''}`, life: 2.4 };
   }
 
-  line() {
-    return this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'enter');
+  /** 排队中的人；传 kind 只取对应动线 */
+  line(kind) {
+    return this.walkers.filter((w) => (
+      (w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'enter')
+      && (!kind || (w.kind || 'dine') === kind)
+    ));
   }
 
-  /** 队列上限：排队位数量与"同时接单容量"取小（买卡座沙发可 +1） */
+  /** 堂食队列上限：排队位数量与"同时接单容量"取小（买卡座沙发可 +1） */
   get capacity() {
     return Math.min(QUEUE_SLOTS.length, this.game.maxQueue ?? QUEUE_SLOTS.length);
+  }
+
+  /** 外带队列上限 */
+  get takeoutCapacity() {
+    return TAKEOUT_SLOTS.length;
   }
 
   /** 还没拿到餐的顾客数量（用来判断这一天能不能打烊） */
@@ -117,26 +152,36 @@ export class Restaurant {
     return this.walkers.find((w) => w.id === id);
   }
 
-  /** 出餐成功：顾客端着盘子去坐下 */
+  /** 出餐成功：外带客人拿到就走，堂食客人端着盘子去坐下 */
   serve(customerId) {
     const w = this.byId(customerId);
     if (!w) return;
-    const seat = this.seats.find((s) => !s.taken);
-    if (!seat) {
-      // 没座位就直接打包带走
-      w.stage = 'leave';
-      w.tx = ROOM.exit.x;
-      w.ty = ROOM.exit.y;
-      return;
+    const takeaway = (w.kind || 'dine') === 'takeaway';
+
+    if (!takeaway) {
+      const seat = this.freeSeat();
+      if (seat) {
+        seat.taken = w.id;
+        w.seat = seat;
+        w.stage = 'toSeat';
+        w.tx = seat.x;
+        w.ty = seat.y;
+        w.carrying = true;
+        w.mood = 1;
+        this.notice = { text: `${w.customer.name} 入座了`, life: 2 };
+        return;
+      }
+      // 没空桌（都坐满或都是脏桌）→ 只好打包
+      this.notice = { text: '没空桌了，这单打包带走', life: 2.6 };
+    } else {
+      this.notice = { text: `${w.customer.name} 打包带走`, life: 2 };
     }
-    seat.taken = w.id;
-    w.seat = seat;
-    w.stage = 'toSeat';
-    w.tx = seat.x;
-    w.ty = seat.y;
+
+    w.stage = 'leave';
     w.carrying = true;
     w.mood = 1;
-    this.notice = { text: `${w.customer.name} 入座了`, life: 2 };
+    w.tx = ROOM.exit.x;
+    w.ty = ROOM.exit.y;
   }
 
   /** 等太久走了 */
@@ -167,9 +212,21 @@ export class Restaurant {
     this.time += dt;
     if (this.notice.life > 0) this.notice.life -= dt;
 
-    // 进店（队列上限取"排队位数量"和"接单容量"的较小值）
+    // 脏桌：到时间自动收拾（玩家手动点一下可以提前收拾，还加声望）
+    for (const s of this.seats) {
+      if (s.dirty > 0) {
+        s.dirty = Math.max(0, s.dirty - dt);
+        if (s.dirty === 0 && !s.taken) this.turnovers += 1;
+      }
+    }
+
+    // 进店：看下一位客人是堂食还是外带，各看各的队列有没有空
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.line().length < this.capacity) {
+    const nextTakeaway = !!this.game.pending?.[0]?.takeaway;
+    const hasRoom = nextTakeaway
+      ? this.line('takeaway').length < this.takeoutCapacity
+      : this.line('dine').length < this.capacity;
+    if (this.spawnTimer <= 0 && hasRoom) {
       const reserved = this.game.reserveCustomer();
       if (reserved) {
         this.spawn(reserved);
@@ -179,16 +236,20 @@ export class Restaurant {
       }
     }
 
-    const line = this.line();
+    const dineLine = this.line('dine');
+    const takeLine = this.line('takeaway');
     for (const w of this.walkers) {
       w.t += dt;
+      const kind = w.kind || 'dine';
+      const slots = kind === 'takeaway' ? TAKEOUT_SLOTS : QUEUE_SLOTS;
+      const queueList = kind === 'takeaway' ? takeLine : dineLine;
 
-      // 排队位随队列变化
+      // 排队位随队列变化（两条队伍各排各的）
       if (w.stage === 'queue' || w.stage === 'ordering') {
-        const idx = line.indexOf(w);
-        if (idx >= 0 && idx < QUEUE_SLOTS.length) {
-          w.tx = QUEUE_SLOTS[idx].x;
-          w.ty = QUEUE_SLOTS[idx].y;
+        const idx = queueList.indexOf(w);
+        if (idx >= 0 && idx < slots.length) {
+          w.tx = slots[idx].x;
+          w.ty = slots[idx].y;
         }
       }
 
@@ -207,10 +268,10 @@ export class Restaurant {
           w.x = w.tx;
           w.y = w.ty;
           if (w.stage === 'enter') {
-            // 进门后立刻改去排队位，否则会在门口就"点单"
+            // 进门后立刻改去自己的排队位，否则会在门口就"点单"
             w.stage = 'queue';
-            const idx = Math.max(0, line.indexOf(w));
-            const slot = QUEUE_SLOTS[Math.min(idx, QUEUE_SLOTS.length - 1)];
+            const idx = Math.max(0, queueList.indexOf(w));
+            const slot = slots[Math.min(idx, slots.length - 1)];
             w.tx = slot.x;
             w.ty = slot.y;
           } else if (w.stage === 'toSeat') {
@@ -223,12 +284,13 @@ export class Restaurant {
         }
       }
 
-      // 坐下吃饭
+      // 坐下吃饭 → 吃完留下一桌脏盘子（翻台的开始）
       if (w.stage === 'eat') {
         w.eating -= dt;
         if (w.eating <= 0) {
           if (w.seat) {
             w.seat.taken = null;
+            w.seat.dirty = DIRTY_TIME;
             w.seat = null;
           }
           w.stage = 'leave';
@@ -260,7 +322,7 @@ export class Restaurant {
 
   /* ------------------------------------------------------------ 交互 */
 
-  dispatch(id) {
+  dispatch(id, hit) {
     if (id === 'r:shop') {
       this.shopOpen = !this.shopOpen;
       return true;
@@ -269,11 +331,30 @@ export class Restaurant {
       this.game.setView('kitchen');
       return true;
     }
+    if (id === 'r:clean') {
+      this.cleanTable(hit?.index ?? 0);
+      return true;
+    }
     if (id.startsWith('r:buy:')) {
       this.game.buyDecor(id.slice(6));
       return true;
     }
     return false;
+  }
+
+  /** 收拾一张桌子：脏桌立刻恢复可用，顺手加一点声望 */
+  cleanTable(tableIndex) {
+    const table = TABLES[tableIndex];
+    if (!table) return;
+    const seats = this.seats.filter((s) => s.table === table && s.dirty > 0);
+    if (!seats.length) return;
+    for (const s of seats) s.dirty = 0;
+    this.turnovers += 1;
+    this.cleaned += 1;
+    this.game.rep = Math.min(100, this.game.rep + 0.8);
+    this.game.audio.click();
+    this.game.popText('收拾干净 +声望', table.x, table.y - 60, '#9fe8c0', 13, 0.9);
+    this.notice = { text: '桌子收拾好了，翻台 +1', life: 1.8 };
   }
 
   /* ------------------------------------------------------------ 渲染 */
@@ -299,11 +380,27 @@ export class Restaurant {
     const owned = this.game.decor || {};
     if (owned.rug) drawDecor(ctx, 'rug', 300, 540, 1);
 
-    for (const t of TABLES) items.push({ y: t.y, fn: () => this.drawTable(ctx, t) });
+    TABLES.forEach((t, ti) => {
+      const dirty = this.seats.some((s) => s.table === t && s.dirty > 0);
+      items.push({
+        y: t.y,
+        fn: () => {
+          this.drawTable(ctx, t);
+          if (dirty) this.drawDirty(ctx, t);
+        },
+      });
+      if (dirty) {
+        hits.push({
+          id: 'r:clean', index: ti,
+          x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8,
+        });
+      }
+    });
     if (owned.plant) items.push({ y: 330, fn: () => drawDecor(ctx, 'plant', 884, 330, 0.92) });
-    if (owned.jukebox) items.push({ y: 332, fn: () => drawDecor(ctx, 'jukebox', 96, 332, 0.9) });
+    if (owned.jukebox) items.push({ y: 320, fn: () => drawDecor(ctx, 'jukebox', 505, 320, 0.86) });
     if (owned.booth) items.push({ y: 316, fn: () => drawDecor(ctx, 'booth', 636, 316, 0.95) });
     items.push({ y: ROOM.counter.y + ROOM.counter.h, fn: () => this.drawCounter(ctx) });
+    items.push({ y: ROOM.takeout.ledge.y + 18, fn: () => this.drawTakeoutLedge(ctx) });
 
     for (const w of this.walkers) {
       items.push({ y: w.y, fn: () => this.drawWalkerEntity(ctx, w) });
@@ -427,6 +524,148 @@ export class Restaurant {
     ctx.restore();
 
     this.drawWindows(ctx);
+    this.drawTakeout(ctx);
+  }
+
+  /** 后墙上的外带窗口（静态，跟着背景一起烘焙） */
+  drawTakeout(ctx) {
+    const t = ROOM.takeout;
+    const cx = t.x + t.w / 2;
+
+    // 洞口外框
+    ctx.fillStyle = '#2a1a15';
+    roundRect(ctx, t.x - 12, t.y - 12, t.w + 24, t.h + 26, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,196,120,0.30)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 窗口里的暖光（后厨的灯）
+    const g = ctx.createLinearGradient(0, t.y, 0, t.y + t.h);
+    g.addColorStop(0, '#ffd79a');
+    g.addColorStop(0.55, '#e9a95d');
+    g.addColorStop(1, '#a9622c');
+    ctx.fillStyle = g;
+    roundRect(ctx, t.x, t.y, t.w, t.h, 7);
+    ctx.fill();
+
+    // 窗内架子 + 待取的纸袋剪影
+    ctx.fillStyle = 'rgba(94,54,26,0.32)';
+    roundRect(ctx, t.x + 8, t.y + t.h - 26, t.w - 16, 7, 4);
+    ctx.fill();
+    for (let i = 0; i < 3; i += 1) {
+      ctx.fillStyle = 'rgba(120,74,40,0.45)';
+      roundRect(ctx, t.x + 16 + i * 25, t.y + t.h - 50, 18, 25, 4);
+      ctx.fill();
+    }
+
+    // 玻璃反光
+    ctx.save();
+    roundRect(ctx, t.x, t.y, t.w, t.h, 7);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.beginPath();
+    ctx.moveTo(t.x - 10, t.y + t.h * 0.85);
+    ctx.lineTo(t.x + t.w * 0.55, t.y - 6);
+    ctx.lineTo(t.x + t.w * 0.85, t.y - 6);
+    ctx.lineTo(t.x + 20, t.y + t.h + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 窗台
+    ctx.fillStyle = '#e2bd8f';
+    roundRect(ctx, t.x - 10, t.y + t.h - 2, t.w + 20, 12, 5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,245,220,0.35)';
+    roundRect(ctx, t.x - 8, t.y + t.h, t.w + 16, 4, 2);
+    ctx.fill();
+
+    // 灯牌
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,170,80,0.9)';
+    ctx.shadowBlur = 16;
+    text(ctx, '外 带', cx, t.y - 26, { size: 15, weight: 800, color: '#ffcf6b', align: 'center' });
+    ctx.restore();
+    text(ctx, 'TAKE OUT', cx, t.y - 10, { size: 8, color: 'rgba(255,225,180,0.7)', align: 'center' });
+  }
+
+  /** 外带窗口前的小台面（动态画，顾客可以站在它前面） */
+  drawTakeoutLedge(ctx) {
+    const l = ROOM.takeout.ledge;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(l.x + l.w / 2, l.y + l.h + 6, l.w / 2 + 8, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const g = ctx.createLinearGradient(0, l.y, 0, l.y + l.h);
+    g.addColorStop(0, '#d9b184');
+    g.addColorStop(0.5, '#b98a58');
+    g.addColorStop(1, '#7d5330');
+    ctx.fillStyle = g;
+    roundRect(ctx, l.x, l.y, l.w, l.h, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,220,170,0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // 台上的打包纸袋与杯子
+    ctx.fillStyle = 'rgba(226,196,150,0.95)';
+    roundRect(ctx, l.x + 16, l.y - 18, 22, 22, 4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(160,110,60,0.55)';
+    roundRect(ctx, l.x + 20, l.y - 14, 14, 5, 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(240,238,232,0.9)';
+    roundRect(ctx, l.x + 52, l.y - 10, 10, 12, 3);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,196,120,0.5)';
+    roundRect(ctx, l.x + 78, l.y - 6, 26, 8, 3);
+    ctx.fill();
+
+    text(ctx, '取 餐 处', l.x + l.w / 2, l.y + l.h + 16, {
+      size: 10, color: 'rgba(255,215,170,0.6)', align: 'center',
+    });
+    ctx.restore();
+  }
+
+  /** 桌上吃完没收拾的盘子（翻台可见） */
+  drawDirty(ctx, t) {
+    const y = t.y - 26;
+    for (const s of [-1, 1]) {
+      const px = t.x + s * t.r * 0.44;
+      ctx.fillStyle = 'rgba(242,236,222,0.95)';
+      ctx.beginPath();
+      ctx.ellipse(px, y + 2, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(198,176,146,0.6)';
+      ctx.beginPath();
+      ctx.ellipse(px, y + 1, 8, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(146,96,56,0.7)';
+      ctx.beginPath();
+      ctx.arc(px - 3, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(px + 4, y + 1, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(232,238,242,0.9)';
+    roundRect(ctx, t.x + 6, y - 13, 9, 13, 3);
+    ctx.fill();
+
+    const box = { x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8 };
+    const hover = this.hover(box);
+    ctx.save();
+    ctx.globalAlpha = hover ? 1 : 0.75;
+    ctx.fillStyle = hover ? 'rgba(255,196,120,0.9)' : 'rgba(255,200,150,0.6)';
+    roundRect(ctx, t.x - 26, y - 30, 52, 18, 9);
+    ctx.fill();
+    text(ctx, hover ? '点击收拾' : '待收拾', t.x, y - 17, {
+      size: 10, align: 'center', color: '#2a1608', weight: 700,
+    });
+    ctx.restore();
   }
 
   drawWindows(ctx) {
@@ -755,41 +994,59 @@ export class Restaurant {
     });
     ctx.restore();
 
-    // 点单气泡
+    // 点单气泡：堂食挂在头顶上方，外带贴在头顶（左侧是窗口和桌子，没有空间拉高）
     if (w.stage === 'ordering' && w.order) {
-      const bx = w.x;
-      const by = w.y - 246;
+      const take = (w.kind || 'dine') === 'takeaway';
+      const bw = take ? 78 : 88;
+      const bh = take ? 44 : 54;
+      const bx = take ? w.x + 8 : w.x;
+      const by = take ? w.y - 130 : w.y - 246;
       ctx.save();
       // 阴影，避免气泡和吧台糊在一起
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      roundRect(ctx, bx - 42, by - 42, 84, 54, 11);
+      roundRect(ctx, bx - bw / 2 + 2, by - bh + 4, bw, bh, 11);
       ctx.fill();
       ctx.fillStyle = 'rgba(26,17,18,0.95)';
-      roundRect(ctx, bx - 44, by - 46, 88, 54, 11);
+      roundRect(ctx, bx - bw / 2, by - bh + 8, bw, bh, 11);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,196,120,0.55)';
+      ctx.strokeStyle = take ? 'rgba(140,200,255,0.55)' : 'rgba(255,196,120,0.55)';
       ctx.lineWidth = 1.6;
       ctx.stroke();
-      // 从气泡垂一条虚线到顾客头顶，避免气泡"悬空"
-      ctx.strokeStyle = 'rgba(255,196,120,0.4)';
+
+      // 虚线引到顾客头顶
+      ctx.strokeStyle = take ? 'rgba(140,200,255,0.4)' : 'rgba(255,196,120,0.4)';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([4, 5]);
       ctx.beginPath();
-      ctx.moveTo(bx, by + 8);
-      ctx.lineTo(bx, w.y - 92);
+      if (take) {
+        ctx.moveTo(bx - 6, by - 12);
+        ctx.lineTo(w.x - 2, w.y - 96);
+      } else {
+        ctx.moveTo(bx, by + 8);
+        ctx.lineTo(bx, w.y - 92);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // 小尖角
       ctx.beginPath();
-      ctx.moveTo(bx - 7, by + 7);
-      ctx.lineTo(bx, by + 16);
-      ctx.lineTo(bx + 7, by + 7);
+      if (take) {
+        ctx.moveTo(bx - 12, by - 14);
+        ctx.lineTo(bx - 22, by - 2);
+        ctx.lineTo(bx - 6, by - 2);
+      } else {
+        ctx.moveTo(bx - 7, by + 7);
+        ctx.lineTo(bx, by + 16);
+        ctx.lineTo(bx + 7, by + 7);
+      }
       ctx.fillStyle = 'rgba(26,17,18,0.95)';
       ctx.fill();
-      drawMiniBurger(ctx, w.order.recipe, bx, by - 15, 50, 7);
+
+      drawMiniBurger(ctx, w.order.recipe, bx, take ? by - 26 : by - 15, take ? 42 : 50, 6);
       ctx.restore();
       if (w.bubble > 0) {
-        text(ctx, '我要这个！', bx, by - 54, {
-          size: 11, color: PALETTE.accent, align: 'center',
+        text(ctx, take ? '打包！' : '我要这个！', bx, by - bh - 2, {
+          size: 11, color: take ? '#9fdcff' : PALETTE.accent, align: 'center',
         });
       }
     } else if (w.stage === 'ordering' || w.stage === 'queue') {
@@ -807,14 +1064,18 @@ export class Restaurant {
   }
 
   drawQueueHints(ctx) {
-    // 排队位提示
-    if (this.line().length === 0) {
-      const s = QUEUE_SLOTS[0];
+    // 两条队伍空着时，各自的第一个位置轻轻呼吸一下
+    const hints = [
+      { empty: this.line('dine').length === 0, slot: QUEUE_SLOTS[0], rx: 30 },
+      { empty: this.line('takeaway').length === 0, slot: TAKEOUT_SLOTS[0], rx: 26 },
+    ];
+    for (const h of hints) {
+      if (!h.empty) continue;
       ctx.save();
       ctx.globalAlpha = 0.4 + Math.sin(this.time * 2) * 0.12;
       ctx.fillStyle = 'rgba(255,196,120,0.14)';
       ctx.beginPath();
-      ctx.ellipse(s.x, s.y + 2, 30, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(h.slot.x, h.slot.y + 2, h.rx, h.rx / 3, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
