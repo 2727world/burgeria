@@ -3,15 +3,25 @@
  * 用法：node scripts/seed.mjs [--keep]
  *   --keep  只补数据，不清空
  */
-import { db, addRun, recordMatch } from '../server/db.js';
+import { store, dbKind, addRun, recordMatch } from '../server/db.js';
 import { currentSeason, seasonOf } from '../public/js/shared/season.js';
 import { titleOf } from '../public/js/shared/progress.js';
 
 const keep = process.argv.includes('--keep');
 
 if (!keep) {
-  db.exec('DELETE FROM runs; DELETE FROM players; DELETE FROM matches;');
-  db.exec("DELETE FROM sqlite_sequence WHERE name IN ('runs','matches');");
+  await store.exec('DELETE FROM runs');
+  await store.exec('DELETE FROM players');
+  await store.exec('DELETE FROM matches');
+  if (dbKind === 'sqlite') {
+    await store.exec("DELETE FROM sqlite_sequence WHERE name IN ('runs','matches')");
+  } else if (dbKind === 'postgres') {
+    await store.exec('ALTER SEQUENCE runs_id_seq RESTART WITH 1');
+    await store.exec('ALTER SEQUENCE matches_id_seq RESTART WITH 1');
+  } else {
+    await store.exec('ALTER TABLE runs AUTO_INCREMENT = 1');
+    await store.exec('ALTER TABLE matches AUTO_INCREMENT = 1');
+  }
   console.log('已清空 runs / players / matches');
 }
 
@@ -37,7 +47,7 @@ const prevQuarter = (() => {
 })();
 
 for (const row of ROWS) {
-  addRun({
+  await addRun({
     ...row,
     title: titleOf(row.level),
     mode: 'solo',
@@ -49,7 +59,7 @@ for (const row of ROWS) {
 
 // 上赛季的旧成绩（分数略低一档，用来对比历史榜）
 for (const row of ROWS.slice(0, 4)) {
-  addRun({
+  await addRun({
     ...row,
     score: Math.round(row.score * 0.82),
     title: titleOf(Math.max(1, row.level - 2)),
@@ -62,10 +72,11 @@ for (const row of ROWS.slice(0, 4)) {
 }
 
 // 两条对战记录
-recordMatch({ room: 'R-2048', winner: ROWS[0].player, scoreA: 300, scoreB: 200, rounds: 3, durationMs: 96400, season: THIS });
-recordMatch({ room: 'R-3197', winner: ROWS[1].player, scoreA: 300, scoreB: 300, rounds: 4, durationMs: 121500, season: THIS });
+await recordMatch({ room: 'R-2048', winner: ROWS[0].player, scoreA: 300, scoreB: 200, rounds: 3, durationMs: 96400, season: THIS });
+await recordMatch({ room: 'R-3197', winner: ROWS[1].player, scoreA: 300, scoreB: 300, rounds: 4, durationMs: 121500, season: THIS });
 
-const total = db.prepare('SELECT COUNT(*) c FROM runs').get().c;
-console.log(`已写入 ${ROWS.length} 条单机战绩 + 2 场对战，当前共 ${total} 条记录`);
-console.log('排行榜前 3：', db.prepare('SELECT name, best_score FROM players ORDER BY best_score DESC LIMIT 3').all());
+const total = (await store.get('SELECT COUNT(*) AS c FROM runs')).c;
+console.log(`已写入 ${ROWS.length} 条单机战绩 + 2 场对战，当前共 ${Number(total)} 条记录`);
+console.log('排行榜前 3：', await store.all('SELECT name, best_score FROM players ORDER BY best_score DESC LIMIT 3'));
 console.log('可用名字：', NAMES.join(' / '));
+console.log(`当前数据库：${dbKind}`);

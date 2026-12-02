@@ -1,6 +1,7 @@
 # 🍔 Burgeria · 汉堡工坊
 
-> 一个用 **纯手写 WebGL2 着色器** 渲染氛围、用 **Node.js + SQLite** 存档、支持 **WebSocket 实时对战** 的料理经营网页游戏。
+> 一个用 **纯手写 WebGL2 着色器** 渲染氛围、用 **Node.js + three.js** 呈现、支持 **WebSocket 实时对战** 的料理经营网页游戏。
+> 画面有 **3D 网格 / 2D 手绘** 两套渲染，一键切换；数据默认存 **SQLite**，也可以用环境变量切到 **PostgreSQL / MySQL**。
 > 玩法参考「老爹汉堡店」：客人进店 → 到点单台点单 → 去厨房烤肉饼、按顺序叠料 → 出餐 → 客人端着汉堡找座位吃完离开。
 >
 > 店里是一个**完整空间**：有吧台、五张餐桌、外带窗口、门口、窗和钟，客人会**走进来排队**——堂食的排队点单后入座，外带的在窗口取餐即走；吃完的桌子会变脏，收拾干净算一次**翻台**。赚到的钱可以**买家具装修**（桌布、绿植、地毯、吊灯、霓虹招牌……，凑齐同一套系还有额外加成），玩得越久**解锁越多食材和新顾客类型**，店主还有**等级与称号**的长线成长。
@@ -30,14 +31,14 @@
 | **必做项：着色器效果** | 5 段式 WebGL2 后处理管线：fbm 噪声氛围、烤盘热浪 UV 扰动、色散、Bloom、暗角/胶片颗粒；参数随游戏状态实时变化 | `public/js/gl.js` |
 | **必做项：完整可交互系统** | **前厅空间**（顾客走动 / 双动线排队 / 点单 / 就座用餐 / 外带窗口 / 脏桌翻台）+ 厨房（双面煎烤与熟度判定 / 顺序装配 / 评分）+ **装修商店**（10 件家具 + 3 套风格套系加成）+ 天数难度曲线 / 顾客类型与食材解锁 / **等级经验** / 排行榜与赛季 | `public/js/restaurant.js`、`public/js/game.js`、`public/js/decor.js`、`public/js/shared/progress.js` |
 | **加分项：Git 提交** | 按 `feat/fix/style/test/docs` 规范分模块提交，单文件单职责逐步演进 | `git log --oneline` |
-| **特别加分项：数据存储** | Node.js 后端 + SQLite（`node:sqlite`）：`runs` / `players` / `matches` 三张表，REST 接口读写 | `server/db.js`、`server/index.js` |
+| **特别加分项：数据存储** | Node.js 后端 + 关系库：`runs` / `players` / `matches` 三张表，REST 接口读写；**默认 SQLite（`node:sqlite`，零配置），设 `DATABASE_URL` 可切 PostgreSQL / MySQL，业务代码零改动** | `server/db.js`、`server/sql.js`、`server/drivers/*`、`server/index.js` |
 | **终极加分项：联机对战** | WebSocket 匹配房间，双方拿到同一份种子订单实时竞速，服务端裁决胜负并落库；带**观战**（第三方实时看比分）、**表情**（白名单校验的双向广播）、**赛季**排行榜 | `server/rooms.js`、`public/js/net.js`、`public/js/shared/season.js` |
 
 ---
 
 ## 二、运行
 
-需要 **Node.js ≥ 22.5**（用到了内置的 `node:sqlite`）。
+需要 **Node.js ≥ 22.5**（用到了内置的 `node:sqlite`，不用额外装数据库）。
 
 ```bash
 npm install
@@ -53,6 +54,31 @@ npm run dev
 
 端口可通过环境变量覆盖：`PORT=8080 npm start`
 
+### 用别的数据库跑
+
+默认是本地 SQLite 文件（`data/burgeria.db`），什么都不用配。想换成 PostgreSQL / MySQL 只要给一个连接串：
+
+```bash
+# PostgreSQL（先 npm i pg，建好库 burgeria）
+DATABASE_URL=postgres://user:pass@localhost:5432/burgeria npm start
+
+# MySQL / MariaDB（先 npm i mysql2，建好库 burgeria）
+DATABASE_URL=mysql://user:pass@localhost:3306/burgeria npm start
+
+# 也可以指定 SQLite 文件位置
+BURGERIA_DB_PATH=/tmp/demo.db npm start
+```
+
+建表、补字段（老库迁移）、排行榜、赛季统计全部自动适配，业务代码里没有一处 `if (数据库类型)`：
+
+| 文件 | 作用 |
+| --- | --- |
+| `server/sql.js` | 唯一的 SQL 定义：建表、upsert、排行榜、统计；方言差异（主键写法 / `ON CONFLICT` vs `ON DUPLICATE KEY` / `MAX` vs `GREATEST`）集中在这里 |
+| `server/drivers/sqlite.js` | `node:sqlite`，零依赖，同步 API 包成 async |
+| `server/drivers/postgres.js` | `pg` 连接池，`?` 占位符自动转 `$1..$n` |
+| `server/drivers/mysql.js` | `mysql2` 连接池 |
+| `server/db.js` | 门面：按环境变量选驱动、建表迁移、对外导出 async 业务函数 |
+
 > 联机对战需要两个浏览器窗口（或两台设备）都访问同一个地址，分别在菜单点「联机对战」。
 
 ---
@@ -62,6 +88,8 @@ npm run dev
 一局游戏的节奏是：**顾客推门进来排队 → 走到点单台点单 → 你去厨房做汉堡 → 出餐递给客人 → 客人端着盘子找座位吃完离开**。
 
 界面用 `Tab`（或点 HUD 上的「前厅 / 厨房」）在两个视图之间切换，两边共用同一批订单。
+
+右上角的 **`3D` / `2D` 按钮**切换渲染方式：`3D` 是 three.js 画的三维店面与金属烤盘，`2D` 是原来那套 Canvas2D 手绘；两边玩法、数值、坐标完全一致，选哪个只看设备。
 
 ### 前厅（`Tab` 切到「前厅」）
 
@@ -183,14 +211,17 @@ npm run seed     # 清空战绩表并写入 7 条示例战绩 + 2 场对战
 burgeria/
 ├─ server/
 │  ├─ index.js      HTTP 静态服务 + JSON API
-│  ├─ db.js         node:sqlite 持久化（runs / players / matches）
-│  └─ rooms.js      WebSocket 匹配、进度同步、胜负裁决
+│  ├─ db.js         持久层门面：选驱动 / 建表迁移 / 业务函数（全 async）
+│  ├─ sql.js        唯一的 SQL 定义 + 方言差异（SQLite / PG / MySQL）
+│  ├─ drivers/      sqlite.js · postgres.js · mysql.js 三个驱动
+│  └─ rooms.js      WebSocket 匹配、进度同步、观战与表情、胜负裁决
 ├─ public/
 │  ├─ index.html    舞台 + 菜单/结算/排行榜等 DOM 浮层
 │  ├─ css/app.css   1280×760 固定舞台等比缩放
 │  ├─ fonts/        Baloo 2（OFL-1.1，拉丁子集 woff2，共 37KB）
 │  └─ js/
 │     ├─ gl.js          ★ WebGL2 着色器管线（5 个 pass）
+│     ├─ scene3d.js     ★ three.js 三维场景：前厅房间 + 烤盘真实网格
 │     ├─ game.js        ★ 游戏核心：双视图状态机 / 烤制 / 装配 / 评分 / 日循环
 │     ├─ restaurant.js  ★ 前厅：顾客进店-排队-点单-就座-离开、静态背景烘焙、装修商店
 │     ├─ decor.js       家具目录（价格/位置/效果）与两套绘制（场景尺寸 + 商店图标）
@@ -202,13 +233,21 @@ burgeria/
 │        ├─ recipes.js  前后端共用的可种子复现配方生成器（含解锁、顾客类型、外带率）
 │        ├─ progress.js 等级 / 经验 / 称号 / 被动加成（纯函数，前后端共用）
 │        └─ season.js   赛季切分（自然季度，前后端共用）
-├─ scripts/         Playwright 冒烟 / 联机 / 前厅全流程回归测试
+├─ public/vendor/three.module.js   three.js r170（MIT，本地化，离线可用）
+├─ public/preview3d.html           3D 场景单独预览页（调模型 / 看光照用）
+├─ scripts/         Playwright 冒烟 / 联机 / 前厅 / 观战回归测试
 └─ docs/            素材许可说明（ASSETS.md）与 README 截图
 ```
 
 **前厅为什么不卡**：整间屋子（墙、地、吧台、窗、桌椅、已摆的家具）只在**装修变化时**烘焙一次到离屏画布（`Restaurant.cacheKey` 作为失效依据），每帧只重绘会动的部分 —— 走动的客人、时钟指针、气泡、耐性条。< 1280×760 的逻辑分辨率配合 5 段后处理仍能稳定跑在 30~60 FPS。
 
 **渲染架构**：游戏画面先用 Canvas2D 画到离屏画布（逻辑分辨率 1280×760），再作为纹理交给 WebGL2 做后处理，最后满屏合成。
+
+**3D 模式（`scene3d.js`）**：three.js 把同一个场景画到自己的 WebGL 画布上，再 `drawImage` 合进那块离屏画布 —— 后处理管线完全不用改，2D 的 HUD / 小票 / 气泡照常叠在上面。
+
+坐标是刻意对齐的：正交相机 55° 斜俯视，把「屏幕像素」当世界单位用，`x` 1:1，纵深除以 `cos`、高度除以 `sin`，所以三维物体投影回来仍落在它 2D 时的位置，气泡、耐心条、点击热区一套坐标两套渲染都能用。烤盘的 4 个烤位中心甚至是从三维投影反算出来的（`grillSlotPos`），肉饼挪位置时标签和热区会自己跟上。
+
+性能取舍：为了不拖累 5 段后处理，3D 模式关掉实时阴影、改用贴地团影，并加了帧率兜底 —— 连续掉到 20 FPS 以下会自动切回 2D 并提示一次（链接加 `?gpu=1` 可强制保留 3D）。
 
 | Pass | 内容 |
 | --- | --- |
@@ -296,7 +335,11 @@ node scripts/flow.mjs     # 回归：单机一天结算+升级 / 双端联机对
 node scripts/room.mjs     # 回归：前厅全流程（进店→排队→点单→出餐→就座→离开）+ 买家具
 node scripts/watch.mjs    # 回归：三方观战（大厅→进入→实时比分→双向表情→结局播报）+ 排行榜赛季切换
 npm run shots             # 重拍 README 配图到 docs/screenshots（jpg）
+node scripts/perf.mjs     # 帧率体检：分别测 3D / 2D 两种渲染的 FPS，并验证切换
+node scripts/preview.mjs  # 单独渲染 3D 场景（前厅 / 家具 / 烤盘）三张截图
 ```
+
+想单独看 3D 场景不跑玩法：浏览器打开 <http://localhost:5173/preview3d.html>，页面上可以切前厅 / 烤盘、一键摆满家具、放两块肉饼。
 
 （`npm test` / `npm run test:flow` / `npm run test:room` / `npm run test:watch` 是上面四个脚本的别名。）
 
@@ -314,17 +357,24 @@ npm run shots             # 重拍 README 配图到 docs/screenshots（jpg）
 3. 点 HUD 的「高清 / 流畅」按钮，Bloom 立即开关，可以直接对比；
 4. 故意叠错料 —— 画面出现色散加剧与抖动（`uChroma` / `uShake`）。
 
+**①' 3D 场景（30 秒）**
+右上角把 `2D` 切成 `3D`：店面变成真正的三维网格 —— 地板、墙面、窗、挂钟、吧台、五张桌椅、外带窗口、顾客与厨师都是立体模型，买过的家具有实体（地毯有纹理、吊灯挂在天花板上、卡座能看见坐垫）。`Tab` 切到厨房，烤台变成一块金属盘，肉饼是厚实的圆柱，点一下翻面能看见它真的转过去，边缘会随熟度从粉红变焦褐。
+
 **② 完整可交互系统（60 秒）**
 停在**前厅**看客人推门进来排队（这一步最能体现「一个完整空间」）→ `Tab` 切到厨房 → 烤肉饼（点一下翻面，等到「完美」再取下）→ 按小票顺序叠料 → 出餐 → `Tab` 切回前厅，看那位客人端着盘子走到餐桌坐下吃完离开 → 看分数/收入/连击 → 故意让一位客人耐心掉光（会走人并扣声望）→ 打开商店买一件家具（比如霓虹招牌），墙面与灯光立刻变化 → 打烊结算看「明天解锁：蘑菇」→「继续营业」进入第 2 天，配料台上真的多了一格蘑菇。
 
 **③ 数据存储（30 秒）**
-结算页会自动显示「本局得分 xxx · 全服第 N 名」，说明这一局已经写进 SQLite。再用接口验证：
+结算页会自动显示「本局得分 xxx · 全服第 N 名」，说明这一局已经写进数据库。再用接口验证：
 
 ```bash
 curl "http://localhost:5173/api/stats"
 curl "http://localhost:5173/api/leaderboard?mode=solo&limit=5"
+curl "http://localhost:5173/api/leaderboard?mode=solo&season=all"
+curl "http://localhost:5173/api/seasons"
 curl "http://localhost:5173/api/players/铁板小王"
 ```
+
+想现场证明「不是只会用 SQLite」：`DATABASE_URL=postgres://... npm start` 重启一次，`/api/health` 里的 `db` 字段会变成 `postgres`，排行榜数据照常读（同一个 `server/db.js`，没有第二套业务代码）。
 
 **④ 联机对战（60 秒）**
 开两个浏览器窗口（一个普通、一个隐身），都点「联机对战」，2 秒内自动匹配：
@@ -349,6 +399,6 @@ git log --oneline --graph | head -30
 
 ## 九、还能继续做的事
 
-- 用 `three.js` 把前厅和烤盘换成真正的 3D 网格（渲染结果仍交给现有 WebGL2 后处理，保留 2D 降级）；
-- 持久层加一层适配：默认 `node:sqlite`，可通过环境变量切到 PostgreSQL / MySQL；
-- 更多赛季玩法（赛季奖励皮肤、赛季段位）、观战者弹幕、房间内观战人数排行。
+- 3D 场景再往前走：给顾客加骨骼动画（现在只有走路摆腿）、给烤盘加冒烟粒子；
+- 家具摆放自由化（现在按槽位固定），配合拖拽 + 碰撞检测；
+- 赛季奖励与段位、观战弹幕、好友房（房间号邀请）。

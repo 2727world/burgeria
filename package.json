@@ -17,6 +17,8 @@
     "shots": "node scripts/shots.mjs"
   },
   "dependencies": {
+    "mysql2": "^3.26.0",
+    "pg": "^8.23.1",
     "three": "^0.170.0",
     "ws": "^8.23.1"
   },

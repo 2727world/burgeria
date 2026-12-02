@@ -203,19 +203,15 @@ function finishRoom(room, winnerWs, reason) {
   }
   room.spectators.length = 0;
 
-  try {
-    recordMatch({
-      room: room.id,
-      winner: winnerInfo?.name || '-',
-      scoreA,
-      scoreB,
-      rounds: TARGET_ORDERS,
-      durationMs: Date.now() - room.startedAt,
-      season: currentSeason(),
-    });
-  } catch (err) {
-    console.warn('[db] 记录对战失败：', err.message);
-  }
+  recordMatch({
+    room: room.id,
+    winner: winnerInfo?.name || '-',
+    scoreA,
+    scoreB,
+    rounds: TARGET_ORDERS,
+    durationMs: Date.now() - room.startedAt,
+    season: currentSeason(),
+  }).catch((err) => console.warn('[db] 记录对战失败：', err.message));
 
   rooms.delete(room.id);
   for (const ws of room.players) {

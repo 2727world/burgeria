@@ -5,7 +5,7 @@ import http from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addRun, leaderboard, stats, playerHistory, recentMatches, seasonList } from './db.js';
+import { addRun, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind } from './db.js';
 import { currentSeason } from '../public/js/shared/season.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -115,12 +115,12 @@ export async function createServer() {
           ok: true,
           uptimeMs: Date.now() - STARTED_AT,
           node: process.version,
-          db: 'sqlite',
+          db: dbKind,
         });
       }
 
       if (path === '/api/stats' && req.method === 'GET') {
-        return sendJSON(res, 200, { ok: true, ...stats(), recent: recentMatches(5) });
+        return sendJSON(res, 200, { ok: true, ...(await stats()), recent: await recentMatches(5) });
       }
 
       if (path === '/api/leaderboard' && req.method === 'GET') {
@@ -129,7 +129,7 @@ export async function createServer() {
         const season = url.searchParams.get('season') || 'current';
         return sendJSON(res, 200, {
           ok: true, mode, season: season === 'all' ? 'all' : (season === 'current' ? currentSeason() : season),
-          rows: leaderboard(mode, limit, season),
+          rows: await leaderboard(mode, limit, season),
         });
       }
 
@@ -137,7 +137,7 @@ export async function createServer() {
         return sendJSON(res, 200, {
           ok: true,
           current: currentSeason(),
-          rows: seasonList(8),
+          rows: await seasonList(8),
         });
       }
 
@@ -152,7 +152,7 @@ export async function createServer() {
 
       if (path.startsWith('/api/players/') && req.method === 'GET') {
         const name = decodeURIComponent(path.slice('/api/players/'.length));
-        return sendJSON(res, 200, { ok: true, name, rows: playerHistory(name, 5) });
+        return sendJSON(res, 200, { ok: true, name, rows: await playerHistory(name, 5) });
       }
 
       if (path === '/api/runs' && req.method === 'POST') {
@@ -161,7 +161,7 @@ export async function createServer() {
           return sendJSON(res, 429, { ok: false, error: '提交太频繁，休息一下' });
         }
         const body = await readBody(req);
-        return sendJSON(res, 201, { ok: true, ...addRun(body) });
+        return sendJSON(res, 201, { ok: true, ...(await addRun(body)) });
       }
 
       if (path.startsWith('/api/')) {

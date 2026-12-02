@@ -1,149 +1,95 @@
 /**
- * 数据持久化层 —— 基于 Node 22 内置 node:sqlite
- * 表结构：runs（每局战绩）/ matches（联机对战记录）/ players（玩家档案）
+ * 数据持久化层（多数据库适配）
+ * ---------------------------------------------------------------
+ * 默认 SQLite（Node 22 内置 node:sqlite，零配置）；
+ * 设置 DATABASE_URL 即可切到 PostgreSQL / MySQL，业务代码完全不用改：
+ *
+ *   DATABASE_URL=postgres://user:pass@localhost:5432/burgeria npm start
+ *   DATABASE_URL=mysql://user:pass@localhost:3306/burgeria npm start
+ *
+ * 三种驱动共用 server/sql.js 里的同一份 SQL，只有方言差异单独处理。
+ * 表结构：runs（每局战绩）/ matches（联机对战）/ players（玩家档案）
  */
-import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { currentSeason, isSeason } from '../public/js/shared/season.js';
 import { MAX_LEVEL } from '../public/js/shared/progress.js';
+import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql } from './sql.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = resolve(__dirname, '..', 'data');
-const DB_PATH = process.env.BURGERIA_DB || resolve(DATA_DIR, 'burgeria.db');
 
-mkdirSync(DATA_DIR, { recursive: true });
+/* ------------------------------------------------------------------ 选库 */
 
-export const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
+function pickTarget() {
+  const url = process.env.DATABASE_URL || process.env.BURGERIA_DB_URL || '';
+  if (/^postgres(ql)?:\/\//i.test(url)) return { kind: 'postgres', url };
+  if (/^mysql:\/\//i.test(url)) return { kind: 'mysql', url };
+  const file = process.env.BURGERIA_DB_PATH
+    || (process.env.BURGERIA_DB && !process.env.BURGERIA_DB.includes('://')
+      ? process.env.BURGERIA_DB
+      : resolve(DATA_DIR, 'burgeria.db'));
+  return { kind: 'sqlite', path: file };
+}
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS players (
-    name        TEXT PRIMARY KEY,
-    runs        INTEGER NOT NULL DEFAULT 0,
-    best_score  INTEGER NOT NULL DEFAULT 0,
-    total_money INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL,
-    last_seen   TEXT NOT NULL
-  );
+const target = pickTarget();
+const dialect = DIALECTS[target.kind];
 
-  CREATE TABLE IF NOT EXISTS runs (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    player      TEXT NOT NULL,
-    mode        TEXT NOT NULL DEFAULT 'solo',
-    score       INTEGER NOT NULL DEFAULT 0,
-    money       INTEGER NOT NULL DEFAULT 0,
-    orders      INTEGER NOT NULL DEFAULT 0,
-    day         INTEGER NOT NULL DEFAULT 1,
-    best_combo  INTEGER NOT NULL DEFAULT 0,
-    accuracy    REAL NOT NULL DEFAULT 0,
-    upgrades    TEXT NOT NULL DEFAULT '[]',
-    duration_ms INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL
-  );
+const { createSqliteStore } = await import('./drivers/sqlite.js');
+const { createPostgresStore } = await import('./drivers/postgres.js');
+const { createMysqlStore } = await import('./drivers/mysql.js');
 
-  CREATE INDEX IF NOT EXISTS idx_runs_mode_score ON runs(mode, score DESC);
+export const store = target.kind === 'postgres'
+  ? await createPostgresStore(target)
+  : target.kind === 'mysql'
+    ? await createMysqlStore(target)
+    : await createSqliteStore(target);
 
-  CREATE TABLE IF NOT EXISTS matches (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    room        TEXT NOT NULL,
-    winner      TEXT NOT NULL,
-    score_a     INTEGER NOT NULL DEFAULT 0,
-    score_b     INTEGER NOT NULL DEFAULT 0,
-    rounds      INTEGER NOT NULL DEFAULT 0,
-    duration_ms INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL
-  );
-`);
+export const dbKind = store.kind;
+export const dbLabel = store.label;
 
-/**
- * 轻量迁移：老库直接 ALTER 补列，不用删档。
- * 每次加字段只要往这里追加一条即可。
- */
-const COLUMNS = [
-  ['players', 'level', "INTEGER NOT NULL DEFAULT 1"],
-  ['players', 'xp', "INTEGER NOT NULL DEFAULT 0"],
-  ['players', 'title', "TEXT NOT NULL DEFAULT ''"],
-  ['runs', 'level', "INTEGER NOT NULL DEFAULT 1"],
-  ['runs', 'xp', "INTEGER NOT NULL DEFAULT 0"],
-  ['runs', 'title', "TEXT NOT NULL DEFAULT ''"],
-  ['runs', 'season', "TEXT NOT NULL DEFAULT ''"],
-  ['runs', 'turnovers', "INTEGER NOT NULL DEFAULT 0"],
-  ['matches', 'season', "TEXT NOT NULL DEFAULT ''"],
-];
+/* ------------------------------------------------------------------ 建表 / 迁移 */
 
-function ensureColumns() {
-  for (const [table, column, ddl] of COLUMNS) {
-    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+for (const sql of schemaStatements(dialect)) {
+  try {
+    await store.exec(sql);
+  } catch (err) {
+    // MySQL 不支持 CREATE INDEX IF NOT EXISTS，重复建索引直接忽略
+    if (!/Duplicate key name|already exists/i.test(err.message)) throw err;
+  }
+}
+
+/** 老库补列：缺什么补什么，不删档 */
+async function ensureColumns() {
+  for (const [table, column, ddl] of MIGRATION_COLUMNS) {
+    let cols = [];
+    if (store.kind === 'sqlite') {
+      cols = (await store.all(`PRAGMA table_info(${table})`)).map((c) => c.name);
+    } else {
+      const row = await store.get(
+        `SELECT COUNT(*) AS n FROM information_schema.columns
+         WHERE table_name = ? AND column_name = ?`,
+        [table, column]
+      );
+      const n = Number(row?.n ?? 0);
+      if (n > 0) continue;
+      await store.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl[store.kind]}`);
+      console.log(`[db] 迁移：${table}.${column} 已添加`);
+      continue;
+    }
     if (!cols.includes(column)) {
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+      await store.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl[store.kind]}`);
       console.log(`[db] 迁移：${table}.${column} 已添加`);
     }
   }
 }
-ensureColumns();
+await ensureColumns();
 
-db.exec(`
-  CREATE INDEX IF NOT EXISTS idx_runs_season ON runs(season, mode, score DESC);
-`);
+console.log(`  🗄  数据库：${store.kind}  →  ${store.label}`);
+
+/* ------------------------------------------------------------------ 业务 */
 
 const now = () => new Date().toISOString();
-
-const stmt = {
-  insertRun: db.prepare(`
-    INSERT INTO runs (player, mode, score, money, orders, day, best_combo, accuracy, upgrades,
-                      duration_ms, created_at, level, xp, title, season, turnovers)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `),
-  topRuns: db.prepare(`
-    SELECT player, score, money, orders, day, best_combo, accuracy, mode, created_at,
-           level, xp, title, season
-    FROM runs
-    WHERE mode = ? AND (? = '' OR season = ?)
-    ORDER BY score DESC, money DESC, id ASC
-    LIMIT ?
-  `),
-  playerRuns: db.prepare(`
-    SELECT score, money, day, created_at, level, title, season FROM runs
-    WHERE player = ? ORDER BY id DESC LIMIT ?
-  `),
-  upsertPlayer: db.prepare(`
-    INSERT INTO players (name, runs, best_score, total_money, created_at, last_seen, level, xp, title)
-    VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(name) DO UPDATE SET
-      runs        = runs + 1,
-      best_score  = MAX(best_score, excluded.best_score),
-      total_money = total_money + excluded.total_money,
-      last_seen   = excluded.last_seen,
-      level       = MAX(level, excluded.level),
-      xp          = CASE WHEN excluded.level >= level THEN excluded.xp ELSE xp END,
-      title       = CASE WHEN excluded.level >= level THEN excluded.title ELSE title END
-  `),
-  stats: db.prepare(`
-    SELECT
-      (SELECT COUNT(*) FROM runs)                          AS runs,
-      (SELECT COUNT(*) FROM players)                        AS players,
-      (SELECT COUNT(*) FROM matches)                        AS matches,
-      (SELECT IFNULL(MAX(score), 0) FROM runs)              AS best_score,
-      (SELECT IFNULL(SUM(orders), 0) FROM runs)             AS burgers,
-      (SELECT IFNULL(ROUND(AVG(level), 1), 1) FROM players) AS avg_level
-  `),
-  insertMatch: db.prepare(`
-    INSERT INTO matches (room, winner, score_a, score_b, rounds, duration_ms, created_at, season)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `),
-  recentMatches: db.prepare(`
-    SELECT winner, score_a, score_b, rounds, created_at, season
-    FROM matches ORDER BY id DESC LIMIT ?
-  `),
-  seasons: db.prepare(`
-    SELECT season, COUNT(*) AS runs, MAX(score) AS best, COUNT(DISTINCT player) AS players
-    FROM runs WHERE season <> ''
-    GROUP BY season ORDER BY season DESC LIMIT ?
-  `),
-};
 
 const clampInt = (v, min, max) => {
   const n = Math.round(Number(v));
@@ -152,7 +98,8 @@ const clampInt = (v, min, max) => {
 const cleanName = (v) =>
   String(v ?? '匿名厨师').replace(/[<>&"']/g, '').trim().slice(0, 16) || '匿名厨师';
 
-export function addRun(payload = {}) {
+/** 提交一局战绩，返回本局在本赛季的排名 */
+export async function addRun(payload = {}) {
   const player = cleanName(payload.player);
   const mode = payload.mode === 'duel' ? 'duel' : 'solo';
   const score = clampInt(payload.score, 0, 99999);
@@ -172,40 +119,50 @@ export function addRun(payload = {}) {
   );
   const ts = now();
 
-  stmt.insertRun.run(
+  await store.run(SQL.insertRun, [
     player, mode, score, money, orders, day, bestCombo, accuracy, upgrades,
-    duration, ts, level, xp, title, season, turnovers
-  );
-  stmt.upsertPlayer.run(player, score, money, ts, ts, level, xp, title);
+    duration, ts, level, xp, title, season, turnovers,
+  ]);
+  await store.run(upsertPlayerSql(dialect), [player, score, money, ts, ts, level, xp, title]);
 
-  const rank = db
-    .prepare('SELECT COUNT(*) + 1 AS r FROM runs WHERE mode = ? AND season = ? AND score > ?')
-    .get(mode, season, score);
-  return { ok: true, player, score, mode, season, level, title, rank: rank.r };
+  const rank = await store.get(SQL.rankOf, [mode, season, score]);
+  return { ok: true, player, score, mode, season, level, title, rank: Number(rank?.r ?? 1) };
 }
 
 /** 排行榜：season 传 'all' 看历史总榜，传具体赛季看本赛季 */
-export function leaderboard(mode = 'solo', limit = 10, season = 'current') {
+export async function leaderboard(mode = 'solo', limit = 10, season = 'current') {
   const m = mode === 'duel' ? 'duel' : 'solo';
   const s = season === 'all' ? '' : (isSeason(season) ? season : currentSeason());
-  return stmt.topRuns.all(m, s, s, clampInt(limit, 1, 50));
+  return store.all(SQL.topRuns, [m, s, s, clampInt(limit, 1, 50)]);
 }
 
 /** 有战绩的赛季列表 */
-export function seasonList(limit = 8) {
-  return stmt.seasons.all(clampInt(limit, 1, 24));
+export async function seasonList(limit = 8) {
+  const rows = await store.all(SQL.seasons, [clampInt(limit, 1, 24)]);
+  return rows.map((r) => ({
+    season: r.season,
+    runs: Number(r.runs) || 0,
+    best: Number(r.best) || 0,
+    players: Number(r.players) || 0,
+  }));
 }
 
-export function playerHistory(name, limit = 5) {
-  return stmt.playerRuns.all(cleanName(name), clampInt(limit, 1, 20));
+export async function playerHistory(name, limit = 5) {
+  return store.all(SQL.playerRuns, [cleanName(name), clampInt(limit, 1, 20)]);
 }
 
-export function stats() {
-  return stmt.stats.get();
+export async function stats() {
+  const row = (await store.get(SQL.stats)) || {};
+  const out = {};
+  for (const k of ['runs', 'players', 'matches', 'best_score', 'burgers']) {
+    out[k] = Number(row[k] ?? 0) || 0;
+  }
+  out.avg_level = Number(row.avg_level ?? 1) || 1;
+  return out;
 }
 
-export function recordMatch({ room, winner, scoreA, scoreB, rounds, durationMs, season }) {
-  stmt.insertMatch.run(
+export async function recordMatch({ room, winner, scoreA, scoreB, rounds, durationMs, season }) {
+  await store.run(SQL.insertMatch, [
     String(room).slice(0, 40),
     String(winner).slice(0, 32),
     clampInt(scoreA, 0, 99999),
@@ -213,10 +170,16 @@ export function recordMatch({ room, winner, scoreA, scoreB, rounds, durationMs, 
     clampInt(rounds, 0, 99),
     clampInt(durationMs, 0, 86_400_000),
     now(),
-    isSeason(season) ? season : currentSeason()
-  );
+    isSeason(season) ? season : currentSeason(),
+  ]);
 }
 
-export function recentMatches(limit = 5) {
-  return stmt.recentMatches.all(clampInt(limit, 1, 20));
+export async function recentMatches(limit = 5) {
+  const rows = await store.all(SQL.recentMatches, [clampInt(limit, 1, 20)]);
+  return rows.map((r) => ({
+    ...r,
+    score_a: Number(r.score_a) || 0,
+    score_b: Number(r.score_b) || 0,
+    rounds: Number(r.rounds) || 0,
+  }));
 }
