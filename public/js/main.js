@@ -48,6 +48,19 @@ const store = {
   set best(v) {
     localStorage.setItem('burgeria.best', String(v));
   },
+  /** 未完成的营业存档：{ day, money, rep, upgrades } */
+  get save() {
+    try {
+      const raw = localStorage.getItem('burgeria.save');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  set save(v) {
+    if (!v) localStorage.removeItem('burgeria.save');
+    else localStorage.setItem('burgeria.save', JSON.stringify(v));
+  },
 };
 
 let stage;
@@ -80,6 +93,7 @@ async function boot() {
   setTimeout(() => $('#boot').classList.add('is-hidden'), 320);
 
   refreshMenuData();
+  syncMenuButtons();
   setInterval(refreshMenuData, 30000);
 }
 
@@ -182,6 +196,7 @@ document.addEventListener('visibilitychange', () => {
 
 function showScreen(id) {
   $$('.screen').forEach((el) => el.classList.toggle('is-active', el.id === id));
+  if (id === 'screen-menu') syncMenuButtons();
 }
 
 function openModal(id) {
@@ -202,13 +217,20 @@ function toast(msg) {
 }
 
 function bindUI() {
-  $('#btn-solo').addEventListener('click', () => {
+  const beginSolo = () => {
     audio.unlock();
+    const sv = store.save;
+    if (sv && sv.day > 1 && !window.confirm(`重新开业会让第 ${sv.day} 天的进度清零，确定吗？`)) return;
     if (localStorage.getItem('burgeria.tutorial') === 'done') {
       startSoloRun();
     } else {
       openModal('modal-tutorial');
     }
+  };
+  $('#btn-solo').addEventListener('click', beginSolo);
+  $('#btn-continue').addEventListener('click', () => {
+    audio.unlock();
+    continueRun();
   });
   $('#btn-tutorial-ok').addEventListener('click', () => {
     localStorage.setItem('burgeria.tutorial', 'done');
@@ -317,9 +339,59 @@ function startSoloRun() {
   store.name = name;
   currentMode = 'solo';
   matchOrders = null;
+  store.save = { day: 1, money: 120, rep: 72, upgrades: {} };
   showScreen(null);
   game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {} });
   toast('第 1 天开始营业 · 先烤饼，再叠料');
+}
+
+/** 从本地存档接着做：没存档就从头开始 */
+function continueRun() {
+  const sv = store.save;
+  if (!sv || !sv.day) return startSoloRun();
+  audio.unlock();
+  audio.start();
+  store.name = ($('#player-name').value || '').trim() || store.name || randomName();
+  currentMode = 'solo';
+  matchOrders = null;
+  showScreen(null);
+  game.startSolo({
+    day: sv.day,
+    money: sv.money ?? 120,
+    rep: sv.rep ?? 72,
+    upgrades: sv.upgrades || {},
+  });
+  toast(`继续第 ${game.day} 天 · 加油`);
+}
+
+/** 把下一家店的状态写进本地存档（关掉浏览器也还在） */
+function persistSnapshot(day, state = game) {
+  store.save = {
+    day,
+    money: state.money,
+    rep: state.rep,
+    upgrades: state.upgrades,
+  };
+}
+
+/** 菜单按钮跟随存档状态：有存档就把"开始营业"换成"继续第 N 天" */
+function syncMenuButtons() {
+  const sv = store.save;
+  const cont = $('#btn-continue');
+  const solo = $('#btn-solo');
+  if (!cont || !solo) return;
+  if (sv && sv.day > 1) {
+    cont.hidden = false;
+    cont.textContent = `继续第 ${sv.day} 天`;
+    solo.textContent = '重新开业';
+    solo.classList.remove('btn--primary');
+    solo.classList.add('btn--ghost');
+  } else {
+    cont.hidden = true;
+    solo.textContent = '开始营业';
+    solo.classList.add('btn--primary');
+    solo.classList.remove('btn--ghost');
+  }
 }
 
 function handleDayEnd(summary) {
@@ -337,6 +409,9 @@ function handleDayEnd(summary) {
     .join('');
 
   renderUpgrades();
+
+  // 打烊即存档：下次打开浏览器可以从下一天接着经营
+  persistSnapshot(summary.day + 1);
 
   const rankEl = $('#dayend-rank');
   rankEl.textContent = '正在同步战绩…';
@@ -398,17 +473,16 @@ function renderUpgrades() {
 }
 
 function nextDay() {
-  const summary = game.summary();
   game.startSolo({
     day: game.day + 1,
     money: game.money,
     rep: game.rep,
     upgrades: game.upgrades,
   });
+  persistSnapshot(game.day);
   showScreen(null);
   audio.start();
   toast(`第 ${game.day} 天 · 客人更多了`);
-  void summary;
 }
 
 /* ------------------------------------------------------------------ 联机流程 */
@@ -484,12 +558,14 @@ function handleQuit(summary) {
     }).catch(() => {});
   }
   currentMode = 'solo';
+  persistSnapshot(game.day);
   showScreen('screen-menu');
   refreshMenuData();
   toast('已收工，明天再来');
 }
 
-function handleFinish(info) {  if (currentMode !== 'bot') return; // 联机结果由服务器裁决
+function handleFinish(info) {
+  if (currentMode !== 'bot') return; // 联机结果由服务器裁决
   if (info?.quit) return;
   clearInterval(botTimer);
   onDuelResult({
