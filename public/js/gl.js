@@ -23,6 +23,7 @@ in vec2 vUv;
 out vec4 fragColor;
 
 uniform vec2  uRes;
+uniform vec2  uMouse;
 uniform float uTime;
 uniform float uHeat;
 uniform float uMood;
@@ -53,25 +54,39 @@ void main() {
   vec2 p = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
 
   // 底：深咖色厨房
-  vec3 col = mix(vec3(0.055, 0.035, 0.04), vec3(0.11, 0.06, 0.05), uv.y);
+  vec3 col = mix(vec3(0.045, 0.028, 0.032), vec3(0.10, 0.055, 0.045), smoothstep(0.0, 1.0, uv.y));
 
   // 缓慢流动的暖光云团
-  float t = uTime * 0.06;
-  float f1 = fbm(p * 2.4 + vec2(t, -t * 0.6));
-  float f2 = fbm(p * 4.8 - vec2(t * 1.4, t * 0.9));
-  vec3 warm = vec3(1.0, 0.42, 0.14);
-  vec3 pink = vec3(0.95, 0.2, 0.32);
-  col += warm * pow(f1, 2.6) * (0.30 + 0.22 * uMood);
-  col += pink * pow(f2, 3.4) * 0.16;
+  float t = uTime * 0.05;
+  float f1 = fbm(p * 2.2 + vec2(t, -t * 0.55));
+  float f2 = fbm(p * 4.6 - vec2(t * 1.3, t * 0.8) + f1 * 0.6);
+  vec3 warm = vec3(1.0, 0.40, 0.12);
+  vec3 pink = vec3(0.95, 0.18, 0.32);
+  col += warm * pow(f1, 2.2) * (0.52 + 0.32 * uMood);
+  col += pink * pow(f2, 3.0) * 0.20;
 
   // 上方吊灯锥形光
   float lamp = smoothstep(0.95, 0.0, length((uv - vec2(0.5, 1.05)) * vec2(1.5, 2.4)));
-  col += vec3(1.0, 0.72, 0.42) * lamp * 0.24;
+  col += vec3(1.0, 0.72, 0.42) * lamp * 0.22;
 
   // 底部烤炉余烬（随 uHeat 呼吸）
   float ember = smoothstep(0.35, 0.0, uv.y) * (0.55 + 0.45 * sin(uTime * 2.1));
   float flick = fbm(vec2(uv.x * 12.0, uv.y * 6.0 - uTime * 1.7));
-  col += vec3(1.0, 0.35, 0.08) * ember * (0.10 + 0.25 * flick) * (0.5 + uHeat);
+  col += vec3(1.0, 0.35, 0.08) * ember * (0.10 + 0.28 * flick) * (0.5 + uHeat);
+
+  // 上升的火星
+  vec2 gc = uv * vec2(30.0, 17.0);
+  gc.y -= uTime * 1.4;
+  vec2 gi = floor(gc);
+  vec2 gf = fract(gc);
+  float rnd = hash21(gi);
+  float spark = smoothstep(0.075, 0.0, length(gf - vec2(fract(rnd * 7.3), fract(rnd * 3.1))));
+  spark *= step(0.84, rnd) * (0.55 + 0.45 * sin(uTime * 3.0 + rnd * 21.0));
+  col += vec3(1.0, 0.62, 0.24) * spark * 1.1;
+
+  // 鼠标光晕（让着色器可交互）
+  vec2 mp = (uMouse - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+  col += vec3(1.0, 0.62, 0.30) * smoothstep(0.40, 0.0, length(p - mp)) * 0.12;
 
   // 网格瓷砖暗示（很淡）
   vec2 tiles = fract(uv * vec2(26.0, 14.0));
@@ -116,7 +131,7 @@ void main() {
   // 受击 / 失误抖动
   uv += vec2(sin(uTime * 43.0), cos(uTime * 51.0)) * uShake * 0.0022;
 
-  float ca = uChroma * (0.0012 + inside * 0.0035);
+  float ca = uChroma * (0.0007 + inside * 0.0014);
   vec4 c;
   c.r = texture(uScene, uv + vec2(ca, 0.0)).r;
   c.g = texture(uScene, uv).g;
@@ -356,6 +371,8 @@ export class ShaderStage {
     this._bindTarget(scene);
     gl.useProgram(T.bg.program);
     gl.uniform2f(T.bg.uniforms.uRes, this.w, this.h);
+    const mouse = u.mouse || [0.5, 0.5];
+    gl.uniform2f(T.bg.uniforms.uMouse, mouse[0], mouse[1]);
     gl.uniform1f(T.bg.uniforms.uTime, u.time);
     gl.uniform1f(T.bg.uniforms.uHeat, u.heat ?? 0.5);
     gl.uniform1f(T.bg.uniforms.uMood, u.mood ?? 0.5);

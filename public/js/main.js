@@ -14,6 +14,7 @@ const stageEl = $('#stage');
 const glCanvas = $('#gl');
 const sceneCanvas = $('#scene');
 const sceneCtx = sceneCanvas.getContext('2d', { alpha: true });
+const mouseUv = { x: 0.5, y: 0.5 };
 
 const audio = new Sfx();
 const game = new Game({
@@ -104,12 +105,13 @@ function frame(now) {
 
   game.update(dt);
   sceneCtx.clearRect(0, 0, VIEW.W, VIEW.H);
-  game.render(sceneCtx);
+  if (game.running) game.render(sceneCtx);
 
   const pl = { x: 346, y: 108, w: 540, h: 214 };
   stage.render(sceneCanvas, {
     time: game.time,
     heat: game.fx.heat,
+    mouse: [mouseUv.x, mouseUv.y],
     heatRect: [pl.x / VIEW.W, 1 - (pl.y + pl.h) / VIEW.H, pl.w / VIEW.W, pl.h / VIEW.H],
     chroma: game.fx.chroma,
     shake: game.fx.shake,
@@ -137,6 +139,15 @@ function toLogical(ev) {
 glCanvas.addEventListener('pointermove', (ev) => {
   const p = toLogical(ev);
   game.pointerMove(p.x, p.y);
+  mouseUv.x = p.x / VIEW.W;
+  mouseUv.y = 1 - p.y / VIEW.H;
+});
+
+window.addEventListener('pointermove', (ev) => {
+  if (ev.target === glCanvas) return;
+  const r = glCanvas.getBoundingClientRect();
+  mouseUv.x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+  mouseUv.y = 1 - Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
 });
 
 glCanvas.addEventListener('pointerdown', (ev) => {
@@ -516,3 +527,6 @@ function escapeHtml(s) {
 }
 
 boot();
+
+// 调试 / 自动化测试钩子
+window.__burgeria = { game, duel, api, stage: () => stage };
