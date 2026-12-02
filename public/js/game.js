@@ -3,12 +3,13 @@
  * 坐标系统一为 1280×760 的逻辑分辨率。
  */
 import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF, unlockedShelf } from './shared/recipes.js';
+import { dayXp, gainXp, levelPerks, levelProgress, serveXp, titleOf, xpNeed } from './shared/progress.js';
 import {
   PALETTE, roundRect, panel, text, drawLayer, drawMiniBurger, drawIcon,
   drawPatty, drawCustomer, layerName,
 } from './art.js';
 import { Restaurant } from './restaurant.js';
-import { DECOR_BY_ID, decorEffects } from './decor.js';
+import { DECOR_BY_ID, decorEffects, setProgress } from './decor.js';
 
 export const VIEW = { W: 1280, H: 760 };
 
@@ -108,12 +109,58 @@ export class Game {
     this.takeawayServed = 0;    // 打包带走的单数（不占座，翻台压力小）
     this.shelf = SHELF;         // 当前可用配料（随天数解锁）
     this.maxQueue = MAX_QUEUE;
+    this.level = 1;             // 玩家等级（跨天保留）
+    this.xp = 0;
+    this.xpGainRun = 0;         // 本局拿到的经验
+    this.xpFlash = 0;
     this.unlockNotice = '';
   }
 
-  /** 家具效果汇总 */
-  get bonus() {
+  /** 家具效果汇总（单件 + 套系） */
+  get decorBonus() {
     return decorEffects(this.decor);
+  }
+
+  /** 等级带来的加成 */
+  get perks() {
+    return levelPerks(this.level);
+  }
+
+  /** 家具 + 等级的总加成 */
+  get bonus() {
+    const d = this.decorBonus;
+    const p = this.perks;
+    return {
+      tip: d.tip + p.tip,
+      patience: d.patience + p.patience,
+      rep: d.rep,
+      queue: d.queue + p.queue,
+    };
+  }
+
+  get title() {
+    return titleOf(this.level);
+  }
+
+  get xpTarget() {
+    return xpNeed(this.level);
+  }
+
+  /** 加经验，处理连升；返回升级信息 */
+  addXp(amount) {
+    const res = gainXp({ level: this.level, xp: this.xp }, amount);
+    this.level = res.level;
+    this.xp = res.xp;
+    this.xpGainRun += res.gained;
+    if (res.levels.length) {
+      this.xpFlash = 1;
+      this.audio.perfect();
+      this.popText(`升级！Lv.${this.level} ${titleOf(this.level)}`, VIEW.W / 2, 330, PALETTE.gold, 30, 2.2);
+      this.fx.flash = 0.5;
+      this.fx.flashColor = [1, 0.92, 0.6];
+      this.maxQueue = MAX_QUEUE + this.bonus.queue;
+    }
+    return res;
   }
 
   /* ------------------------------------------------------------ 前厅 ↔ 厨房 */
@@ -177,6 +224,7 @@ export class Game {
       this.audio.error();
       return false;
     }
+    const doneBefore = new Set(setProgress(this.decor).filter((s) => s.complete).map((s) => s.id));
     this.money -= item.price;
     // 同槽位只能有一件
     for (const other of Object.values(DECOR_BY_ID)) {
@@ -185,18 +233,35 @@ export class Game {
     this.decor[id] = true;
     this.maxQueue = MAX_QUEUE + this.bonus.queue;
     this.audio.money();
-    this.flashHint(`${item.name} 已布置好`);
     this.fx.flash = 0.3;
     this.fx.flashColor = [1, 0.85, 0.5];
+
+    // 集齐一个风格套系 → 额外加成 + 提示
+    const justDone = setProgress(this.decor)
+      .filter((s) => s.complete && !doneBefore.has(s.id) && s.items.includes(id));
+    if (justDone.length) {
+      const s = justDone[0];
+      this.flashHint(`集齐「${s.name}」：${s.tip}`);
+      this.fx.flash = 0.5;
+      this.fx.flashColor = [1, 0.9, 0.6];
+      this.popText(`${s.name} 集齐！`, 640, 300, PALETTE.gold, 26, 1.6);
+    } else {
+      this.flashHint(`${item.name} 已布置好`);
+    }
     return true;
   }
 
   /* ------------------------------------------------------------ 启动 */
 
-  startSolo({ day = 1, money = 0, rep = 72, upgrades = {}, decor = null, view = 'lobby' } = {}) {
+  startSolo({
+    day = 1, money = 0, rep = 72, upgrades = {}, decor = null, view = 'lobby',
+    level = 1, xp = 0,
+  } = {}) {
     const carryMoney = money;
     const carryRep = rep;
     const carryDecor = decor || this.decor;
+    const carryLevel = level;
+    const carryXp = xp;
     this.reset();
     this.mode = 'solo';
     this.day = day;
@@ -204,6 +269,8 @@ export class Game {
     this.rep = carryRep;
     this.upgrades = { ...this.upgrades, ...upgrades };
     this.decor = { ...carryDecor };
+    this.level = carryLevel;
+    this.xp = carryXp;
     this.shelf = unlockedShelf(day);
     this.target = clamp(4 + day, 5, 14);
     this.maxQueue = MAX_QUEUE + this.bonus.queue;
@@ -370,6 +437,9 @@ export class Game {
     this.money += pay;
     this.served += 1;
     this.scoreSum += score;
+
+    // 出餐经验（做得越好给得越多，升到 95 分以上额外加）
+    const gained = this.addXp(serveXp(score, { exact }));
     if (score >= 95) this.perfects += 1;
     if (score >= 85) {
       this.combo += 1;
@@ -386,6 +456,7 @@ export class Game {
     // 视觉反馈
     const boardCx = L.board.x + L.board.w / 2;
     this.popText(`+¥${pay}`, boardCx, L.board.y + 108, PALETTE.gold, 30, 1.2);
+    this.popText(`+${gained.gained} XP`, boardCx + 152, L.board.y + 108, '#9fdcff', 15, 1.1);
     this.popText(`${score} 分`, boardCx, L.board.y + 146, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
     if (exact && score >= 95) this.popText('完美出餐！', boardCx, L.board.y + 182, PALETTE.gold, 26, 1.5);
     else if (!exact) this.popText('配料顺序不对', boardCx, L.board.y + 182, PALETTE.bad, 18, 1.3);
@@ -460,6 +531,7 @@ export class Game {
     this.fx.flash = Math.max(0, this.fx.flash - dt * 2.4);
     this.newOrderPulse = Math.max(0, this.newOrderPulse - dt * 2);
     this.hintLife = Math.max(0, this.hintLife - dt);
+    this.xpFlash = Math.max(0, this.xpFlash - dt * 1.4);
 
     if (!this.running || this.paused) {
       this.fx.heat = lerp(this.fx.heat, 0.25, dt * 3);
@@ -518,6 +590,7 @@ export class Game {
       this.dayOver = true;
       this.running = false;
       this.restaurant.clear();
+      this.addXp(dayXp({ served: this.served, lost: this.lost, day: this.day }));
       this.onDayEnd(this.summary());
     }
   }
@@ -536,6 +609,13 @@ export class Game {
       durationMs: Math.round(this.elapsed * 1000),
       turnovers: this.restaurant?.turnovers || 0,
       takeaway: this.takeawayServed,
+      level: this.level,
+      xp: this.xp,
+      xpTarget: this.xpTarget,
+      xpGain: this.xpGainRun,
+      leveledToday: this.leveledToday,
+      title: this.title,
+      decorSets: setProgress(this.decor).filter((s) => s.complete).map((s) => s.name),
       upgrades: Object.entries(this.upgrades).filter(([, v]) => v).map(([k]) => k),
     };
   }
@@ -635,6 +715,15 @@ export class Game {
     ctx.restore();
     text(ctx, '汉堡工坊', 26, 48, { size: 11, color: PALETTE.muted, weight: 500 });
 
+    // 等级 + 经验（跨天、跨局保留）
+    text(ctx, `Lv.${this.level} ${this.title}`, 158, 25, {
+      size: 11.5, weight: 700, color: '#9fdcff',
+    });
+    text(ctx, `${this.xp}/${this.xpTarget} XP`, 290, 25, {
+      size: 9.5, color: 'rgba(170,200,230,0.6)', align: 'right',
+    });
+    this.xpBar(ctx, 158, 32, 132, 5);
+
     // 进度
     if (this.mode === 'duel' && this.duel) {
       // 两个进度条 + 紧凑的分数标签，名字放在标题行里，避免和右侧钱包面板相撞
@@ -712,8 +801,33 @@ export class Game {
     if (sub) text(ctx, sub, x + w - 12, y + h / 2 + 1, { size: 11, color: PALETTE.muted, align: 'right' });
   }
 
-  progressBar(ctx, x, y, w, h, ratio, color, label) {
+  /** 经验条（HUD 左上角） */
+  xpBar(ctx, x, y, w, h) {
+    const ratio = levelProgress(this.level, this.xp);
     roundRect(ctx, x, y, w, h, h / 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fill();
+    const fw = Math.max(ratio > 0 ? 3 : 0, ratio * w);
+    if (fw > 0) {
+      const g = ctx.createLinearGradient(x, 0, x + w, 0);
+      g.addColorStop(0, '#5f9fe0');
+      g.addColorStop(1, '#a9e0ff');
+      roundRect(ctx, x, y, fw, h, h / 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    if (this.xpFlash > 0) {
+      ctx.save();
+      ctx.globalAlpha = this.xpFlash * 0.8;
+      roundRect(ctx, x - 2, y - 2, w + 4, h + 4, (h + 4) / 2);
+      ctx.strokeStyle = '#ffd27a';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  progressBar(ctx, x, y, w, h, ratio, color, label) {    roundRect(ctx, x, y, w, h, h / 2);
     ctx.fillStyle = 'rgba(255,255,255,0.09)';
     ctx.fill();
     const fw = clamp(ratio, 0, 1) * w;

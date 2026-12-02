@@ -6,7 +6,10 @@ import {
   PALETTE, roundRect, panel, text, drawWalker, drawMoodBubble,
   drawMiniBurger, drawCustomer,
 } from './art.js';
-import { DECOR, DECOR_BY_ID, drawDecor, drawShopIcon, decorEffects } from './decor.js';
+import {
+  DECOR, DECOR_BY_ID, DECOR_SETS, DECOR_SET_OF, drawDecor, drawShopIcon,
+  decorEffects, setProgress,
+} from './decor.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
@@ -1140,26 +1143,67 @@ export class Restaurant {
     ctx.fillRect(0, 0, 1280, 760);
 
     const px = 150;
-    const py = 96;
+    const py = 92;
     const pw = 980;
-    const ph = 600;
+    const ph = 604;
     panel(ctx, px, py, pw, ph, { r: 22, fill: 'rgba(26,18,18,0.97)', edge: 'rgba(255,196,120,0.22)' });
 
-    text(ctx, '小店装修', px + 30, py + 34, { size: 22, weight: 800, color: PALETTE.accent });
-    text(ctx, `钱包 ¥${this.game.money}`, px + pw - 120, py + 34, {
+    text(ctx, '小店装修', px + 30, py + 32, { size: 22, weight: 800, color: PALETTE.accent });
+    text(ctx, `钱包 ¥${this.game.money}`, px + pw - 120, py + 32, {
       size: 16, weight: 700, color: PALETTE.gold, align: 'right',
     });
-    text(ctx, '买下的家具会立刻摆进店里，同类只会保留一件', px + 30, py + 60, {
-      size: 12, color: PALETTE.muted,
+    text(ctx, '同类只会保留一件 · 集齐一个风格套系有额外加成', px + 30, py + 54, {
+      size: 11.5, color: PALETTE.muted,
     });
 
+    // ---- 风格套系进度
+    const sets = setProgress(this.game.decor);
+    const scw = (pw - 56 - 28) / 3;
+    sets.forEach((s, i) => {
+      const x = px + 28 + i * (scw + 14);
+      const y = py + 68;
+      const h = 62;
+      const done = s.complete;
+      roundRect(ctx, x, y, scw, h, 12);
+      ctx.fillStyle = done ? 'rgba(255,200,140,0.14)' : 'rgba(255,255,255,0.035)';
+      ctx.fill();
+      ctx.strokeStyle = done ? s.color : 'rgba(255,196,120,0.14)';
+      ctx.lineWidth = done ? 1.8 : 1.2;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(x + 16, y + 18, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      text(ctx, s.name, x + 28, y + 22, { size: 13, weight: 700 });
+      text(ctx, `${s.count}/${s.total}`, x + scw - 14, y + 22, {
+        size: 12, weight: 700, align: 'right',
+        color: done ? PALETTE.good : PALETTE.muted,
+      });
+
+      // 收集进度小方块
+      const dotW = Math.min(16, (scw - 40) / s.total - 4);
+      s.items.forEach((id, k) => {
+        const dx = x + 14 + k * (dotW + 4);
+        roundRect(ctx, dx, y + 30, dotW, 6, 3);
+        ctx.fillStyle = this.game.decor?.[id] ? s.color : 'rgba(255,255,255,0.12)';
+        ctx.fill();
+      });
+
+      text(ctx, done ? `已集齐 · ${s.tip}` : s.tip, x + 14, y + 52, {
+        size: 10, color: done ? 'rgba(255,225,180,0.95)' : 'rgba(190,170,155,0.75)',
+      });
+    });
+
+    // ---- 家具卡片
     const cols = 5;
     const cw = 172;
-    const chh = 210;
+    const chh = 194;
     const gapX = 16;
-    const gapY = 18;
+    const gapY = 14;
     const startX = px + 28;
-    const startY = py + 84;
+    const startY = py + 144;
 
     DECOR.forEach((item, i) => {
       const col = i % cols;
@@ -1170,9 +1214,10 @@ export class Restaurant {
       const afford = this.game.money >= item.price;
       const rect = { x, y, w: cw, h: chh };
       const hover = this.hover(rect) && (owned || afford);
+      const set = DECOR_SETS.find((s) => s.id === DECOR_SET_OF[item.id]);
 
       ctx.fillStyle = hover ? 'rgba(255,190,120,0.12)' : 'rgba(255,255,255,0.035)';
-      roundRect(ctx, x, y, cw, chh, 14);
+      roundRect(ctx, x, y, cw, chh, 13);
       ctx.fill();
       ctx.strokeStyle = owned ? 'rgba(110,231,168,0.5)' : 'rgba(255,196,120,0.16)';
       ctx.lineWidth = 1.4;
@@ -1181,30 +1226,39 @@ export class Restaurant {
       // 图标
       ctx.save();
       ctx.beginPath();
-      roundRect(ctx, x + 8, y + 8, cw - 16, 96, 10);
+      roundRect(ctx, x + 8, y + 8, cw - 16, 84, 9);
       ctx.clip();
       ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(x + 8, y + 8, cw - 16, 96);
-      drawShopIcon(ctx, item.id, x + cw / 2, y + 56, 74);
+      ctx.fillRect(x + 8, y + 8, cw - 16, 84);
+      drawShopIcon(ctx, item.id, x + cw / 2, y + 50, 64);
       ctx.restore();
 
-      text(ctx, item.name, x + 12, y + 122, { size: 14, weight: 700 });
-      text(ctx, item.tip, x + 12, y + 142, { size: 10.5, color: PALETTE.muted });
-      text(ctx, item.desc.length > 13 ? `${item.desc.slice(0, 13)}…` : item.desc, x + 12, y + 158, { size: 10, color: 'rgba(180,160,145,0.75)' });
+      // 套系小色点
+      if (set) {
+        ctx.fillStyle = set.color;
+        ctx.beginPath();
+        ctx.arc(x + 14, y + 106, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      text(ctx, item.name, x + (set ? 22 : 12), y + 110, { size: 13.5, weight: 700 });
+      text(ctx, item.tip, x + 12, y + 128, { size: 10.5, color: PALETTE.muted });
+      text(ctx, item.desc.length > 13 ? `${item.desc.slice(0, 13)}…` : item.desc, x + 12, y + 144, {
+        size: 9.5, color: 'rgba(180,160,145,0.7)',
+      });
 
       if (owned) {
-        text(ctx, '已布置 ✓', x + cw - 12, y + 182, { size: 12, color: PALETTE.good, align: 'right', weight: 700 });
+        text(ctx, '已布置 ✓', x + cw - 12, y + 170, { size: 12, color: PALETTE.good, align: 'right', weight: 700 });
       } else {
-        text(ctx, `¥ ${item.price}`, x + 12, y + 182, {
+        text(ctx, `¥ ${item.price}`, x + 12, y + 170, {
           size: 15, weight: 800, color: afford ? PALETTE.gold : 'rgba(255,107,107,0.75)',
         });
-        if (!afford) text(ctx, '钱不够', x + cw - 12, y + 182, { size: 11, color: 'rgba(255,107,107,0.8)', align: 'right' });
+        if (!afford) text(ctx, '钱不够', x + cw - 12, y + 170, { size: 11, color: 'rgba(255,107,107,0.8)', align: 'right' });
       }
       hits.push({ ...rect, id: `r:buy:${item.id}`, disabled: owned || !afford });
     });
 
     // 关闭
-    const close = { x: px + pw - 56, y: py + 14, w: 40, h: 40 };
+    const close = { x: px + pw - 56, y: py + 12, w: 40, h: 40 };
     ctx.fillStyle = this.hover(close) ? 'rgba(255,120,90,0.25)' : 'rgba(255,255,255,0.06)';
     roundRect(ctx, close.x, close.y, close.w, close.h, 10);
     ctx.fill();

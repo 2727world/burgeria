@@ -99,7 +99,71 @@ export const DECOR = [
 
 export const DECOR_BY_ID = Object.fromEntries(DECOR.map((d) => [d.id, d]));
 
-/** 汇总已购装饰的效果 */
+/**
+ * 风格套系：把 10 件家具分成 3 个流派，集齐一套给额外加成。
+ * 单件效果照旧，套系加成是在此之上的"整店风格"奖励。
+ */
+export const DECOR_SETS = [
+  {
+    id: 'retro',
+    name: '复古美式',
+    sub: '点唱机 · 霓虹 · 卡座',
+    items: ['jukebox', 'neon', 'booth'],
+    bonus: { tip: 0.12, rep: 0.2 },
+    tip: '小费 +12% · 声望 +0.2/单',
+    color: '#ff8fb1',
+  },
+  {
+    id: 'green',
+    name: '绿意小店',
+    sub: '绿植 · 地毯 · 落地窗',
+    items: ['plant', 'rug', 'window'],
+    bonus: { patience: 0.14, tip: 0.03 },
+    tip: '耐心 +14% · 小费 +3%',
+    color: '#6ee7a8',
+  },
+  {
+    id: 'classic',
+    name: '老派好味',
+    sub: '桌布 · 海报 · 收银机 · 吊灯',
+    items: ['plaid', 'poster', 'register', 'lamp'],
+    bonus: { tip: 0.08, rep: 0.3, patience: 0.04 },
+    tip: '小费 +8% · 声望 +0.3/单 · 耐心 +4%',
+    color: '#ffc46b',
+  },
+];
+
+export const DECOR_SET_OF = Object.fromEntries(
+  DECOR_SETS.flatMap((s) => s.items.map((id) => [id, s.id]))
+);
+
+/** 每套的收集进度 */
+export function setProgress(owned = {}) {
+  return DECOR_SETS.map((set) => {
+    const have = set.items.filter((id) => owned[id]);
+    return {
+      ...set,
+      have,
+      count: have.length,
+      total: set.items.length,
+      complete: have.length === set.items.length,
+    };
+  });
+}
+
+/** 集齐的套系数量与汇总加成 */
+export function setBonus(owned = {}) {
+  const sum = { tip: 0, patience: 0, rep: 0, queue: 0 };
+  const completed = [];
+  for (const p of setProgress(owned)) {
+    if (!p.complete) continue;
+    completed.push(p);
+    for (const k of Object.keys(sum)) sum[k] += p.bonus[k] || 0;
+  }
+  return { sum, completed };
+}
+
+/** 汇总已购装饰的效果（单件 + 集齐的套系） */
 export function decorEffects(owned = {}) {
   const sum = { tip: 0, patience: 0, rep: 0, queue: 0 };
   for (const id of Object.keys(owned)) {
@@ -108,6 +172,8 @@ export function decorEffects(owned = {}) {
     if (!item) continue;
     for (const k of Object.keys(sum)) sum[k] += item.effects?.[k] || 0;
   }
+  const { sum: extra } = setBonus(owned);
+  for (const k of Object.keys(sum)) sum[k] += extra[k] || 0;
   return sum;
 }
 

@@ -6,6 +6,8 @@ import { Game, VIEW } from './game.js';
 import { Sfx } from './audio.js';
 import { api, DuelClient } from './net.js';
 import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES } from './shared/recipes.js';
+import { titleOf, xpNeed } from './shared/progress.js';
+import { currentSeason, seasonLabel } from './shared/season.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -345,10 +347,14 @@ function startSoloRun() {
   store.name = name;
   currentMode = 'solo';
   matchOrders = null;
-  store.save = { day: 1, money: 120, rep: 72, upgrades: {}, decor: {} };
+  // 「重新开业」只清店铺，等级和经验属于玩家档案，继续保留
+  const prev = store.save || {};
+  const level = prev.level || 1;
+  const xp = prev.xp ?? 0;
+  store.save = { day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp };
   showScreen(null);
-  game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {}, decor: {} });
-  toast('第 1 天开始营业 · 客人马上进店');
+  game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp });
+  toast(`第 1 天开始营业${level > 1 ? ` · 沿用 Lv.${level} 的招牌` : ' · 客人马上进店'}`);
 }
 
 /** 从本地存档接着做：没存档就从头开始 */
@@ -367,8 +373,10 @@ function continueRun() {
     rep: sv.rep ?? 72,
     upgrades: sv.upgrades || {},
     decor: sv.decor || {},
+    level: sv.level || 1,
+    xp: sv.xp ?? 0,
   });
-  toast(`继续第 ${game.day} 天 · 加油`);
+  toast(`继续第 ${game.day} 天 · Lv.${game.level} ${game.title}`);
 }
 
 /** 把下一家店的状态写进本地存档（关掉浏览器也还在） */
@@ -379,6 +387,8 @@ function persistSnapshot(day, state = game) {
     rep: state.rep,
     upgrades: state.upgrades,
     decor: state.decor,
+    level: state.level,
+    xp: state.xp,
   };
 }
 
@@ -400,6 +410,24 @@ function syncMenuButtons() {
     solo.classList.add('btn--primary');
     solo.classList.remove('btn--ghost');
   }
+
+  // 等级条（跨局保留）
+  const lvEl = $('#menu-level');
+  if (lvEl) {
+    const level = sv?.level || 1;
+    const xp = sv?.xp ?? 0;
+    if (level <= 1 && xp === 0) {
+      lvEl.hidden = true;
+    } else {
+      lvEl.hidden = false;
+      const need = xpNeed(level);
+      const pct = Math.round(Math.min(1, xp / need) * 100);
+      lvEl.innerHTML = `
+        <b>Lv.${level}</b><span>${titleOf(level)}</span>
+        <span class="xp-track"><i style="width:${pct}%"></i></span>
+        <em>${xp}/${need} XP</em>`;
+    }
+  }
 }
 
 function handleDayEnd(summary) {
@@ -410,11 +438,22 @@ function handleDayEnd(summary) {
     ['营业收入', `¥${summary.money}`],
     ['出餐', `${summary.served} 单`],
     ['平均分', `${Math.round((summary.accuracy || 0) * 100)}`],
-    ['最高连击', `x${summary.bestCombo}`],
+    ['翻台', `${summary.turnovers || 0} 次`],
   ];
   $('#dayend-stats').innerHTML = items
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
     .join('');
+
+  // 经验与等级
+  const xpEl = $('#dayend-xp');
+  if (xpEl) {
+    const pct = Math.round((summary.xp / Math.max(1, summary.xpTarget)) * 100);
+    xpEl.innerHTML = `
+      <span>本局 +${summary.xpGain} XP</span>
+      <span class="xp-track"><i style="width:${pct}%"></i></span>
+      <span><b>Lv.${summary.level}</b> ${summary.title} · ${summary.xp}/${summary.xpTarget}</span>
+      ${summary.leveledToday ? '<span class="lv-up">升级！</span>' : ''}`;
+  }
 
   renderUpgrades();
 
@@ -445,6 +484,9 @@ function handleDayEnd(summary) {
     accuracy: summary.accuracy,
     durationMs: summary.durationMs,
     upgrades: summary.upgrades,
+    level: summary.level,
+    xp: summary.xp,
+    title: summary.title,
   })
     .then((res) => {
       if (!res || !res.rank) { rankEl.textContent = '战绩已保存'; return; }
@@ -498,6 +540,8 @@ function nextDay() {
     rep: game.rep,
     upgrades: game.upgrades,
     decor: game.decor,
+    level: game.level,
+    xp: game.xp,
   });
   persistSnapshot(game.day);
   showScreen(null);
@@ -576,12 +620,16 @@ function handleQuit(summary) {
       accuracy: summary.accuracy,
       durationMs: summary.durationMs,
       upgrades: summary.upgrades,
+      level: summary.level,
+      xp: summary.xp,
+      title: summary.title,
     }).catch(() => {});
   }
   currentMode = 'solo';
   persistSnapshot(game.day);
   showScreen('screen-menu');
   refreshMenuData();
+  syncMenuButtons();
   toast('已收工，明天再来');
 }
 

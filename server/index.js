@@ -5,7 +5,8 @@ import http from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addRun, leaderboard, stats, playerHistory, recentMatches } from './db.js';
+import { addRun, leaderboard, stats, playerHistory, recentMatches, seasonList } from './db.js';
+import { currentSeason } from '../public/js/shared/season.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = resolve(__dirname, '..', 'public');
@@ -125,7 +126,19 @@ export async function createServer() {
       if (path === '/api/leaderboard' && req.method === 'GET') {
         const mode = url.searchParams.get('mode') || 'solo';
         const limit = Number(url.searchParams.get('limit')) || 10;
-        return sendJSON(res, 200, { ok: true, mode, rows: leaderboard(mode, limit) });
+        const season = url.searchParams.get('season') || 'current';
+        return sendJSON(res, 200, {
+          ok: true, mode, season: season === 'all' ? 'all' : (season === 'current' ? currentSeason() : season),
+          rows: leaderboard(mode, limit, season),
+        });
+      }
+
+      if (path === '/api/seasons' && req.method === 'GET') {
+        return sendJSON(res, 200, {
+          ok: true,
+          current: currentSeason(),
+          rows: seasonList(8),
+        });
       }
 
       if (path.startsWith('/api/players/') && req.method === 'GET') {
