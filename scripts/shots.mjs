@@ -1,5 +1,8 @@
 /**
- * 生成 README 配图：菜单 / 前厅排队 / 厨房 / 装修商店 / 打烊结算 / 联机对战 / 对战结果
+ * 生成 README 配图。
+ * 2D 管线：菜单 / 前厅排队 / 厨房 / 装修商店 / 打烊结算 / 联机对战 / 对战结果
+ * 3D 管线：three.js 前厅 / three.js 烤盘
+ * 观战与赛季：观战大厅 / 观战界面 / 赛季排行榜
  * 用法：node scripts/shots.mjs [baseUrl]
  * 输出：docs/screenshots/*.jpg（只截 #stage，1280×760 逻辑像素）
  */
@@ -18,16 +21,17 @@ function watch(page, tag) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`[${tag}] ${m.text()}`); });
 }
 
-async function newPage(tag) {
+async function newPage(tag, { three = false, name = '铁板小王' } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   watch(page, tag);
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.evaluate(() => {
+  await page.evaluate(({ on, who }) => {
     localStorage.setItem('burgeria.tutorial', 'done');
-    localStorage.setItem('burgeria.name', '铁板小王');
+    localStorage.setItem('burgeria.name', who);
+    localStorage.setItem('burgeria.3d', on ? 'on' : 'off');
     localStorage.removeItem('burgeria.save');
-  });
+  }, { on: three, who: name });
   await page.reload({ waitUntil: 'networkidle' });
   await page.evaluate(() => document.fonts.ready);
   return page;
@@ -37,20 +41,8 @@ async function newPage(tag) {
 const shot = (page, name) => page.locator('#stage').screenshot({ path: `${OUT}/${name}`, type: 'jpeg', quality: 90 });
 const wait = (page, ms) => page.waitForTimeout(ms);
 
-/* ---------------------------- ① 主菜单 ---------------------------- */
-const menu = await newPage('menu');
-await wait(menu, 2600); // 等着色器氛围跑热
-await shot(menu, 'menu.jpg');
-console.log('menu.jpg ✓');
-await menu.context().close();
-
-/* ---------------------------- ② 前厅 / ③ 厨房 / ④ 商店 ---------------------------- */
-const page = await newPage('solo');
-await page.click('#btn-solo');
-
-// 先把店装起来（买家具会立刻重绘背景）
-await wait(page, 900);
-const decor = await page.evaluate(() => {
+// 把店装满，截图里能看出装修效果
+const decorate = (page) => page.evaluate(() => {
   const g = window.__burgeria.game;
   g.money = 2000;
   const ids = ['plaid', 'plant', 'rug', 'lamp', 'neon', 'window', 'booth', 'register'];
@@ -58,23 +50,39 @@ const decor = await page.evaluate(() => {
   g.money = 40; // 截图里让"营业收入"看起来像真实一局
   return { owned: Object.keys(g.decor).length, money: g.money, bonus: g.bonus };
 });
-console.log('decor:', JSON.stringify(decor));
 
 // 等人排队：至少 3 位，且有人正在点单
-let lobby = null;
-for (let i = 0; i < 60; i += 1) {
-  lobby = await page.evaluate(() => {
-    const g = window.__burgeria.game;
-    return {
-      walkers: g.restaurant.walkers.length,
-      ordering: g.restaurant.walkers.filter((w) => w.stage === 'ordering').length,
-      queue: g.queue.length,
-    };
-  });
-  if (lobby.walkers >= 3 && lobby.ordering >= 1) break;
-  await wait(page, 500);
+async function waitLobby(page) {
+  let last = null;
+  for (let i = 0; i < 60; i += 1) {
+    last = await page.evaluate(() => {
+      const g = window.__burgeria.game;
+      return {
+        walkers: g.restaurant.walkers.length,
+        ordering: g.restaurant.walkers.filter((w) => w.stage === 'ordering').length,
+        queue: g.queue.length,
+        three: g.is3d(),
+      };
+    });
+    if (last.walkers >= 3 && last.ordering >= 1) break;
+    await wait(page, 500);
+  }
+  return last;
 }
-console.log('lobby:', JSON.stringify(lobby));
+
+/* ---------------------------- ① 主菜单 ---------------------------- */
+const menu = await newPage('menu');
+await wait(menu, 2600); // 等着色器氛围跑热
+await shot(menu, 'menu.jpg');
+console.log('menu.jpg ✓');
+await menu.context().close();
+
+/* ---------------------------- ② 前厅 / ③ 厨房 / ④ 商店（2D 管线） ---------------------------- */
+const page = await newPage('solo', { three: false });
+await page.click('#btn-solo');
+await wait(page, 900);
+console.log('decor:', JSON.stringify(await decorate(page)));
+console.log('lobby:', JSON.stringify(await waitLobby(page)));
 await wait(page, 400);
 await shot(page, 'lobby.jpg');
 console.log('lobby.jpg ✓');
@@ -119,13 +127,57 @@ await shot(page, 'dayend.jpg');
 console.log('dayend.jpg ✓');
 await page.context().close();
 
-/* ---------------------------- ⑥ 联机对战 / ⑦ 结果 ---------------------------- */
-const a = await newPage('duel-a');
-const b = await newPage('duel-b');
-await b.evaluate(() => localStorage.setItem('burgeria.name', '对手阿铁'));
-await b.reload({ waitUntil: 'networkidle' });
-await a.evaluate(() => localStorage.setItem('burgeria.name', '我是一号'));
-await a.reload({ waitUntil: 'networkidle' });
+/* ---------------------------- ⑥ three.js 前厅 / ⑦ three.js 烤盘 ---------------------------- */
+const three = await newPage('3d', { three: true });
+await three.click('#btn-solo');
+await wait(three, 1200);
+console.log('3d decor:', JSON.stringify(await decorate(three)));
+console.log('3d lobby:', JSON.stringify(await waitLobby(three)));
+await wait(three, 1500); // 让 3D 首帧与顾客动画稳定下来
+await shot(three, 'lobby3d.jpg');
+console.log('lobby3d.jpg ✓');
+
+await three.evaluate(() => window.__burgeria.game.setView('kitchen'));
+await wait(three, 700);
+await three.evaluate(() => {
+  const g = window.__burgeria.game;
+  for (let i = 0; i < 3; i += 1) g.addRawPatty();
+  if (g.grill[0]) g.grill[0].a = 0.35;
+  if (g.grill[1]) g.grill[1].a = 0.78;
+  if (g.grill[2]) { g.grill[2].a = 0.95; g.grill[2].flipped = true; g.grill[2].b = 0.5; g.grill[2].active = 1; }
+});
+await wait(three, 1600);
+await shot(three, 'grill3d.jpg');
+console.log('grill3d.jpg ✓');
+
+/* ---------------------------- ⑧ 赛季排行榜 ---------------------------- */
+await three.evaluate(() => window.__burgeria.game.setView('lobby'));
+await wait(three, 300);
+const seasonShot = async (target, file) => {
+  await three.evaluate(() => {
+    const btn = document.querySelector('#btn-board');
+    if (btn) btn.click();
+  });
+  await wait(three, 900);
+  await three.evaluate((sel) => {
+    const tab = document.querySelector(sel);
+    if (tab) tab.click();
+  }, target);
+  await wait(three, 900);
+  await shot(three, file);
+  console.log(`${file} ✓`, JSON.stringify(await three.evaluate(() => ({
+    line: document.querySelector('#season-line')?.textContent?.trim(),
+    rows: document.querySelectorAll('#board-list li').length,
+  }))));
+  await three.evaluate(() => document.querySelector('#modal-board [data-close]')?.click());
+  await wait(three, 300);
+};
+await seasonShot('#season-tabs [data-season="all"]', 'season.jpg');
+await three.context().close();
+
+/* ---------------------------- ⑨ 观战大厅 / ⑩ 观战界面 / ⑪ 对战 / ⑫ 结果 ---------------------------- */
+const a = await newPage('duel-a', { name: '我是一号' });
+const b = await newPage('duel-b', { name: '对手阿铁' });
 await wait(a, 700);
 
 await a.click('#btn-duel');
@@ -156,6 +208,45 @@ console.log('duel.jpg ✓', JSON.stringify(await a.evaluate(() => {
   const g = window.__burgeria.game;
   return { you: g.duel.you.score, opp: g.duel.opponent.score, oppServed: g.duel.opponent.served, served: g.served };
 })));
+
+// 观战大厅：第三位玩家打开「观战」列表
+const c = await newPage('spec-c', { name: '围观的老李' });
+await c.click('#btn-watch');
+let roomCount = 0;
+for (let i = 0; i < 30; i += 1) {
+  roomCount = await c.evaluate(() => document.querySelectorAll('#watch-list [data-room]').length);
+  if (roomCount > 0) break;
+  await wait(c, 300);
+}
+await wait(c, 500);
+await shot(c, 'watch.jpg');
+console.log('watch.jpg ✓', 'rooms:', roomCount);
+
+// 观战界面：进入房间，等双方数据推过来
+await c.evaluate(() => document.querySelector('#watch-list [data-room]')?.click());
+await wait(c, 1800);
+// 再拉一个观众，凑成 "2 人围观"
+const d = await newPage('spec-d', { name: '看热闹的阿花' });
+await d.click('#btn-watch');
+await wait(d, 900);
+await d.evaluate(() => document.querySelector('#watch-list [data-room]')?.click());
+await wait(d, 1400);
+
+// 送两个表情，让表情栏和飘屏有内容
+await c.evaluate(() => {
+  const btns = document.querySelectorAll('#spec-emotes [data-e]');
+  if (btns[0]) btns[0].click();
+  setTimeout(() => { if (btns[3]) btns[3].click(); }, 260);
+});
+await wait(c, 1200);
+await shot(c, 'spectate.jpg');
+console.log('spectate.jpg ✓', JSON.stringify(await c.evaluate(() => ({
+  count: document.querySelector('#spec-count')?.textContent?.trim(),
+  sides: [...document.querySelectorAll('#spec-arena .spec-side .big')].map((n) => n.textContent),
+  feed: [...document.querySelectorAll('#emote-feed .emote-bubble')].map((n) => n.textContent.trim()),
+}))));
+await c.context().close();
+await d.context().close();
 
 for (let i = 0; i < 80; i += 1) {
   const done = await a.evaluate(() => !!document.querySelector('#screen-result.is-active'));

@@ -8,7 +8,7 @@
 >
 > 对战除了实时竞速，还能**观战**别人的对局、给场上选手**发表情**，排行榜按**赛季**（自然季度）结算。
 
-画面全部由代码程序化绘制（Canvas2D + GLSL），唯一的二进制资源是一款开源字体（见 [docs/ASSETS.md](docs/ASSETS.md)）。
+画面全部由代码程序化绘制（Canvas2D + GLSL + three.js 网格），唯一的二进制资源是一款开源字体（见 [docs/ASSETS.md](docs/ASSETS.md)）。
 
 | 主菜单 | 前厅：客人进店、排队、到点单台点单 |
 | --- | --- |
@@ -21,6 +21,16 @@
 | 打烊结算 & 升级 | 联机对战 | 对战结果 |
 | --- | --- | --- |
 | ![结算](docs/screenshots/dayend.jpg) | ![对战](docs/screenshots/duel.jpg) | ![结果](docs/screenshots/result.jpg) |
+
+同样的画面还有 **three.js 三维模式**（HUD 右上角一键切换，掉帧自动退回 2D）：
+
+| 3D 前厅：真实透视、格纹桌布、木柜台 | 3D 烤盘：金属盘 + 加热丝 + 可翻面的肉饼 |
+| --- | --- |
+| ![3D 前厅](docs/screenshots/lobby3d.jpg) | ![3D 烤盘](docs/screenshots/grill3d.jpg) |
+
+| 观战大厅：列出所有人的进行中对局 | 观战界面：实时比分 + 送表情 | 排行榜：按赛季结算 |
+| --- | --- | --- |
+| ![观战大厅](docs/screenshots/watch.jpg) | ![观战](docs/screenshots/spectate.jpg) | ![赛季](docs/screenshots/season.jpg) |
 
 ---
 
@@ -334,7 +344,7 @@ node scripts/smoke.mjs    # 冒烟：菜单→营业→烤饼→装配→出餐�
 node scripts/flow.mjs     # 回归：单机一天结算+升级 / 双端联机对战 / 结果页
 node scripts/room.mjs     # 回归：前厅全流程（进店→排队→点单→出餐→就座→离开）+ 买家具
 node scripts/watch.mjs    # 回归：三方观战（大厅→进入→实时比分→双向表情→结局播报）+ 排行榜赛季切换
-npm run shots             # 重拍 README 配图到 docs/screenshots（jpg）
+npm run shots             # 重拍 README 全部配图（2D 五张 + 3D 两张 + 观战/赛季三张）到 docs/screenshots
 node scripts/perf.mjs     # 帧率体检：分别测 3D / 2D 两种渲染的 FPS，并验证切换
 node scripts/preview.mjs  # 单独渲染 3D 场景（前厅 / 家具 / 烤盘）三张截图
 ```
@@ -343,7 +353,9 @@ node scripts/preview.mjs  # 单独渲染 3D 场景（前厅 / 家具 / 烤盘）
 
 （`npm test` / `npm run test:flow` / `npm run test:room` / `npm run test:watch` 是上面四个脚本的别名。）
 
-截图输出在 `shots/`（已 gitignore）。四个测试脚本都会在存在 `console.error` / 页面异常时以非 0 退出。`watch.mjs` 会开三个浏览器上下文（两名选手 + 一名观众）跑完整观战链路。
+测试脚本的中间截图输出在 `shots/`（已 gitignore），成品配图在 `docs/screenshots/`（进仓库）。四个测试脚本都会在存在 `console.error` / 页面异常时以非 0 退出。`watch.mjs` 会开三个浏览器上下文（两名选手 + 一名观众）跑完整观战链路。
+
+`shots.mjs` 会顺手验证几条容易被忽略的链路：2D 与 3D 两套渲染都能出图、观战大厅能列出房间、观战界面能收到「2 人围观」与双方比分、赛季榜能拉到上一季的战绩 —— 任何一条断了，截图脚本会带着非 0 退出码结束。
 
 ---
 
