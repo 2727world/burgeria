@@ -16,10 +16,42 @@ export const LAYERS = {
   pickle: { name: '酸黄瓜', color: '#9cc65a', patty: false },
   bacon: { name: '培根', color: '#c9603f', patty: false },
   sauce: { name: '秘制酱', color: '#f0873a', patty: false },
+  // ---- 后续解锁 ----
+  mushroom: { name: '煎蘑菇', color: '#c9ab86', patty: false, unlockDay: 2 },
+  jalapeno: { name: '墨西哥椒', color: '#4fa83f', patty: false, unlockDay: 3 },
+  pineapple: { name: '菠萝圈', color: '#f2d14a', patty: false, unlockDay: 4 },
+  egg: { name: '太阳蛋', color: '#f7f0d8', patty: false, unlockDay: 5 },
+  truffle: { name: '松露酱', color: '#6a5a45', patty: false, unlockDay: 6 },
 };
 
 /** 右侧货架上可点击的配料（顺序即 UI 顺序） */
 export const SHELF = ['cheese', 'lettuce', 'tomato', 'onion', 'pickle', 'bacon', 'sauce'];
+
+/** 按顺序解锁的新食材 */
+export const UNLOCK_ORDER = ['mushroom', 'jalapeno', 'pineapple', 'egg', 'truffle'];
+
+/** 到第 day 天时可用的配料清单 */
+export function unlockedShelf(day = 1) {
+  const extra = UNLOCK_ORDER.filter((t) => (LAYERS[t]?.unlockDay ?? 99) <= day);
+  return [...SHELF, ...extra];
+}
+
+/**
+ * 顾客类型：决定耐心、小费、单价与外观细节。
+ * fromDay 到了才可能出现，给玩家"店里客人变花样"的成长感。
+ */
+export const CUSTOMER_TYPES = [
+  { id: 'student', name: '学生党', tag: '🎒', fromDay: 1, patience: 0.88, tip: 0.9, price: 0.92, colors: ['#4a86c9', '#57a773', '#e0a13c'] },
+  { id: 'worker', name: '上班族', tag: '💼', fromDay: 1, patience: 1.0, tip: 1.0, price: 1.0, colors: ['#8b6bb1', '#4fb0b8', '#e2604a'] },
+  { id: 'regular', name: '老主顾', tag: '🧓', fromDay: 2, patience: 1.32, tip: 1.18, price: 1.06, colors: ['#57a773', '#a8703c', '#7c8fa8'] },
+  { id: 'critic', name: '美食评论家', tag: '📝', fromDay: 3, patience: 1.45, tip: 1.85, price: 1.4, strict: true, colors: ['#2b2f36', '#4a3a52'] },
+  { id: 'foodie', name: '美食博主', tag: '📸', fromDay: 4, patience: 0.8, tip: 1.55, price: 1.22, colors: ['#e2604a', '#e05a8a', '#f0862f'] },
+];
+
+export function unlockedCustomerTypes(day = 1) {
+  return CUSTOMER_TYPES.filter((t) => t.fromDay <= day);
+}
+
 
 const CUSTOMER_NAMES = [
   '小圆', '阿乐', '陈师傅', 'Nina', '大熊', '阿岚', '豆豆', '老张',
@@ -53,14 +85,24 @@ export function hashSeed(str) {
   return h >>> 0;
 }
 
-function makeCustomer(rng) {
+function makeCustomer(rng, day = 1) {
+  const types = unlockedCustomerTypes(day);
+  // 越往后解锁的顾客出现得越少一些，但一直有概率
+  const type = types[Math.floor(rng() * types.length) % types.length];
   return {
     name: pick(rng, CUSTOMER_NAMES),
     skin: pick(rng, SKIN),
     hair: pick(rng, HAIR),
-    shirt: pick(rng, SHIRT),
+    shirt: pick(rng, type.colors) || pick(rng, SHIRT),
     hairstyle: Math.floor(rng() * 4),
     face: Math.floor(rng() * 3),
+    kind: type.id,
+    kindName: type.name,
+    tag: type.tag,
+    patience: type.patience,
+    tip: type.tip,
+    price: type.price,
+    strict: !!type.strict,
   };
 }
 
@@ -68,9 +110,9 @@ function makeCustomer(rng) {
  * 生成一张订单。
  * 配方规则：面包底 →（酱）→ 肉饼 + 贴肉饼的芝士 → 蔬菜/配料 → 面包顶
  */
-export function makeOrder(rng, { index = 0, day = 1 } = {}) {
+export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
   const pattyCount = day <= 1 ? 1 : rng() < 0.55 ? 1 : 2;
-  const pool = [...SHELF];
+  const pool = [...(unlocks || unlockedShelf(day))];
   const maxToppings = Math.min(6, 2 + Math.floor(day / 2));
   const wanted = Math.max(1, Math.min(maxToppings, 1 + Math.floor(rng() * (maxToppings + 1))));
 
@@ -84,6 +126,10 @@ export function makeOrder(rng, { index = 0, day = 1 } = {}) {
   if (toppings.includes('sauce')) {
     middle.push('sauce');
     toppings.splice(toppings.indexOf('sauce'), 1);
+  }
+  if (toppings.includes('truffle')) {
+    middle.unshift('truffle');
+    toppings.splice(toppings.indexOf('truffle'), 1);
   }
   if (toppings.includes('cheese')) {
     middle.push(...Array.from({ length: pattyCount }, () => PATTY), 'cheese');
@@ -100,25 +146,28 @@ export function makeOrder(rng, { index = 0, day = 1 } = {}) {
   if (toppings.length && rng() < 0.35) middle.push('sauce');
 
   const recipe = ['bun_bottom', ...middle, 'bun_top'];
-  const patience = Math.max(38000, 72000 - (day - 1) * 3200) + Math.round(rng() * 6000);
+  const customer = makeCustomer(rng, day);
+  const patience = Math.round(
+    (Math.max(38000, 72000 - (day - 1) * 3200) + rng() * 6000) * customer.patience
+  );
 
   return {
     id: `o${index}-${Math.floor(rng() * 1e6).toString(36)}`,
     index,
     recipe,
     pattyCount,
-    customer: makeCustomer(rng),
+    customer,
     patience,
-    reward: 10 + middle.length * 3,
+    reward: Math.round((10 + middle.length * 3) * customer.price),
   };
 }
 
 /** 一局 / 一场对战的订单序列 */
-export function makeOrderSeries(seed, count, { day = 1, startIndex = 0 } = {}) {
+export function makeOrderSeries(seed, count, { day = 1, startIndex = 0, unlocks = null } = {}) {
   const rng = mulberry32(seed);
   const series = [];
   for (let i = 0; i < count; i += 1) {
-    const order = makeOrder(rng, { index: startIndex + i, day });
+    const order = makeOrder(rng, { index: startIndex + i, day, unlocks });
     // 相邻两单不出现同一位顾客，避免视觉上重复
     const prev = series[i - 1]?.customer.name;
     if (prev && order.customer.name === prev) {
