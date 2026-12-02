@@ -240,13 +240,17 @@ matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at)
 ## 七、测试
 
 ```bash
+npm run check             # 语法检查：server + public/js 全部文件过一遍 node --check
 npm start                 # 另开一个终端先起服务
 node scripts/smoke.mjs    # 冒烟：菜单→营业→烤饼→装配→出餐，截图 + 控制台报错检查
 node scripts/flow.mjs     # 回归：单机一天结算+升级 / 双端联机对战 / 结果页
 node scripts/room.mjs     # 回归：前厅全流程（进店→排队→点单→出餐→就座→离开）+ 买家具
+npm run shots             # 重拍 README 配图到 docs/screenshots（jpg）
 ```
 
-截图输出在 `shots/`（已 gitignore）。三个脚本都会在存在 `console.error` / 页面异常时以非 0 退出。
+（后三个也有别名：`npm test` / `npm run test:flow` / `npm run test:room`。）
+
+截图输出在 `shots/`（已 gitignore）。三个测试脚本都会在存在 `console.error` / 页面异常时以非 0 退出。
 
 ---
 
