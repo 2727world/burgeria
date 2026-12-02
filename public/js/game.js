@@ -622,15 +622,16 @@ export class Game {
 
     // 进度
     if (this.mode === 'duel' && this.duel) {
-      const bw = 118;
+      // 两个进度条 + 紧凑的分数标签，名字放在标题行里，避免和右侧钱包面板相撞
+      const bw = 88;
       const oppName = (this.duel.opponent.name || '对手').slice(0, 4);
-      text(ctx, `对战${this.room ? ` · 房间 ${this.room}` : ''} · 先出餐 ${this.duel.target} 单者胜`, 300, 15, {
+      text(ctx, `对战${this.room ? ` · 房间 ${this.room}` : ''} · ${oppName} · 先出餐 ${this.duel.target} 单`, 300, 15, {
         size: 11, color: PALETTE.muted,
       });
       this.progressBar(ctx, 300, 30, bw, 8, this.served / this.duel.target, PALETTE.accent);
-      text(ctx, `你 ${this.duel.you.score} 分`, 300 + bw + 10, 34, { size: 11, color: PALETTE.accent });
-      this.progressBar(ctx, 500, 30, bw, 8, this.duel.opponent.served / this.duel.target, '#7bb0ff');
-      text(ctx, `${oppName} ${this.duel.opponent.score} 分`, 500 + bw + 10, 34, { size: 11, color: '#9dc4ff' });
+      text(ctx, `你 ${this.duel.you.score} 分`, 300 + bw + 8, 34, { size: 11, color: PALETTE.accent });
+      this.progressBar(ctx, 472, 30, bw, 8, this.duel.opponent.served / this.duel.target, '#7bb0ff');
+      text(ctx, `对手 ${this.duel.opponent.score} 分`, 472 + bw + 8, 34, { size: 11, color: '#9dc4ff' });
     } else {
       text(ctx, `第 ${this.day} 天`, 300, 17, { size: 11, color: PALETTE.muted });
       this.progressBar(ctx, 300, 32, 238, 9, (this.served + this.lost) / this.target, PALETTE.accent,
