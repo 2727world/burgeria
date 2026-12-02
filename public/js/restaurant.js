@@ -1,0 +1,906 @@
+/**
+ * 前厅：店铺空间、顾客走动 / 排队 / 点单 / 就座用餐、装修商店
+ * 视角是「面朝店内的斜俯视」，所有物体按脚底 y 排序，实现前后遮挡。
+ */
+import {
+  PALETTE, roundRect, panel, text, drawWalker, drawMoodBubble,
+  drawMiniBurger, drawCustomer,
+} from './art.js';
+import { DECOR, DECOR_BY_ID, drawDecor, drawShopIcon, decorEffects } from './decor.js';
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
+
+/** 房间几何（逻辑分辨率 1280×760，顶部 64px 是 HUD） */
+export const ROOM = {
+  frame: { x: 20, y: 74, w: 930, h: 666 },
+  wall: { x: 20, y: 74, w: 930, h: 186 },
+  floor: { x: 20, y: 260, w: 930, h: 480 },
+  counter: { x: 548, y: 446, w: 386, h: 110 },
+  chef: { x: 742, y: 500 },
+  door: { x: 470, y: 726 },
+  doorTop: { x: 470, y: 664 },
+  exit: { x: 470, y: 810 },
+};
+
+const QUEUE_SLOTS = [
+  { x: 596, y: 616 },
+  { x: 690, y: 616 },
+  { x: 784, y: 616 },
+  { x: 878, y: 616 },
+];
+
+const TABLES = [
+  { x: 150, y: 372, r: 52 },
+  { x: 150, y: 600, r: 52 },
+  { x: 362, y: 480, r: 50 },
+  { x: 362, y: 700, r: 46 },
+];
+
+const WALK_SPEED = 132;
+
+export class Restaurant {
+  constructor(game) {
+    this.game = game;
+    this.time = 0;
+    this.walkers = [];
+    this.hits = [];
+    this.shopOpen = false;
+    this.spawnTimer = 1.2;
+    this.seatSeq = 0;
+    this.notice = { text: '', life: 0 };
+    this.seats = this.buildSeats();
+  }
+
+  buildSeats() {
+    const seats = [];
+    for (const t of TABLES) {
+      seats.push({ x: t.x - t.r - 22, y: t.y + 6, face: 1, taken: null });
+      seats.push({ x: t.x + t.r + 22, y: t.y + 6, face: -1, taken: null });
+    }
+    return seats;
+  }
+
+  reset() {
+    this.walkers = [];
+    this.spawnTimer = 1.2;
+    this.seats = this.buildSeats();
+    this.shopOpen = false;
+    this.notice = { text: '', life: 0 };
+  }
+
+  get decor() {
+    return decorEffects(this.game.decor);
+  }
+
+  /* ------------------------------------------------------------ 顾客 */
+
+  spawn(order) {
+    this.walkers.push({
+      id: order.id,
+      order: null,
+      reserved: order,
+      customer: order.customer,
+      x: ROOM.door.x,
+      y: ROOM.exit.y,
+      tx: ROOM.doorTop.x,
+      ty: ROOM.doorTop.y,
+      stage: 'enter',
+      dir: 1,
+      mood: 1,
+      t: Math.random() * 10,
+      seat: null,
+      eating: 0,
+      walkPhase: 0,
+      carrying: false,
+      bubble: 0,
+    });
+    this.notice = { text: `${order.customer.name} 进店了`, life: 2.4 };
+  }
+
+  line() {
+    return this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'enter');
+  }
+
+  /** 还没拿到餐的顾客数量（用来判断这一天能不能打烊） */
+  get pending() {
+    return this.line().length;
+  }
+
+  byId(id) {
+    return this.walkers.find((w) => w.id === id);
+  }
+
+  /** 出餐成功：顾客端着盘子去坐下 */
+  serve(customerId) {
+    const w = this.byId(customerId);
+    if (!w) return;
+    const seat = this.seats.find((s) => !s.taken);
+    if (!seat) {
+      // 没座位就直接打包带走
+      w.stage = 'leave';
+      w.tx = ROOM.exit.x;
+      w.ty = ROOM.exit.y;
+      return;
+    }
+    seat.taken = w.id;
+    w.seat = seat;
+    w.stage = 'toSeat';
+    w.tx = seat.x;
+    w.ty = seat.y;
+    w.carrying = true;
+    w.mood = 1;
+    this.notice = { text: `${w.customer.name} 入座了`, life: 2 };
+  }
+
+  /** 等太久走了 */
+  leave(customerId) {
+    const w = this.byId(customerId);
+    if (!w) return;
+    if (w.seat) {
+      w.seat.taken = null;
+      w.seat = null;
+    }
+    w.stage = 'leave';
+    w.mood = 0.05;
+    w.carrying = false;
+    w.tx = ROOM.exit.x;
+    w.ty = ROOM.exit.y;
+    this.notice = { text: `${w.customer.name} 等不及走了`, life: 2.4 };
+  }
+
+  /** 一天结束：清场 */
+  clear() {
+    for (const w of this.walkers) if (w.seat) w.seat.taken = null;
+    this.walkers = [];
+  }
+
+  /* ------------------------------------------------------------ 更新 */
+
+  update(dt) {
+    this.time += dt;
+    if (this.notice.life > 0) this.notice.life -= dt;
+
+    // 进店
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0 && this.line().length < QUEUE_SLOTS.length) {
+      const reserved = this.game.reserveCustomer();
+      if (reserved) {
+        this.spawn(reserved);
+        this.spawnTimer = 2.6 + Math.random() * 2.2;
+      } else {
+        this.spawnTimer = 0.5;
+      }
+    }
+
+    const line = this.line();
+    for (const w of this.walkers) {
+      w.t += dt;
+
+      // 排队位随队列变化
+      if (w.stage === 'queue' || w.stage === 'ordering') {
+        const idx = line.indexOf(w);
+        if (idx >= 0 && idx < QUEUE_SLOTS.length) {
+          w.tx = QUEUE_SLOTS[idx].x;
+          w.ty = QUEUE_SLOTS[idx].y;
+        }
+      }
+
+      // 移动
+      if (w.stage !== 'eating' && w.stage !== 'ordering') {
+        const d = dist(w.x, w.y, w.tx, w.ty);
+        if (d > 2) {
+          const step = Math.min(d, WALK_SPEED * dt);
+          const nx = (w.tx - w.x) / d;
+          const ny = (w.ty - w.y) / d;
+          w.x += nx * step;
+          w.y += ny * step;
+          w.dir = nx > 0.06 ? 1 : nx < -0.06 ? -1 : w.dir;
+          w.walkPhase += dt * (step / 22);
+        } else {
+          w.x = w.tx;
+          w.y = w.ty;
+          if (w.stage === 'enter') {
+            // 进门后立刻改去排队位，否则会在门口就"点单"
+            w.stage = 'queue';
+            const idx = Math.max(0, line.indexOf(w));
+            const slot = QUEUE_SLOTS[Math.min(idx, QUEUE_SLOTS.length - 1)];
+            w.tx = slot.x;
+            w.ty = slot.y;
+          } else if (w.stage === 'toSeat') {
+            w.stage = 'eat';
+            w.eating = 7 + Math.random() * 4;
+            if (w.seat) w.dir = w.seat.face;
+          } else if (w.stage === 'leave') {
+            w.stage = 'done';
+          }
+        }
+      }
+
+      // 坐下吃饭
+      if (w.stage === 'eat') {
+        w.eating -= dt;
+        if (w.eating <= 0) {
+          if (w.seat) {
+            w.seat.taken = null;
+            w.seat = null;
+          }
+          w.stage = 'leave';
+          w.carrying = false;
+          w.tx = ROOM.exit.x;
+          w.ty = ROOM.exit.y;
+        }
+      }
+
+      // 排队到位 → 下单
+      if (w.stage === 'queue' && dist(w.x, w.y, w.tx, w.ty) < 6) {
+        const placed = this.game.placeOrder(w.id);
+        if (placed) {
+          w.order = placed;
+          w.stage = 'ordering';
+          w.bubble = 1.4;
+        }
+      }
+
+      // 心情（由订单剩余耐心决定）
+      if (w.order && w.order.state === 'waiting') {
+        w.mood = clamp(w.order.patienceLeft / w.order.maxPatience, 0, 1);
+      }
+      if (w.bubble > 0) w.bubble -= dt;
+    }
+
+    this.walkers = this.walkers.filter((w) => w.stage !== 'done');
+  }
+
+  /* ------------------------------------------------------------ 交互 */
+
+  dispatch(id) {
+    if (id === 'r:shop') {
+      this.shopOpen = !this.shopOpen;
+      return true;
+    }
+    if (id === 'r:cook') {
+      this.game.setView('kitchen');
+      return true;
+    }
+    if (id.startsWith('r:buy:')) {
+      this.game.buyDecor(id.slice(6));
+      return true;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------------ 渲染 */
+
+  render(ctx, hits) {
+    this.hits = hits;
+
+    // 房间背景是静态的，缓存到离屏画布，避免每帧重复画几十个渐变
+    const key = ['poster', 'neon', 'lamp'].map((k) => (this.game.decor?.[k] ? 1 : 0)).join('');
+    if (!this.cache || this.cacheKey !== key) {
+      const cv = document.createElement('canvas');
+      cv.width = 1280;
+      cv.height = 760;
+      this.drawRoom(cv.getContext('2d'));
+      this.cache = cv;
+      this.cacheKey = key;
+    }
+    ctx.drawImage(this.cache, 0, 0);
+    this.drawClockHands(ctx);
+
+    const items = [];
+    // 地面装饰按 y 排序（地毯先画，当成地面）
+    const owned = this.game.decor || {};
+    if (owned.rug) drawDecor(ctx, 'rug', 300, 540, 1);
+
+    for (const t of TABLES) items.push({ y: t.y, fn: () => this.drawTable(ctx, t) });
+    if (owned.plant) items.push({ y: 330, fn: () => drawDecor(ctx, 'plant', 884, 330, 0.92) });
+    if (owned.jukebox) items.push({ y: 332, fn: () => drawDecor(ctx, 'jukebox', 96, 332, 0.9) });
+    if (owned.booth) items.push({ y: 316, fn: () => drawDecor(ctx, 'booth', 636, 316, 0.95) });
+    items.push({ y: ROOM.counter.y + ROOM.counter.h, fn: () => this.drawCounter(ctx) });
+
+    for (const w of this.walkers) {
+      items.push({ y: w.y, fn: () => this.drawWalkerEntity(ctx, w) });
+    }
+    items.sort((a, b) => a.y - b.y).forEach((it) => it.fn());
+
+    this.drawQueueHints(ctx);
+    this.drawControls(ctx, hits);
+    this.drawNotice(ctx);
+    if (this.shopOpen) this.drawShop(ctx, hits);
+  }
+
+  drawClockHands(ctx) {
+    const hh = (((this.time / 60) % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+    const mm = ((this.time % 60) / 60) * Math.PI * 2 - Math.PI / 2;
+    ctx.strokeStyle = 'rgba(255,230,200,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(470, 132);
+    ctx.lineTo(470 + Math.cos(hh) * 11, 132 + Math.sin(hh) * 11);
+    ctx.stroke();
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(470, 132);
+    ctx.lineTo(470 + Math.cos(mm) * 16, 132 + Math.sin(mm) * 16);
+    ctx.stroke();
+  }
+
+  drawRoom(ctx) {
+    const { wall, floor, frame } = ROOM;
+    // 墙
+    const wg = ctx.createLinearGradient(0, wall.y, 0, wall.y + wall.h);
+    wg.addColorStop(0, '#33211f');
+    wg.addColorStop(0.6, '#4a2f26');
+    wg.addColorStop(1, '#2b1b17');
+    ctx.fillStyle = wg;
+    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+
+    // 墙裙
+    ctx.fillStyle = '#221512';
+    ctx.fillRect(wall.x, wall.y + wall.h - 36, wall.w, 36);
+    ctx.strokeStyle = 'rgba(255,200,150,0.10)';
+    ctx.lineWidth = 1;
+    for (let x = wall.x + 12; x < wall.x + wall.w; x += 26) {
+      ctx.beginPath();
+      ctx.moveTo(x, wall.y + wall.h - 34);
+      ctx.lineTo(x, wall.y + wall.h - 2);
+      ctx.stroke();
+    }
+    // 墙面微光
+    const glow = ctx.createRadialGradient(470, 210, 20, 470, 210, 320);
+    glow.addColorStop(0, 'rgba(255,190,120,0.16)');
+    glow.addColorStop(1, 'rgba(255,190,120,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+
+    // 地板
+    const fg = ctx.createLinearGradient(0, floor.y, 0, floor.y + floor.h);
+    fg.addColorStop(0, '#6a4632');
+    fg.addColorStop(0.4, '#5c3b2a');
+    fg.addColorStop(1, '#3a261e');
+    ctx.fillStyle = fg;
+    ctx.fillRect(floor.x, floor.y, floor.w, floor.h);
+
+    // 木地板缝
+    for (let i = 0; i < 12; i += 1) {
+      const y = floor.y + 22 + i * 42;
+      ctx.strokeStyle = 'rgba(24,14,10,0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(floor.x, y);
+      ctx.lineTo(floor.x + floor.w, y);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,214,170,0.045)';
+      ctx.beginPath();
+      ctx.moveTo(floor.x, y + 2);
+      ctx.lineTo(floor.x + floor.w, y + 2);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 24; i += 1) {
+      const x = floor.x + i * 40;
+      ctx.strokeStyle = 'rgba(24,14,10,0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, floor.y);
+      ctx.lineTo(x + (i % 2 ? 10 : -10), floor.y + floor.h);
+      ctx.stroke();
+    }
+
+    // 窗光落在地上
+    for (const wx of [206, 326]) {
+      const lg = ctx.createRadialGradient(wx, floor.y + 30, 10, wx, floor.y + 120, 220);
+      lg.addColorStop(0, 'rgba(255,210,150,0.14)');
+      lg.addColorStop(1, 'rgba(255,210,150,0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(floor.x, floor.y, floor.w, floor.h);
+    }
+
+    // 踢脚线阴影
+    ctx.fillStyle = 'rgba(10,6,5,0.45)';
+    ctx.fillRect(frame.x, wall.y + wall.h, frame.w, 8);
+
+    // 门（底部入口）
+    const d = ROOM.door;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(d.x, d.y - 6, 80, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(36,22,18,0.9)';
+    roundRect(ctx, d.x - 56, d.y - 28, 112, 34, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,150,0.22)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    text(ctx, '入 口', d.x, d.y - 10, { size: 13, color: 'rgba(255,214,170,0.85)', align: 'center', weight: 600 });
+    // OPEN 灯牌
+    ctx.save();
+    ctx.shadowColor = 'rgba(110,231,168,0.9)';
+    ctx.shadowBlur = 20;
+    text(ctx, 'OPEN', d.x, d.y - 48, { size: 16, color: '#6ee7a8', align: 'center', weight: 800 });
+    ctx.restore();
+
+    this.drawWindows(ctx);
+  }
+
+  drawWindows(ctx) {
+    // 两扇窗
+    for (const wx of [210, 330]) {
+      ctx.fillStyle = 'rgba(18,26,40,0.85)';
+      roundRect(ctx, wx - 52, 96, 104, 78, 6);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(60,90,130,0.35)';
+      roundRect(ctx, wx - 48, 100, 96, 70, 4);
+      ctx.fill();
+      // 夜色光斑
+      const g = ctx.createLinearGradient(0, 100, 0, 170);
+      g.addColorStop(0, 'rgba(255,220,160,0.22)');
+      g.addColorStop(1, 'rgba(255,180,110,0.02)');
+      ctx.fillStyle = g;
+      roundRect(ctx, wx - 48, 100, 96, 70, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(80,52,40,0.9)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(wx, 100);
+      ctx.lineTo(wx, 170);
+      ctx.moveTo(wx - 48, 134);
+      ctx.lineTo(wx + 48, 134);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,200,150,0.14)';
+      ctx.lineWidth = 2;
+      roundRect(ctx, wx - 52, 96, 104, 78, 6);
+      ctx.stroke();
+    }
+
+    // 墙上的钟
+    ctx.fillStyle = '#1c1412';
+    ctx.beginPath();
+    ctx.arc(470, 132, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,210,160,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,230,200,0.25)';
+    for (let i = 0; i < 12; i += 1) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(470 + Math.cos(a) * 19, 132 + Math.sin(a) * 19, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 招牌
+    ctx.save();
+    text(ctx, 'BURGERIA', 606, 126, {
+      size: 26, weight: 800, color: 'rgba(255,179,71,0.9)', align: 'center',
+    });
+    text(ctx, '汉堡工坊 · 今日营业', 606, 148, {
+      size: 11, color: 'rgba(220,190,160,0.55)', align: 'center',
+    });
+    ctx.restore();
+
+    if (this.game.decor?.poster) drawDecor(ctx, 'poster', 762, 210, 0.78);
+    if (this.game.decor?.neon) drawDecor(ctx, 'neon', 862, 206, 0.66);
+    if (this.game.decor?.lamp) drawDecor(ctx, 'lamp', 512, 96, 0.92);
+  }
+
+  drawTable(ctx, t) {
+    const plaid = !!this.game.decor?.plaid;
+    // 地面投影
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y + 12, t.r + 16, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 椅子（左右各一，带靠背）
+    for (const side of [-1, 1]) {
+      const cx = t.x + side * (t.r + 26);
+      // 靠背
+      ctx.fillStyle = side < 0 ? '#4b3226' : '#553a2b';
+      roundRect(ctx, cx - 15, t.y - 46, 30, 20, 7);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,210,160,0.10)';
+      roundRect(ctx, cx - 13, t.y - 44, 26, 7, 4);
+      ctx.fill();
+      // 腿
+      ctx.fillStyle = '#33221b';
+      roundRect(ctx, cx - 10, t.y - 28, 6, 30, 3);
+      ctx.fill();
+      roundRect(ctx, cx + 4, t.y - 28, 6, 30, 3);
+      ctx.fill();
+      // 坐垫
+      ctx.fillStyle = '#5e4130';
+      roundRect(ctx, cx - 15, t.y - 4, 30, 12, 6);
+      ctx.fill();
+    }
+
+    // 桌腿
+    ctx.fillStyle = '#2e1f19';
+    roundRect(ctx, t.x - 8, t.y - 16, 16, 24, 5);
+    ctx.fill();
+
+    // 桌面（椭圆 + 厚度）
+    ctx.fillStyle = '#4a3123';
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y - 16, t.r, t.r * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    const g = ctx.createRadialGradient(t.x - t.r * 0.3, t.y - 32, 8, t.x, t.y - 22, t.r + 10);
+    g.addColorStop(0, '#c08850');
+    g.addColorStop(0.6, '#a06e3c');
+    g.addColorStop(1, '#6d4526');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y - 26, t.r, t.r * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (plaid) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(t.x, t.y - 26, t.r - 2, t.r * 0.44 - 1, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(198,78,70,0.55)';
+      for (let i = -3; i <= 3; i += 1) {
+        ctx.fillRect(t.x + i * 19 - 6, t.y - 70, 13, 60);
+      }
+      ctx.fillStyle = 'rgba(255,240,220,0.28)';
+      for (let i = -3; i <= 3; i += 1) {
+        ctx.fillRect(t.x - 60, t.y - 26 + i * 9 - 4, 120, 6);
+      }
+      ctx.restore();
+    }
+
+    // 高光与边缘
+    ctx.strokeStyle = 'rgba(255,220,170,0.30)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y - 26, t.r, t.r * 0.44, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,240,210,0.16)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y - 27, t.r - 8, t.r * 0.36, 0, Math.PI * 1.1, Math.PI * 1.7);
+    ctx.stroke();
+
+    // 桌上小物
+    ctx.fillStyle = 'rgba(242,233,214,0.95)';
+    roundRect(ctx, t.x + 12, t.y - 34, 16, 10, 3);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,186,92,0.9)';
+    ctx.beginPath();
+    ctx.ellipse(t.x - 20, t.y - 30, 7, 3.4, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawCounter(ctx) {
+    const c = ROOM.counter;
+    const ch = ROOM.chef;
+
+    // 台后的厨师（你）
+    ctx.save();
+    // 身体
+    ctx.fillStyle = '#f4f1e8';
+    roundRect(ctx, ch.x - 34, ch.y - 62, 68, 62, 16);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(210,200,180,0.35)';
+    roundRect(ctx, ch.x - 34, ch.y - 30, 68, 30, 12);
+    ctx.fill();
+    // 领口
+    ctx.fillStyle = '#e6e0d2';
+    ctx.beginPath();
+    ctx.moveTo(ch.x - 14, ch.y - 62);
+    ctx.lineTo(ch.x, ch.y - 44);
+    ctx.lineTo(ch.x + 14, ch.y - 62);
+    ctx.closePath();
+    ctx.fill();
+    // 头
+    drawCustomer(ctx, { skin: '#f0c8a4', hair: '#33241d', shirt: '#f4f1e8', hairstyle: 1, face: 0 },
+      ch.x, ch.y - 82, 22, 1);
+    // 厨师帽
+    ctx.fillStyle = '#fbf7ee';
+    roundRect(ctx, ch.x - 19, ch.y - 118, 38, 13, 6);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(ch.x - 9, ch.y - 120, 10, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(ch.x + 9, ch.y - 120, 10, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(ch.x, ch.y - 126, 11, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 吧台投影
+    ctx.fillStyle = 'rgba(0,0,0,0.42)';
+    roundRect(ctx, c.x - 6, c.y + 40, c.w + 12, c.h + 22, 14);
+    ctx.fill();
+
+    // 吧台
+    const g = ctx.createLinearGradient(0, c.y, 0, c.y + c.h);
+    g.addColorStop(0, '#57351f');
+    g.addColorStop(0.45, '#3d2417');
+    g.addColorStop(1, '#241310');
+    ctx.fillStyle = g;
+    roundRect(ctx, c.x, c.y + 24, c.w, c.h - 24, 12);
+    ctx.fill();
+
+    // 台面（厚板）
+    const tg = ctx.createLinearGradient(0, c.y, 0, c.y + 36);
+    tg.addColorStop(0, '#e3c59a');
+    tg.addColorStop(0.45, '#c69a68');
+    tg.addColorStop(1, '#8d6238');
+    ctx.fillStyle = tg;
+    roundRect(ctx, c.x - 8, c.y, c.w + 16, 34, 8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,245,220,0.28)';
+    roundRect(ctx, c.x - 4, c.y + 2, c.w + 8, 9, 4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(60,36,20,0.35)';
+    roundRect(ctx, c.x - 8, c.y + 30, c.w + 16, 6, 3);
+    ctx.fill();
+
+    // 台面木纹
+    ctx.strokeStyle = 'rgba(96,62,32,0.20)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(c.x + 12, c.y + 9 + i * 5);
+      ctx.lineTo(c.x + c.w - 12, c.y + 9 + i * 5);
+      ctx.stroke();
+    }
+
+    // 前脸竖条
+    ctx.strokeStyle = 'rgba(255,196,140,0.07)';
+    ctx.lineWidth = 2;
+    for (let x = c.x + 26; x < c.x + c.w; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x, c.y + 38);
+      ctx.lineTo(x, c.y + c.h - 6);
+      ctx.stroke();
+    }
+    // 前脸高光
+    ctx.fillStyle = 'rgba(255,180,110,0.06)';
+    roundRect(ctx, c.x + 10, c.y + 40, c.w - 20, 16, 8);
+    ctx.fill();
+
+    // 点单牌
+    ctx.save();
+    ctx.translate(c.x + 74, c.y + 58);
+    ctx.fillStyle = 'rgba(20,13,11,0.85)';
+    roundRect(ctx, -48, -18, 96, 38, 9);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,196,120,0.4)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    text(ctx, '点 单 台', 0, -3, { size: 14, color: PALETTE.accent, align: 'center', weight: 700 });
+    text(ctx, 'ORDER HERE', 0, 13, { size: 8, color: 'rgba(200,170,140,0.65)', align: 'center' });
+    ctx.restore();
+
+    // 纸巾盒 + 呼叫铃
+    ctx.fillStyle = 'rgba(244,238,224,0.95)';
+    roundRect(ctx, c.x + c.w - 104, c.y - 20, 38, 22, 5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(200,60,50,0.85)';
+    roundRect(ctx, c.x + c.w - 100, c.y - 16, 30, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = '#c9a24a';
+    ctx.beginPath();
+    ctx.arc(c.x + c.w - 46, c.y - 8, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f3dc9a';
+    ctx.beginPath();
+    ctx.arc(c.x + c.w - 46, c.y - 12, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (this.game.decor?.register) drawDecor(ctx, 'register', c.x + c.w - 176, c.y + 26, 0.88);
+  }
+
+  drawWalkerEntity(ctx, w) {
+    const sitting = w.stage === 'eat';
+    const walking = w.stage === 'enter' || w.stage === 'toSeat' || w.stage === 'leave'
+      || dist(w.x, w.y, w.tx, w.ty) > 3;
+    const scale = sitting ? 0.94 : 1;
+    ctx.save();
+    if (sitting) ctx.globalAlpha = 0.99;
+    drawWalker(ctx, w.customer, w.x, w.y, {
+      t: w.t,
+      dir: w.dir,
+      scale,
+      mood: w.mood,
+      walking,
+      sitting,
+      carrying: w.carrying,
+    });
+    ctx.restore();
+
+    // 点单气泡
+    if (w.stage === 'ordering' && w.order) {
+      const bx = w.x;
+      const by = w.y - 196;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20,14,16,0.9)';
+      roundRect(ctx, bx - 40, by - 46, 80, 48, 10);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,196,120,0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      // 从气泡垂一条虚线到顾客头顶，避免气泡"悬空"
+      ctx.strokeStyle = 'rgba(255,196,120,0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(bx, by + 4);
+      ctx.lineTo(bx, w.y - 92);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(bx - 6, by + 1);
+      ctx.lineTo(bx, by + 8);
+      ctx.lineTo(bx + 6, by + 1);
+      ctx.fillStyle = 'rgba(20,14,16,0.9)';
+      ctx.fill();
+      drawMiniBurger(ctx, w.order.recipe, bx, by - 12, 46, 6);
+      ctx.restore();
+      if (w.bubble > 0) {
+        text(ctx, '我要这个！', bx, by - 52, {
+          size: 11, color: PALETTE.accent, align: 'center',
+        });
+      }
+    } else if (w.stage === 'ordering' || w.stage === 'queue') {
+      drawMoodBubble(ctx, w.x, w.y - 96, w.mood);
+    } else if (w.stage === 'eat') {
+      if (Math.sin(w.t * 3) > 0.2) {
+        text(ctx, '🍔', w.x + 14, w.y - 62, { size: 14, align: 'center' });
+      }
+    }
+
+    // 顾客类型标签（小）
+    if (w.stage !== 'eat' && w.stage !== 'leave' && w.customer.tag) {
+      text(ctx, w.customer.tag, w.x - 20, w.y - 96, { size: 12, align: 'center' });
+    }
+  }
+
+  drawQueueHints(ctx) {
+    // 排队位提示
+    if (this.line().length === 0) {
+      const s = QUEUE_SLOTS[0];
+      ctx.save();
+      ctx.globalAlpha = 0.4 + Math.sin(this.time * 2) * 0.12;
+      ctx.fillStyle = 'rgba(255,196,120,0.14)';
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y + 2, 30, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  drawControls(ctx, hits) {
+    // 去厨房
+    const b = { x: 640, y: 664, w: 280, h: 52 };
+    const hover = this.hover(b);
+    const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+    g.addColorStop(0, hover ? '#ffcf6b' : '#ffb347');
+    g.addColorStop(1, '#ff7a3d');
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,140,60,0.45)';
+    ctx.shadowBlur = hover ? 24 : 12;
+    ctx.fillStyle = g;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 14);
+    ctx.fill();
+    ctx.restore();
+    text(ctx, '去厨房做菜  ▸', b.x + b.w / 2, b.y + b.h / 2 + 1, {
+      size: 19, color: '#2b1408', align: 'center', weight: 800,
+    });
+    hits.push({ ...b, id: 'r:cook' });
+
+    // 装修
+    const s = { x: 936, y: 664, w: 112, h: 52 };
+    const sh = this.hover(s);
+    ctx.fillStyle = sh ? 'rgba(255,190,120,0.22)' : 'rgba(255,255,255,0.06)';
+    roundRect(ctx, s.x, s.y, s.w, s.h, 14);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,196,120,0.3)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    text(ctx, '装修', s.x + s.w / 2, s.y + 20, { size: 15, align: 'center', weight: 700 });
+    text(ctx, '🪑', s.x + s.w / 2, s.y + 38, { size: 13, align: 'center' });
+    hits.push({ ...s, id: 'r:shop' });
+  }
+
+  drawNotice(ctx) {
+    if (this.notice.life <= 0) return;
+    const a = clamp(this.notice.life, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(18,12,10,0.75)';
+    const w = 26 + this.notice.text.length * 13;
+    roundRect(ctx, 480 - w / 2, 268, w, 30, 15);
+    ctx.fill();
+    text(ctx, this.notice.text, 480, 284, { size: 13, color: 'rgba(255,220,180,0.9)', align: 'center' });
+    ctx.restore();
+  }
+
+  hover(r) {
+    const p = this.game.pointer;
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+  }
+
+  /* ------------------------------------------------------------ 装修商店 */
+
+  drawShop(ctx, hits) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(6,4,5,0.72)';
+    ctx.fillRect(0, 0, 1280, 760);
+
+    const px = 150;
+    const py = 96;
+    const pw = 980;
+    const ph = 600;
+    panel(ctx, px, py, pw, ph, { r: 22, fill: 'rgba(26,18,18,0.97)', edge: 'rgba(255,196,120,0.22)' });
+
+    text(ctx, '小店装修', px + 30, py + 34, { size: 22, weight: 800, color: PALETTE.accent });
+    text(ctx, `钱包 ¥${this.game.money}`, px + pw - 120, py + 34, {
+      size: 16, weight: 700, color: PALETTE.gold, align: 'right',
+    });
+    text(ctx, '买下的家具会立刻摆进店里，同类只会保留一件', px + 30, py + 60, {
+      size: 12, color: PALETTE.muted,
+    });
+
+    const cols = 5;
+    const cw = 172;
+    const chh = 210;
+    const gapX = 16;
+    const gapY = 18;
+    const startX = px + 28;
+    const startY = py + 84;
+
+    DECOR.forEach((item, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = startX + col * (cw + gapX);
+      const y = startY + row * (chh + gapY);
+      const owned = !!this.game.decor?.[item.id];
+      const afford = this.game.money >= item.price;
+      const rect = { x, y, w: cw, h: chh };
+      const hover = this.hover(rect) && (owned || afford);
+
+      ctx.fillStyle = hover ? 'rgba(255,190,120,0.12)' : 'rgba(255,255,255,0.035)';
+      roundRect(ctx, x, y, cw, chh, 14);
+      ctx.fill();
+      ctx.strokeStyle = owned ? 'rgba(110,231,168,0.5)' : 'rgba(255,196,120,0.16)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // 图标
+      ctx.save();
+      ctx.beginPath();
+      roundRect(ctx, x + 8, y + 8, cw - 16, 96, 10);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(x + 8, y + 8, cw - 16, 96);
+      drawShopIcon(ctx, item.id, x + cw / 2, y + 56, 74);
+      ctx.restore();
+
+      text(ctx, item.name, x + 12, y + 122, { size: 14, weight: 700 });
+      text(ctx, item.tip, x + 12, y + 142, { size: 10.5, color: PALETTE.muted });
+      text(ctx, item.desc.length > 13 ? `${item.desc.slice(0, 13)}…` : item.desc, x + 12, y + 158, { size: 10, color: 'rgba(180,160,145,0.75)' });
+
+      if (owned) {
+        text(ctx, '已布置 ✓', x + cw - 12, y + 182, { size: 12, color: PALETTE.good, align: 'right', weight: 700 });
+      } else {
+        text(ctx, `¥ ${item.price}`, x + 12, y + 182, {
+          size: 15, weight: 800, color: afford ? PALETTE.gold : 'rgba(255,107,107,0.75)',
+        });
+        if (!afford) text(ctx, '钱不够', x + cw - 12, y + 182, { size: 11, color: 'rgba(255,107,107,0.8)', align: 'right' });
+      }
+      hits.push({ ...rect, id: `r:buy:${item.id}`, disabled: owned || !afford });
+    });
+
+    // 关闭
+    const close = { x: px + pw - 56, y: py + 14, w: 40, h: 40 };
+    ctx.fillStyle = this.hover(close) ? 'rgba(255,120,90,0.25)' : 'rgba(255,255,255,0.06)';
+    roundRect(ctx, close.x, close.y, close.w, close.h, 10);
+    ctx.fill();
+    text(ctx, '✕', close.x + close.w / 2, close.y + close.h / 2, { size: 16, align: 'center' });
+    hits.push({ ...close, id: 'r:shop' });
+
+    ctx.restore();
+  }
+}
