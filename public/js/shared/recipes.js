@@ -116,9 +116,17 @@ export function makeOrder(rng, { index = 0, day = 1 } = {}) {
 /** 一局 / 一场对战的订单序列 */
 export function makeOrderSeries(seed, count, { day = 1, startIndex = 0 } = {}) {
   const rng = mulberry32(seed);
-  return Array.from({ length: count }, (_, i) =>
-    makeOrder(rng, { index: startIndex + i, day })
-  );
+  const series = [];
+  for (let i = 0; i < count; i += 1) {
+    const order = makeOrder(rng, { index: startIndex + i, day });
+    // 相邻两单不出现同一位顾客，避免视觉上重复
+    const prev = series[i - 1]?.customer.name;
+    if (prev && order.customer.name === prev) {
+      order.customer.name = CUSTOMER_NAMES[(CUSTOMER_NAMES.indexOf(prev) + 3) % CUSTOMER_NAMES.length];
+    }
+    series.push(order);
+  }
+  return series;
 }
 
 /** 只比较"配料序列"，忽略面包 */
