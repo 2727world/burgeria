@@ -23,11 +23,12 @@ export const ROOM = {
   exit: { x: 470, y: 810 },
 };
 
+// 排队位：默认最多 3 人在队里（MAX_QUEUE），买了「卡座沙发」+1 才会用上第 4 个位置
 const QUEUE_SLOTS = [
   { x: 596, y: 616 },
-  { x: 690, y: 616 },
-  { x: 784, y: 616 },
-  { x: 878, y: 616 },
+  { x: 682, y: 616 },
+  { x: 768, y: 616 },
+  { x: 854, y: 616 },
 ];
 
 const TABLES = [
@@ -102,6 +103,11 @@ export class Restaurant {
     return this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'enter');
   }
 
+  /** 队列上限：排队位数量与"同时接单容量"取小（买卡座沙发可 +1） */
+  get capacity() {
+    return Math.min(QUEUE_SLOTS.length, this.game.maxQueue ?? QUEUE_SLOTS.length);
+  }
+
   /** 还没拿到餐的顾客数量（用来判断这一天能不能打烊） */
   get pending() {
     return this.line().length;
@@ -161,9 +167,9 @@ export class Restaurant {
     this.time += dt;
     if (this.notice.life > 0) this.notice.life -= dt;
 
-    // 进店
+    // 进店（队列上限取"排队位数量"和"接单容量"的较小值）
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.line().length < QUEUE_SLOTS.length) {
+    if (this.spawnTimer <= 0 && this.line().length < this.capacity) {
       const reserved = this.game.reserveCustomer();
       if (reserved) {
         this.spawn(reserved);
