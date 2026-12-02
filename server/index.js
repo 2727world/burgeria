@@ -1,0 +1,153 @@
+/**
+ * Burgeria 服务端：静态资源 + JSON API（后续挂载 WebSocket 对战房间）
+ */
+import http from 'node:http';
+import { createReadStream, statSync } from 'node:fs';
+import { extname, join, resolve, normalize, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { addRun, leaderboard, stats, playerHistory, recentMatches } from './db.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = resolve(__dirname, '..', 'public');
+const PORT = Number(process.env.PORT) || 5173;
+const STARTED_AT = Date.now();
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.woff2': 'font/woff2',
+};
+
+function sendJSON(res, code, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function readBody(req, limit = 32 * 1024) {
+  return new Promise((resolveBody, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolveBody({});
+      try {
+        resolveBody(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('invalid json'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(req, res, urlPath) {
+  const rel = normalize(decodeURIComponent(urlPath)).replace(/^([/\\])+/, '');
+  const filePath = join(PUBLIC_DIR, rel || 'index.html');
+  if (!filePath.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403).end('Forbidden');
+    return;
+  }
+  let stats;
+  try {
+    stats = statSync(filePath);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404 Not Found');
+    return;
+  }
+  if (stats.isDirectory()) {
+    res.writeHead(302, { Location: `${urlPath.replace(/\/$/, '')}/index.html` }).end();
+    return;
+  }
+  const ext = extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': stats.size,
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=60',
+  });
+  createReadStream(filePath).pipe(res);
+}
+
+export async function createServer() {
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const path = url.pathname;
+
+    try {
+      if (path === '/api/health') {
+        return sendJSON(res, 200, {
+          ok: true,
+          uptimeMs: Date.now() - STARTED_AT,
+          node: process.version,
+          db: 'sqlite',
+        });
+      }
+
+      if (path === '/api/stats' && req.method === 'GET') {
+        return sendJSON(res, 200, { ok: true, ...stats(), recent: recentMatches(5) });
+      }
+
+      if (path === '/api/leaderboard' && req.method === 'GET') {
+        const mode = url.searchParams.get('mode') || 'solo';
+        const limit = Number(url.searchParams.get('limit')) || 10;
+        return sendJSON(res, 200, { ok: true, mode, rows: leaderboard(mode, limit) });
+      }
+
+      if (path.startsWith('/api/players/') && req.method === 'GET') {
+        const name = decodeURIComponent(path.slice('/api/players/'.length));
+        return sendJSON(res, 200, { ok: true, name, rows: playerHistory(name, 5) });
+      }
+
+      if (path === '/api/runs' && req.method === 'POST') {
+        const body = await readBody(req);
+        return sendJSON(res, 201, { ok: true, ...addRun(body) });
+      }
+
+      if (path.startsWith('/api/')) {
+        return sendJSON(res, 404, { ok: false, error: 'unknown endpoint' });
+      }
+
+      return serveStatic(req, res, path);
+    } catch (err) {
+      const code = err.message === 'invalid json' ? 400 : 500;
+      return sendJSON(res, code, { ok: false, error: err.message });
+    }
+  });
+
+  return server;
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const server = await createServer();
+  try {
+    const { attachRooms } = await import('./rooms.js');
+    attachRooms(server);
+  } catch (err) {
+    console.warn('[ws] 对战房间未加载：', err.message);
+  }
+  server.listen(PORT, () => {
+    console.log(`\n  🍔 Burgeria 已启动  →  http://localhost:${PORT}\n`);
+  });
+}
