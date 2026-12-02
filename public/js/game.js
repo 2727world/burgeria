@@ -48,11 +48,12 @@ function donenessLabel(p) {
 }
 
 export class Game {
-  constructor({ audio, onDayEnd, onServe, onFinish, onToast } = {}) {
+  constructor({ audio, onDayEnd, onServe, onFinish, onQuit, onToast } = {}) {
     this.audio = audio;
     this.onDayEnd = onDayEnd || (() => {});
     this.onServe = onServe || (() => {});
     this.onFinish = onFinish || (() => {});
+    this.onQuit = onQuit || (() => {});
     this.onToast = onToast || (() => {});
 
     this.reset();
@@ -707,6 +708,16 @@ export class Game {
       ctx.strokeStyle = hover ? 'rgba(255,190,110,0.7)' : 'rgba(255,255,255,0.10)';
       ctx.lineWidth = hover ? 2 : 1.5;
       ctx.stroke();
+      // 烤网纹路
+      ctx.globalAlpha = 0.18;
+      ctx.strokeStyle = '#ffb98a';
+      ctx.lineWidth = 1.5;
+      for (let k = -1; k <= 1; k += 1) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 34, cy + k * 9);
+        ctx.lineTo(cx + 34, cy + k * 9);
+        ctx.stroke();
+      }
       ctx.restore();
 
       if (!patty) {
@@ -809,12 +820,14 @@ export class Game {
       ctx.globalAlpha = 0.55;
       drawLayer(ctx, 'bun_bottom', cx, baseY, layerW, lh);
       ctx.restore();
-      text(ctx, '点右侧配料开始叠汉堡', cx, baseY - 62, {
-        size: 13, color: 'rgba(220,200,175,0.6)', align: 'center',
-      });
-      text(ctx, '肉饼要先在烤台上烤到"完美"', cx, baseY - 40, {
-        size: 11, color: 'rgba(220,200,175,0.4)', align: 'center',
-      });
+      if (!this.effects.length) {
+        text(ctx, '点右侧配料开始叠汉堡', cx, baseY - 62, {
+          size: 13, color: 'rgba(220,200,175,0.6)', align: 'center',
+        });
+        text(ctx, '肉饼要先在烤台上烤到"完美"', cx, baseY - 40, {
+          size: 11, color: 'rgba(220,200,175,0.4)', align: 'center',
+        });
+      }
     } else {
       let y = baseY;
       drawLayer(ctx, 'bun_bottom', cx, y, layerW, lh);
@@ -1082,7 +1095,7 @@ export class Game {
       this.audio.setEnabled(!this.audio.enabled);
     } else if (id === 'quit') {
       this.running = false;
-      this.onFinish({ quit: true, summary: this.summary() });
+      this.onQuit(this.summary());
     } else if (id.startsWith('shelf:')) {
       this.pushLayer(id.slice(6));
     }

@@ -24,6 +24,7 @@ const game = new Game({
     if (currentMode === 'duel' && duel) duel.progress(info);
   },
   onFinish: handleFinish,
+  onQuit: handleQuit,
   onToast: (msg) => toast(msg),
 });
 const duel = new DuelClient();
@@ -421,8 +422,33 @@ function startBotDuel() {
   botTimer = setInterval(tick, 6200);
 }
 
-function handleFinish(info) {
-  if (currentMode !== 'bot') return; // 联机结果由服务器裁决
+function handleQuit(summary) {
+  clearInterval(botTimer);
+  if (currentMode === 'duel') {
+    duel.surrender();
+    return;
+  }
+  if (currentMode === 'solo' && summary.served > 0) {
+    api.submitRun({
+      player: store.name || '匿名厨师',
+      mode: 'solo',
+      score: summary.score,
+      money: summary.money,
+      orders: summary.served,
+      day: summary.day,
+      bestCombo: summary.bestCombo,
+      accuracy: summary.accuracy,
+      durationMs: summary.durationMs,
+      upgrades: summary.upgrades,
+    }).catch(() => {});
+  }
+  currentMode = 'solo';
+  showScreen('screen-menu');
+  refreshMenuData();
+  toast('已收工，明天再来');
+}
+
+function handleFinish(info) {  if (currentMode !== 'bot') return; // 联机结果由服务器裁决
   if (info?.quit) return;
   clearInterval(botTimer);
   onDuelResult({

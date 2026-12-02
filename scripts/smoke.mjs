@@ -62,11 +62,17 @@ await click(1089, 695);
 await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/07-served.png` });
 
+// 退出对局回到菜单
+await click(1183, 31);
+await page.waitForTimeout(700);
+const backToMenu = await page.locator('#screen-menu.is-active').count();
+await page.screenshot({ path: `${OUT}/08-quit.png` });
+
 const info = await page.evaluate(() => ({
   title: document.title,
   screens: [...document.querySelectorAll('.screen.is-active')].map((e) => e.id),
 }));
 
-console.log(JSON.stringify({ info, errors }, null, 2));
+console.log(JSON.stringify({ info, backToMenu, errors }, null, 2));
 await browser.close();
-process.exit(errors.length ? 1 : 0);
+process.exit(errors.length || !backToMenu ? 1 : 0);
