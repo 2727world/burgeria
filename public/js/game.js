@@ -298,10 +298,10 @@ export class Game {
 
     // 视觉反馈
     const boardCx = L.board.x + L.board.w / 2;
-    this.popText(`+¥${pay}`, boardCx, L.board.y + 40, PALETTE.gold, 30, 1.2);
-    this.popText(`${score} 分`, boardCx, L.board.y + 78, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
-    if (exact && score >= 95) this.popText('完美出餐！', boardCx, L.board.y + 116, PALETTE.gold, 26, 1.5);
-    else if (!exact) this.popText('配料顺序不对', boardCx, L.board.y + 116, PALETTE.bad, 18, 1.3);
+    this.popText(`+¥${pay}`, boardCx, L.board.y + 108, PALETTE.gold, 30, 1.2);
+    this.popText(`${score} 分`, boardCx, L.board.y + 146, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
+    if (exact && score >= 95) this.popText('完美出餐！', boardCx, L.board.y + 182, PALETTE.gold, 26, 1.5);
+    else if (!exact) this.popText('配料顺序不对', boardCx, L.board.y + 182, PALETTE.bad, 18, 1.3);
 
     this.fx.flash = exact && score >= 85 ? 0.5 : 0.22;
     this.fx.flashColor = exact && score >= 85 ? [1, 0.85, 0.4] : [1, 0.45, 0.3];
@@ -534,12 +534,13 @@ export class Game {
 
     // 进度
     if (this.mode === 'duel' && this.duel) {
-      const bw = 168;
-      text(ctx, `对战 · 先出餐 ${this.duel.target} 单者胜`, 300, 17, { size: 11, color: PALETTE.muted });
-      this.progressBar(ctx, 300, 32, bw, 9, this.served / this.duel.target, PALETTE.accent,
-        `你 ${this.duel.you.score} 分`);
-      this.progressBar(ctx, 500, 32, bw, 9, this.duel.opponent.served / this.duel.target, '#7bb0ff',
-        `${this.duel.opponent.name} ${this.duel.opponent.score} 分`);
+      const bw = 118;
+      const oppName = (this.duel.opponent.name || '对手').slice(0, 4);
+      text(ctx, `对战 · 先出餐 ${this.duel.target} 单者胜`, 300, 15, { size: 11, color: PALETTE.muted });
+      this.progressBar(ctx, 300, 30, bw, 8, this.served / this.duel.target, PALETTE.accent);
+      text(ctx, `你 ${this.duel.you.score} 分`, 300 + bw + 10, 34, { size: 11, color: PALETTE.accent });
+      this.progressBar(ctx, 500, 30, bw, 8, this.duel.opponent.served / this.duel.target, '#7bb0ff');
+      text(ctx, `${oppName} ${this.duel.opponent.score} 分`, 500 + bw + 10, 34, { size: 11, color: '#9dc4ff' });
     } else {
       text(ctx, `第 ${this.day} 天`, 300, 17, { size: 11, color: PALETTE.muted });
       this.progressBar(ctx, 300, 32, 238, 9, (this.served + this.lost) / this.target, PALETTE.accent,
@@ -655,6 +656,16 @@ export class Game {
     text(ctx, '点击下饼 · 再点翻面 · 再三点击出餐', p.x + 62, p.y + 24, { size: 11, color: PALETTE.muted });
 
     const pl = L.plate;
+    // 烤盘下方的热辐射（会被 Bloom 拾取，形成辉光）
+    const heatGlow = ctx.createRadialGradient(
+      pl.x + pl.w / 2, pl.y + pl.h * 0.9, 20,
+      pl.x + pl.w / 2, pl.y + pl.h * 0.9, 300
+    );
+    heatGlow.addColorStop(0, `rgba(255,110,30,${0.10 + this.fx.heat * 0.12})`);
+    heatGlow.addColorStop(1, 'rgba(255,80,0,0)');
+    ctx.fillStyle = heatGlow;
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+
     roundRect(ctx, pl.x, pl.y, pl.w, pl.h, 16);
     const g = ctx.createLinearGradient(0, pl.y, 0, pl.y + pl.h);
     g.addColorStop(0, 'rgba(52,38,34,0.95)');
@@ -947,13 +958,14 @@ export class Game {
     const hover = this.inRect(this.pointer.x, this.pointer.y, b.x, b.y, b.w, b.h);
     roundRect(ctx, b.x, b.y, b.w, b.h, 14);
     if (enabled) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 3.2);
       const g = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
       g.addColorStop(0, hover ? '#ffcf6b' : '#ffb347');
       g.addColorStop(1, '#ff7a3d');
       ctx.fillStyle = g;
       ctx.save();
-      ctx.shadowColor = 'rgba(255,140,60,0.5)';
-      ctx.shadowBlur = hover ? 26 : 14;
+      ctx.shadowColor = 'rgba(255,140,60,0.55)';
+      ctx.shadowBlur = (hover ? 30 : 16) + pulse * 8;
       ctx.fill();
       ctx.restore();
       text(ctx, '出餐 · 递给客人', b.x + b.w / 2, b.y + b.h / 2 - 8, {
