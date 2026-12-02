@@ -35,9 +35,11 @@ if (await page.locator('#modal-tutorial.is-active').count()) {
 await page.waitForTimeout(1400);
 await page.screenshot({ path: `${OUT}/11-play.png` });
 
-// 直接把当天订单全部按完美配方出餐
-const serveTimes = 6;
-for (let i = 0; i < serveTimes; i += 1) {
+// 顾客进店需要时间，循环等到打烊
+let servedCount = 0;
+for (let i = 0; i < 90; i += 1) {
+  const done = await page.evaluate(() => !!document.querySelector('#screen-dayend.is-active'));
+  if (done) break;
   const ok = await page.evaluate(() => {
     const g = window.__burgeria.game;
     if (!g.activeOrder) return false;
@@ -45,9 +47,10 @@ for (let i = 0; i < serveTimes; i += 1) {
     g.serve();
     return true;
   });
-  if (!ok) break;
-  await page.waitForTimeout(700);
+  if (ok) servedCount += 1;
+  await page.waitForTimeout(600);
 }
+console.log('served in test:', servedCount);
 
 await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/12-dayend.png` });
@@ -79,16 +82,22 @@ await page.waitForTimeout(2200);
 await page.screenshot({ path: `${OUT}/15-duel-start.png` });
 await pageB.screenshot({ path: `${OUT}/15-duel-start-b.png` });
 
-// A 方连出三单
-for (let i = 0; i < 3; i += 1) {
-  await page.evaluate(() => {
+// A 方连出三单（等顾客走到点单台）
+let duelServed = 0;
+for (let i = 0; i < 80; i += 1) {
+  const done = await page.evaluate(() => !!document.querySelector('#screen-result.is-active'));
+  if (done) break;
+  const ok = await page.evaluate(() => {
     const g = window.__burgeria.game;
-    if (!g.activeOrder) return;
+    if (!g.activeOrder) return false;
     g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
     g.serve();
+    return true;
   });
-  await page.waitForTimeout(900);
+  if (ok) duelServed += 1;
+  await page.waitForTimeout(500);
 }
+console.log('duel served:', duelServed);
 await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/16-result.png` });
 await pageB.screenshot({ path: `${OUT}/16-result-b.png` });

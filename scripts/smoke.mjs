@@ -29,8 +29,14 @@ if (await page.locator('#modal-tutorial.is-active').count()) {
   await page.screenshot({ path: `${OUT}/01b-tutorial.png` });
   await page.click('#btn-tutorial-ok');
 }
-await page.waitForTimeout(1600);
-await page.screenshot({ path: `${OUT}/02-play.png` });
+await page.waitForTimeout(2200);
+await page.screenshot({ path: `${OUT}/02-play.png` });  // 前厅：顾客进店
+
+// 切到厨房（HUD 右上"厨房"按钮，逻辑坐标 947,31）
+const stageBox = await page.locator('#gl').boundingBox();
+await page.mouse.click(stageBox.x + (947 / 1280) * stageBox.width, stageBox.y + (31 / 760) * stageBox.height);
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${OUT}/02c-kitchen.png` });
 
 // 暂停 / 恢复
 await page.keyboard.press('Escape');
@@ -77,7 +83,7 @@ await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/07-served.png` });
 
 // 退出对局回到菜单
-await click(1183, 31);
+await click(1166, 31);
 await page.waitForTimeout(700);
 const backToMenu = await page.locator('#screen-menu.is-active').count();
 await page.screenshot({ path: `${OUT}/08-quit.png` });
