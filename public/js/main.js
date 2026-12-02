@@ -5,7 +5,7 @@ import { ShaderStage } from './gl.js';
 import { Game, VIEW } from './game.js';
 import { Sfx } from './audio.js';
 import { api, DuelClient } from './net.js';
-import { makeOrderSeries } from './shared/recipes.js';
+import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES } from './shared/recipes.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -339,10 +339,10 @@ function startSoloRun() {
   store.name = name;
   currentMode = 'solo';
   matchOrders = null;
-  store.save = { day: 1, money: 120, rep: 72, upgrades: {} };
+  store.save = { day: 1, money: 120, rep: 72, upgrades: {}, decor: {} };
   showScreen(null);
-  game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {} });
-  toast('第 1 天开始营业 · 先烤饼，再叠料');
+  game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {}, decor: {} });
+  toast('第 1 天开始营业 · 客人马上进店');
 }
 
 /** 从本地存档接着做：没存档就从头开始 */
@@ -360,6 +360,7 @@ function continueRun() {
     money: sv.money ?? 120,
     rep: sv.rep ?? 72,
     upgrades: sv.upgrades || {},
+    decor: sv.decor || {},
   });
   toast(`继续第 ${game.day} 天 · 加油`);
 }
@@ -371,6 +372,7 @@ function persistSnapshot(day, state = game) {
     money: state.money,
     rep: state.rep,
     upgrades: state.upgrades,
+    decor: state.decor,
   };
 }
 
@@ -409,6 +411,17 @@ function handleDayEnd(summary) {
     .join('');
 
   renderUpgrades();
+
+  // 明天会解锁什么
+  const nd = summary.day + 1;
+  const newFood = UNLOCK_ORDER.filter((t) => LAYERS[t]?.unlockDay === nd).map((t) => LAYERS[t].name);
+  const newGuest = CUSTOMER_TYPES.filter((c) => c.fromDay === nd).map((c) => `${c.tag} ${c.name}`);
+  const unlockEl = $('#dayend-unlock');
+  if (unlockEl) {
+    const parts = [...newFood, ...newGuest];
+    unlockEl.textContent = parts.length ? `明天解锁：${parts.join(' · ')}` : '';
+    unlockEl.hidden = !parts.length;
+  }
 
   // 打烊即存档：下次打开浏览器可以从下一天接着经营
   persistSnapshot(summary.day + 1);
@@ -478,11 +491,13 @@ function nextDay() {
     money: game.money,
     rep: game.rep,
     upgrades: game.upgrades,
+    decor: game.decor,
   });
   persistSnapshot(game.day);
   showScreen(null);
   audio.start();
-  toast(`第 ${game.day} 天 · 客人更多了`);
+  const newFood = game.shelf.length > 7 ? ' · 新配料已上架' : '';
+  toast(`第 ${game.day} 天 · 客人更多了${newFood}`);
 }
 
 /* ------------------------------------------------------------------ 联机流程 */

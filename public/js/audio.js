@@ -81,6 +81,19 @@ export class Sfx {
     this._tone(1320, 0.16, { type: 'sine', gain: 0.14, delay: 0.07 });
   }
 
+  /** 点单台的呼叫铃 */
+  bell() {
+    this._tone(1568, 0.28, { type: 'sine', gain: 0.16 });
+    this._tone(2093, 0.34, { type: 'sine', gain: 0.1, delay: 0.05 });
+    this._tone(1046, 0.3, { type: 'sine', gain: 0.07, delay: 0.02 });
+  }
+
+  /** 顾客满意离开 / 入座 */
+  seat() {
+    this._tone(523, 0.12, { type: 'triangle', gain: 0.12 });
+    this._tone(784, 0.16, { type: 'triangle', gain: 0.1, delay: 0.06 });
+  }
+
   perfect() {
     [784, 988, 1319].forEach((f, i) => this._tone(f, 0.22, { type: 'triangle', gain: 0.2, delay: i * 0.07 }));
   }

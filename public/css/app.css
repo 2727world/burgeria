@@ -339,6 +339,14 @@ body {
 }
 .dayend .rank-line b { color: var(--gold); font-size: 15px; }
 
+.dayend .unlock-line {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--good);
+  letter-spacing: 0.3px;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

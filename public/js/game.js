@@ -2,11 +2,13 @@
  * 游戏核心：订单队列 / 烤制 / 装配 / 评分 / 天数循环 / 对战模式
  * 坐标系统一为 1280×760 的逻辑分辨率。
  */
-import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF } from './shared/recipes.js';
+import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF, unlockedShelf } from './shared/recipes.js';
 import {
   PALETTE, roundRect, panel, text, drawLayer, drawMiniBurger, drawIcon,
   drawPatty, drawCustomer, layerName,
 } from './art.js';
+import { Restaurant } from './restaurant.js';
+import { DECOR_BY_ID, decorEffects } from './decor.js';
 
 export const VIEW = { W: 1280, H: 760 };
 
@@ -61,6 +63,7 @@ export class Game {
     this.pointer = { x: -1, y: -1, down: false };
     this.quality = 1;
     this.time = 0;
+    this.restaurant = new Restaurant(this);
     this.fx = { heat: 0.3, chroma: 0.5, shake: 0, flash: 0, flashColor: [1, 0.8, 0.5], mood: 0.5 };
   }
 
@@ -99,35 +102,122 @@ export class Game {
     this.newOrderPulse = 0;
     this.room = '';
     this.paused = false;
+    this.view = 'lobby';        // lobby 前厅 / kitchen 厨房
+    this.decor = {};            // 已购家具 { id: true }
+    this.reserved = 0;          // 已从 pending 取出、还没下单的顾客
+    this.shelf = SHELF;         // 当前可用配料（随天数解锁）
+    this.maxQueue = MAX_QUEUE;
+    this.unlockNotice = '';
+  }
+
+  /** 家具效果汇总 */
+  get bonus() {
+    return decorEffects(this.decor);
+  }
+
+  /* ------------------------------------------------------------ 前厅 ↔ 厨房 */
+
+  setView(v) {
+    this.view = v;
+    this.audio.click();
+    if (v === 'lobby' && this.restaurant) this.restaurant.shopOpen = false;
+  }
+
+  /** 前厅要人：还能不能再进一位顾客 */
+  reserveCustomer() {
+    if (!this.pending.length) return null;
+    const cap = this.served + this.lost + this.queue.length + this.reserved;
+    if (cap >= this.target) return null;
+    if (this.queue.length >= this.maxQueue) return null;
+    const order = this.pending.shift();
+    this.reserved += 1;
+    return order;
+  }
+
+  /** 顾客走到点单台，正式下单 */
+  placeOrder(customerId) {
+    const w = this.restaurant.byId(customerId);
+    if (!w || !w.reserved) return null;
+    if (this.queue.length >= this.maxQueue) return null;
+    const base = w.reserved;
+    const lamp = 1 + (this.upgrades.warmLamp ? 0.35 : 0) + this.bonus.patience;
+    const order = {
+      ...base,
+      customerId,
+      patience: base.patience * lamp,
+      patienceLeft: base.patience * lamp,
+      maxPatience: base.patience * lamp,
+      state: 'waiting',
+      bornAt: this.elapsed,
+      mood: 1,
+    };
+    this.queue.push(order);
+    w.reserved = null;
+    this.reserved = Math.max(0, this.reserved - 1);
+    this.newOrderPulse = 1;
+    this.audio.bell();
+    return order;
+  }
+
+  /** 装修：买家具 */
+  buyDecor(id) {
+    const item = DECOR_BY_ID[id];
+    if (!item || this.decor[id]) return false;
+    if (this.money < item.price) {
+      this.flashHint('钱不够，先多做几单');
+      this.audio.error();
+      return false;
+    }
+    this.money -= item.price;
+    // 同槽位只能有一件
+    for (const other of Object.values(DECOR_BY_ID)) {
+      if (other.slot === item.slot && this.decor[other.id]) delete this.decor[other.id];
+    }
+    this.decor[id] = true;
+    this.maxQueue = MAX_QUEUE + this.bonus.queue;
+    this.audio.money();
+    this.flashHint(`${item.name} 已布置好`);
+    this.fx.flash = 0.3;
+    this.fx.flashColor = [1, 0.85, 0.5];
+    return true;
   }
 
   /* ------------------------------------------------------------ 启动 */
 
-  startSolo({ day = 1, money = 0, rep = 72, upgrades = {} } = {}) {
+  startSolo({ day = 1, money = 0, rep = 72, upgrades = {}, decor = null, view = 'lobby' } = {}) {
     const carryMoney = money;
     const carryRep = rep;
+    const carryDecor = decor || this.decor;
     this.reset();
     this.mode = 'solo';
     this.day = day;
     this.money = carryMoney;
     this.rep = carryRep;
     this.upgrades = { ...this.upgrades, ...upgrades };
+    this.decor = { ...carryDecor };
+    this.shelf = unlockedShelf(day);
     this.target = clamp(4 + day, 5, 14);
+    this.maxQueue = MAX_QUEUE + this.bonus.queue;
     const seed = (Date.now() ^ (day * 7919)) >>> 0;
-    this.pending = makeOrderSeries(seed, this.target + 4, { day });
+    this.pending = makeOrderSeries(seed, this.target + 4, { day, unlocks: this.shelf });
     this.running = true;
     this.startedAt = performance.now();
     this.newOrderPulse = 1;
+    this.view = view;
+    this.restaurant.reset();
   }
 
   startDuel({ orders, target, opponent }) {
-    const carry = { money: this.money, rep: this.rep, upgrades: this.upgrades };
+    const carry = { money: this.money, rep: this.rep, upgrades: this.upgrades, decor: this.decor };
     this.reset();
     this.mode = 'duel';
     this.money = carry.money;
     this.rep = carry.rep;
     this.upgrades = carry.upgrades;
+    this.decor = { ...carry.decor };
+    this.shelf = unlockedShelf(1);
     this.target = target || orders.length;
+    this.maxQueue = MAX_QUEUE + this.bonus.queue;
     this.pending = orders.map((o) => ({ ...o, patience: Math.max(30000, o.patience) }));
     this.duel = {
       opponent: { name: opponent?.name || '对手', served: 0, score: 0 },
@@ -139,27 +229,10 @@ export class Game {
     this.running = true;
     this.startedAt = performance.now();
     this.newOrderPulse = 1;
+    this.restaurant.reset();
   }
 
   /* ------------------------------------------------------------ 订单 */
-
-  spawnOrder() {
-    if (this.queue.length >= MAX_QUEUE) return;
-    if (!this.pending.length) return;
-    if (this.served + this.lost + this.queue.length >= this.target) return;
-    const base = this.pending.shift();
-    const lamp = 1 + (this.upgrades.warmLamp ? 0.35 : 0);
-    this.queue.push({
-      ...base,
-      patience: base.patience * lamp,
-      patienceLeft: base.patience * lamp,
-      maxPatience: base.patience * lamp,
-      state: 'waiting',
-      bornAt: this.elapsed,
-      mood: 1,
-    });
-    this.newOrderPulse = 1;
-  }
 
   get activeOrder() {
     return this.queue[clamp(this.selected, 0, Math.max(0, this.queue.length - 1))] || null;
@@ -283,8 +356,8 @@ export class Game {
     if (exact && typo) score = Math.min(score, 78);
     if (!exact) score = Math.min(score, 74);
 
-    const tipMult = 1 + (this.upgrades.secretSauce ? 0.5 : 0);
-    const pay = Math.round(8 + order.reward * (0.35 + score / 100) * tipMult);
+    const tipMult = (1 + (this.upgrades.secretSauce ? 0.5 : 0)) * (1 + this.bonus.tip);
+    const pay = Math.round((8 + order.reward * (0.35 + score / 100)) * tipMult);
     this.money += pay;
     this.served += 1;
     this.scoreSum += score;
@@ -296,7 +369,8 @@ export class Game {
     } else {
       this.combo = 0;
     }
-    this.rep = clamp(this.rep + (score >= 85 ? 1.4 : score >= 60 ? 0.5 : -1.8), 0, 100);
+    const repGain = score >= 85 ? 1.4 : score >= 60 ? 0.5 : -1.8;
+    this.rep = clamp(this.rep + repGain + this.bonus.rep, 0, 100);
 
     this.lastResult = { score, exact, pay, order, need, got };
 
@@ -328,7 +402,8 @@ export class Game {
     this.queue.splice(this.queue.indexOf(order), 1);
     this.selected = 0;
     this.stack = [];
-    this.spawnDelay = 0.5;
+    if (order.customerId) this.restaurant.serve(order.customerId);
+    this.audio.seat();
 
     if (this.mode === 'duel' && this.duel) {
       this.duel.you.served = this.served;
@@ -358,6 +433,7 @@ export class Game {
     const idx = this.queue.indexOf(order);
     if (idx >= 0) this.queue.splice(idx, 1);
     this.selected = 0;
+    if (order.customerId) this.restaurant.leave(order.customerId);
     if (this.mode === 'duel' && this.duel) {
       this.duel.you.score = Math.max(0, this.duel.you.score - 8);
     }
@@ -390,13 +466,10 @@ export class Game {
       else patty.b = Math.min(1.8, patty.b + dt * cookRate);
     }
 
-    // 排队与耐心
-    this.spawnDelay -= dt;
-    if (this.spawnDelay <= 0) {
-      this.spawnOrder();
-      this.spawnDelay = 0.8;
-    }
+    // 前厅：顾客进店、走动、点单、就座
+    this.restaurant.update(dt);
 
+    // 耐心
     for (const order of [...this.queue]) {
       if (order.state !== 'waiting') continue;
       order.patienceLeft -= dt * 1000;
@@ -421,14 +494,17 @@ export class Game {
     const targetHeat = 0.25 + (cookingCount / GRILL_SLOTS) * 1.15;
     this.fx.heat = lerp(this.fx.heat, targetHeat, dt * 2);
     this.fx.chroma = 0.45 + this.fx.shake * 2.6 + (this.stack.length > 0 ? 0.15 : 0);
+    this.fx.mood = lerp(this.fx.mood, 0.35 + (this.rep / 100) * 0.65, dt * 0.8);
 
     this.updateEffects(dt);
 
-    // 一天结束
-    if (!this.dayOver && this.queue.length === 0 && this.mode === 'solo' &&
+    // 一天结束（前厅也清空了才算）
+    if (!this.dayOver && this.mode === 'solo' &&
+        this.queue.length === 0 && this.reserved === 0 && this.restaurant.pending === 0 &&
         this.served + this.lost >= this.target) {
       this.dayOver = true;
       this.running = false;
+      this.restaurant.clear();
       this.onDayEnd(this.summary());
     }
   }
@@ -509,13 +585,20 @@ export class Game {
       );
     }
     this.drawHud(ctx);
-    this.drawTickets(ctx);
-    this.drawGrill(ctx);
-    this.drawTray(ctx);
-    this.drawAssembly(ctx);
-    this.drawSide(ctx);
-    this.drawParticles(ctx);
-    this.drawEffects(ctx);
+    if (this.view === 'lobby') {
+      this.drawTickets(ctx, { x: 962, y: 78, w: 300, h: 664 });
+      this.restaurant.render(ctx, this.hits);
+      this.drawParticles(ctx);
+      this.drawEffects(ctx);
+    } else {
+      this.drawTickets(ctx);
+      this.drawGrill(ctx);
+      this.drawTray(ctx);
+      this.drawAssembly(ctx);
+      this.drawSide(ctx);
+      this.drawParticles(ctx);
+      this.drawEffects(ctx);
+    }
     ctx.restore();
     this.drawHint(ctx);
     if (this.paused) this.drawPause(ctx);
@@ -555,14 +638,15 @@ export class Game {
     }
 
     // 数值
-    this.chip(ctx, 700, 18, 190, 30, `¥ ${this.money}`, PALETTE.gold, `${Math.round(this.rep)} 声望`);
-    if (this.combo > 1) this.chip(ctx, 898, 18, 88, 30, `x${this.combo}`, '#ff9c4a');
+    this.chip(ctx, 648, 18, 178, 30, `¥ ${this.money}`, PALETTE.gold, `${Math.round(this.rep)} 声望`);
+    if (this.combo > 1) this.chip(ctx, 832, 18, 76, 30, `x${this.combo}`, '#ff9c4a');
 
     // 小按钮
-    this.hudButton(ctx, 994, 14, 40, 34, 'II', 'pause');
-    this.hudButton(ctx, 1040, 14, 60, 34, this.quality > 0.5 ? '高清' : '流畅', 'quality');
-    this.hudButton(ctx, 1108, 14, 46, 34, this.audio.enabled ? '🔊' : '🔇', 'toggleAudio');
-    this.hudButton(ctx, 1160, 14, 46, 34, '✕', 'quit');
+    this.hudButton(ctx, 916, 14, 62, 34, this.view === 'lobby' ? '厨房 ▸' : '◂ 前厅', 'view');
+    this.hudButton(ctx, 984, 14, 40, 34, 'II', 'pause');
+    this.hudButton(ctx, 1030, 14, 58, 34, this.quality > 0.5 ? '高清' : '流畅', 'quality');
+    this.hudButton(ctx, 1094, 14, 44, 34, this.audio.enabled ? '🔊' : '🔇', 'toggleAudio');
+    this.hudButton(ctx, 1144, 14, 44, 34, '✕', 'quit');
   }
 
   togglePause() {
@@ -628,11 +712,11 @@ export class Game {
     if (label) text(ctx, label, x + w + 10, y + h / 2 + 1, { size: 11, color: PALETTE.muted });
   }
 
-  drawTickets(ctx) {
-    const p = L.tickets;
+  drawTickets(ctx, rect = L.tickets) {
+    const p = rect;
     panel(ctx, p.x, p.y, p.w, p.h, { glow: this.newOrderPulse * 0.6 });
     text(ctx, '订单小票', p.x + 18, p.y + 24, { size: 15, weight: 700, color: PALETTE.text });
-    text(ctx, `${this.queue.length} / ${MAX_QUEUE}`, p.x + p.w - 20, p.y + 24, {
+    text(ctx, `${this.queue.length} / ${this.maxQueue}`, p.x + p.w - 20, p.y + 24, {
       size: 12, color: PALETTE.muted, align: 'right',
     });
 
@@ -930,22 +1014,26 @@ export class Game {
     const p = L.side;
     panel(ctx, p.x, p.y, p.w, p.h);
     text(ctx, '配料台', p.x + 18, p.y + 26, { size: 15, weight: 700 });
-    text(ctx, '快捷键 1-7', p.x + p.w - 18, p.y + 26, { size: 11, color: PALETTE.muted, align: 'right' });
+    text(ctx, `快捷键 1-${this.shelf.length}`, p.x + p.w - 18, p.y + 26, { size: 11, color: PALETTE.muted, align: 'right' });
 
-    const items = SHELF;
-    const colW = 152;
-    const rowH = 72;
+    // 配料随天数解锁，数量变化时自动换排布
+    const items = this.shelf;
+    const cols = items.length > 8 ? 3 : 2;
+    const gap = 6;
+    const btnW = (p.w - 28 - gap * (cols - 1)) / cols;
+    const btnH = cols === 3 ? 64 : 72;
+    const rows = Math.ceil(items.length / cols);
     items.forEach((type, i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const x = p.x + 14 + col * (colW + 8);
-      const y = p.y + 44 + row * (rowH + 6);
-      this.shelfButton(ctx, x, y, colW, rowH, type, `shelf:${type}`);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = p.x + 14 + col * (btnW + gap);
+      const y = p.y + 44 + row * (btnH + gap);
+      this.shelfButton(ctx, x, y, btnW, btnH, type, `shelf:${type}`, { compact: cols === 3 });
     });
 
     // 生肉饼
-    const rawY = p.y + 44 + 4 * (rowH + 6) - 6;
-    this.shelfButton(ctx, p.x + 14, rawY, p.w - 28, 62, 'patty', 'rawPatty', {
+    const rawY = p.y + 44 + rows * (btnH + gap) + 2;
+    this.shelfButton(ctx, p.x + 14, rawY, p.w - 28, 58, 'patty', 'rawPatty', {
       label: '生肉饼 → 烤台', sub: '空格键',
     });
 
@@ -990,10 +1078,15 @@ export class Game {
     ctx.stroke();
     ctx.lineWidth = 1;
 
-    drawIcon(ctx, type, x + 30, y + h / 2, 34);
     const label = opts.label || LAYERS[type]?.name || type;
-    text(ctx, label, x + 56, y + h / 2 - (opts.sub ? 8 : 0), { size: 13, weight: 600 });
-    if (opts.sub) text(ctx, opts.sub, x + 56, y + h / 2 + 12, { size: 10, color: PALETTE.muted });
+    if (opts.compact) {
+      drawIcon(ctx, type, x + w / 2, y + h / 2 - 8, 26);
+      text(ctx, label, x + w / 2, y + h - 14, { size: 11, weight: 600, align: 'center' });
+    } else {
+      drawIcon(ctx, type, x + 30, y + h / 2, 34);
+      text(ctx, label, x + 56, y + h / 2 - (opts.sub ? 8 : 0), { size: 13, weight: 600 });
+      if (opts.sub) text(ctx, opts.sub, x + 56, y + h / 2 + 12, { size: 10, color: PALETTE.muted });
+    }
 
     this.hits.push({ id, x, y, w, h });
   }
@@ -1100,6 +1193,7 @@ export class Game {
     if (!this.running) return;
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const h = this.hits[i];
+      if (h.disabled) continue;
       if (this.inRect(x, y, h.x, h.y, h.w, h.h)) {
         this.dispatch(h);
         return;
@@ -1139,6 +1233,10 @@ export class Game {
     } else if (id === 'quit') {
       this.running = false;
       this.onQuit(this.summary());
+    } else if (id === 'view') {
+      this.setView(this.view === 'lobby' ? 'kitchen' : 'lobby');
+    } else if (id.startsWith('r:')) {
+      this.restaurant.dispatch(id);
     } else if (id.startsWith('shelf:')) {
       this.pushLayer(id.slice(6));
     }
@@ -1151,9 +1249,13 @@ export class Game {
       return true;
     }
     if (this.paused) return false;
+    if (key === 'Tab') {
+      this.setView(this.view === 'lobby' ? 'kitchen' : 'lobby');
+      return true;
+    }
     const n = Number(key);
-    if (n >= 1 && n <= SHELF.length) {
-      this.pushLayer(SHELF[n - 1]);
+    if (n >= 1 && n <= this.shelf.length) {
+      this.pushLayer(this.shelf[n - 1]);
       return true;
     }
     if (key === ' ') {
