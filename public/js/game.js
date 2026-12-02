@@ -98,6 +98,7 @@ export class Game {
     this.pattySeq = 0;
     this.newOrderPulse = 0;
     this.room = '';
+    this.paused = false;
   }
 
   /* ------------------------------------------------------------ 启动 */
@@ -371,10 +372,10 @@ export class Game {
     this.newOrderPulse = Math.max(0, this.newOrderPulse - dt * 2);
     this.hintLife = Math.max(0, this.hintLife - dt);
 
-    if (!this.running) {
+    if (!this.running || this.paused) {
       this.fx.heat = lerp(this.fx.heat, 0.25, dt * 3);
       this.audio.setSizzle(0);
-      this.updateEffects(dt);
+      if (!this.paused) this.updateEffects(dt);
       return;
     }
 
@@ -517,6 +518,7 @@ export class Game {
     this.drawEffects(ctx);
     ctx.restore();
     this.drawHint(ctx);
+    if (this.paused) this.drawPause(ctx);
   }
 
   drawHud(ctx) {
@@ -553,13 +555,40 @@ export class Game {
     }
 
     // 数值
-    this.chip(ctx, 700, 18, 196, 30, `¥ ${this.money}`, PALETTE.gold, `${Math.round(this.rep)} 声望`);
-    if (this.combo > 1) this.chip(ctx, 906, 18, 92, 30, `x${this.combo}`, '#ff9c4a');
+    this.chip(ctx, 700, 18, 190, 30, `¥ ${this.money}`, PALETTE.gold, `${Math.round(this.rep)} 声望`);
+    if (this.combo > 1) this.chip(ctx, 898, 18, 88, 30, `x${this.combo}`, '#ff9c4a');
 
     // 小按钮
+    this.hudButton(ctx, 994, 14, 40, 34, 'II', 'pause');
     this.hudButton(ctx, 1040, 14, 60, 34, this.quality > 0.5 ? '高清' : '流畅', 'quality');
     this.hudButton(ctx, 1108, 14, 46, 34, this.audio.enabled ? '🔊' : '🔇', 'toggleAudio');
     this.hudButton(ctx, 1160, 14, 46, 34, '✕', 'quit');
+  }
+
+  togglePause() {
+    if (!this.running) return;
+    this.paused = !this.paused;
+    if (this.paused) this.audio.setSizzle(0);
+    this.audio.click();
+  }
+
+  drawPause(ctx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,4,5,0.62)';
+    ctx.fillRect(0, 0, VIEW.W, VIEW.H);
+    const w = 420;
+    const h = 170;
+    const x = VIEW.W / 2 - w / 2;
+    const y = VIEW.H / 2 - h / 2;
+    panel(ctx, x, y, w, h, { glow: 1 });
+    text(ctx, '已暂停', VIEW.W / 2, y + 52, { size: 30, weight: 800, align: 'center' });
+    text(ctx, '烤盘已经关火，客人也在等', VIEW.W / 2, y + 92, {
+      size: 12, color: PALETTE.muted, align: 'center',
+    });
+    text(ctx, '点击任意位置 / 按 ESC 继续', VIEW.W / 2, y + 124, {
+      size: 13, color: PALETTE.accent, align: 'center',
+    });
+    ctx.restore();
   }
 
   hudButton(ctx, x, y, w, h, label, id) {
@@ -1064,6 +1093,10 @@ export class Game {
   pointerDown(x, y) {
     this.pointer.x = x;
     this.pointer.y = y;
+    if (this.paused) {
+      this.togglePause();
+      return;
+    }
     if (!this.running) return;
     for (let i = this.hits.length - 1; i >= 0; i -= 1) {
       const h = this.hits[i];
@@ -1098,6 +1131,8 @@ export class Game {
       this.clearStack();
     } else if (id === 'toggleAudio') {
       this.audio.setEnabled(!this.audio.enabled);
+    } else if (id === 'pause') {
+      this.togglePause();
     } else if (id === 'quality') {
       this.quality = this.quality > 0.5 ? 0.5 : 1;
       this.flashHint(this.quality > 0.5 ? '画质：高清（含 Bloom）' : '画质：流畅（关闭 Bloom）');
@@ -1111,6 +1146,11 @@ export class Game {
 
   key(code, key) {
     if (!this.running) return false;
+    if (key === 'Escape') {
+      this.togglePause();
+      return true;
+    }
+    if (this.paused) return false;
     const n = Number(key);
     if (n >= 1 && n <= SHELF.length) {
       this.pushLayer(SHELF[n - 1]);

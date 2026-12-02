@@ -170,6 +170,14 @@ window.addEventListener('keydown', (ev) => {
   if (game.key(ev.code, ev.key)) ev.preventDefault();
 });
 
+// 切到后台自动暂停，回来不会因为客人生气而掉声望
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.running && !game.paused) {
+    game.paused = true;
+    game.audio.setSizzle(0);
+  }
+});
+
 /* ------------------------------------------------------------------ 界面 */
 
 function showScreen(id) {
@@ -536,7 +544,7 @@ async function loadBoard(mode) {
     const { rows } = await api.leaderboard(mode, 10);
     list.innerHTML = rows.length
       ? rows.map((r, i) => `
-        <li>
+        <li class="${r.player === store.name ? 'me' : ''}">
           <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
           <span class="name">${escapeHtml(r.player)}<small>第 ${r.day} 天 · ${r.orders} 单</small></span>
           <span class="score">${r.score}</span>
@@ -552,7 +560,7 @@ async function refreshMenuData() {
     const [{ rows }, statsData] = await Promise.all([api.leaderboard('solo', 5), api.stats()]);
     $('#board-preview').innerHTML = rows.length
       ? rows.map((r, i) => `
-        <li>
+        <li class="${r.player === store.name ? 'me' : ''}">
           <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
           <span class="name">${escapeHtml(r.player)}<small>${r.orders} 单</small></span>
           <span class="score">${r.score}</span>

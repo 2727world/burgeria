@@ -32,6 +32,15 @@ if (await page.locator('#modal-tutorial.is-active').count()) {
 await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/02-play.png` });
 
+// 暂停 / 恢复
+await page.keyboard.press('Escape');
+await page.waitForTimeout(400);
+const paused = await page.evaluate(() => window.__burgeria.game.paused);
+await page.screenshot({ path: `${OUT}/02b-paused.png` });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+const resumed = await page.evaluate(() => !window.__burgeria.game.paused);
+
 const box = await page.locator('#gl').boundingBox();
 const click = async (lx, ly) => {
   await page.mouse.click(box.x + (lx / 1280) * box.width, box.y + (ly / 760) * box.height);
@@ -78,6 +87,6 @@ const info = await page.evaluate(() => ({
   screens: [...document.querySelectorAll('.screen.is-active')].map((e) => e.id),
 }));
 
-console.log(JSON.stringify({ info, backToMenu, errors }, null, 2));
+console.log(JSON.stringify({ info, backToMenu, paused, resumed, errors }, null, 2));
 await browser.close();
-process.exit(errors.length || !backToMenu ? 1 : 0);
+process.exit(errors.length || !backToMenu || !paused || !resumed ? 1 : 0);
