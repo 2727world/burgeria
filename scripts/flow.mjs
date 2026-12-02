@@ -27,6 +27,11 @@ await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/10-menu.png` });
 
 await page.click('#btn-solo');
+await page.waitForTimeout(400);
+if (await page.locator('#modal-tutorial.is-active').count()) {
+  await page.screenshot({ path: `${OUT}/09-tutorial.png` });
+  await page.click('#btn-tutorial-ok');
+}
 await page.waitForTimeout(1400);
 await page.screenshot({ path: `${OUT}/11-play.png` });
 

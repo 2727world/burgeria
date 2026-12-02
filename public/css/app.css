@@ -419,6 +419,10 @@ body {
 .steps { margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 2; }
 .steps b { color: var(--ink); }
 
+.tutorial .steps { line-height: 2.1; }
+.tutorial .btns { justify-content: flex-end; margin-top: 14px; }
+.tutorial .tip-line { margin-top: 10px; }
+
 /* ---------------------------------------------------------------- toast / boot */
 
 .toast {

@@ -22,9 +22,14 @@ await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/01-menu.png` });
 
-// 开始营业
+// 开始营业（首次会弹出新手引导）
 await page.click('#btn-solo');
-await page.waitForTimeout(2000);
+await page.waitForTimeout(400);
+if (await page.locator('#modal-tutorial.is-active').count()) {
+  await page.screenshot({ path: `${OUT}/01b-tutorial.png` });
+  await page.click('#btn-tutorial-ok');
+}
+await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/02-play.png` });
 
 const box = await page.locator('#gl').boundingBox();
