@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Burgeria · 3D 场景预览</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0a0708; overflow: hidden; }
+  #host { position: fixed; inset: 0; display: grid; place-items: center; }
+  #host canvas { display: block; width: 1280px; height: 760px; }
+  .bar {
+    position: fixed; left: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 5;
+    font: 13px/1 "Microsoft YaHei", sans-serif;
+  }
+  .bar button {
+    padding: 8px 14px; border-radius: 10px; cursor: pointer;
+    border: 1px solid rgba(255,200,140,0.25); background: rgba(30,20,20,0.85); color: #f7ecdc;
+  }
+  .bar button.on { background: linear-gradient(135deg,#ffcf6b,#ff9a4d); color: #2b1408; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<div class="bar">
+  <button data-view="lobby" class="on">前厅 3D</button>
+  <button data-view="grill">烤盘 3D</button>
+  <button data-decor="1">全家具</button>
+  <button data-patty="1">放两块肉饼</button>
+</div>
+<script type="module">
+import { Scene3d } from './js/scene3d.js';
+
+const host = document.getElementById('host');
+
+const fakeGame = {
+  decor: {},
+  grill: [null, null, null, null],
+  fx: { heat: 0.4 },
+};
+
+const fakeRestaurant = {
+  time: 12,
+  walkers: [],
+  seats: [
+    { table: { x: 300, y: 352, r: 46 }, dirty: 0, taken: null },
+    { table: { x: 452, y: 330, r: 42 }, dirty: 0, taken: null },
+    { table: { x: 330, y: 540, r: 48 }, dirty: 3, taken: null },
+    { table: { x: 140, y: 640, r: 46 }, dirty: 0, taken: null },
+    { table: { x: 300, y: 704, r: 42 }, dirty: 0, taken: null },
+  ],
+};
+
+const KIND = ['#4a86c9', '#8b6bb1', '#57a773', '#2b2f36'];
+for (let i = 0; i < 5; i += 1) {
+  fakeRestaurant.walkers.push({
+    x: 596 + i * 86, y: 616, t: i, dir: 1, stage: 'queue',
+    customer: { colors: [KIND[i % 4], '#3b2a22', '#3b4a63'], tag: '🎒' },
+  });
+}
+
+const scene = new Scene3d(fakeGame);
+host.appendChild(scene.canvas);
+scene.canvas.style.display = 'block';
+scene.canvas.style.width = '1280px';
+scene.canvas.style.height = '760px';
+
+let view = 'lobby';
+function draw() {
+  if (view === 'lobby') {
+    scene.frame({ x: 0, y: 0, w: 1280, h: 760 });
+    scene.syncLobby(fakeRestaurant);
+    scene.renderer.render(scene.lobby, scene.camera);
+  } else {
+    const rect = { x: 330, y: 78, w: 572, h: 258 };
+    scene.frame(rect);
+    scene.syncGrill(fakeGame);
+    scene.renderer.render(scene.grill, scene.camera);
+    scene.canvas.style.width = rect.w + 'px';
+    scene.canvas.style.height = rect.h + 'px';
+  }
+}
+
+document.querySelectorAll('.bar button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.view) {
+      view = btn.dataset.view;
+      document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b === btn));
+      scene.canvas.style.width = view === 'lobby' ? '1280px' : '572px';
+      scene.canvas.style.height = view === 'lobby' ? '760px' : '258px';
+    }
+    if (btn.dataset.decor) {
+      const all = !fakeGame.decor.rug;
+      Object.assign(fakeGame.decor, all
+        ? { rug: 1, plant: 1, jukebox: 1, booth: 1, neon: 1, poster: 1, lamp: 1, plaid: 1, register: 1, window: 1 }
+        : { rug: 0, plant: 0, jukebox: 0, booth: 0, neon: 0, poster: 0, lamp: 0, plaid: 0, register: 0, window: 0 });
+      btn.dataset.decor = all ? '' : '1';
+      btn.classList.toggle('on', all);
+    }
+    if (btn.dataset.patty) {
+      fakeGame.grill[0] = { a: 0.85, b: 0.2, flipped: false };
+      fakeGame.grill[1] = { a: 1.2, b: 0.9, flipped: true };
+      btn.classList.add('on');
+    }
+    draw();
+  });
+});
+
+// 轻微动起来，方便看阴影和翻面
+let t = 0;
+function loop() {
+  t += 0.016;
+  fakeRestaurant.time = 12 + t;
+  fakeRestaurant.walkers.forEach((w, i) => { w.t = t + i * 0.3; });
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+window.__preview = { scene, fakeGame, fakeRestaurant };
+</script>
+</body>
+</html>

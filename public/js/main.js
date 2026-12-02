@@ -67,6 +67,9 @@ const store = {
 
 let stage;
 let lastFrame = performance.now();
+/** 3D 帧率监测：设备实在跑不动就自动退回手绘 */
+const perf = { ema: 60, warmup: 6, forced: new URLSearchParams(location.search).has('gpu') };
+let downgraded = false;
 let currentMode = 'solo';
 let botTimer = null;
 let matchOrders = null;
@@ -134,6 +137,7 @@ function resize() {
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  watchPerf(dt);
 
   game.update(dt);
   if (stage.quality !== game.quality) {
@@ -160,6 +164,22 @@ function frame(now) {
   });
 
   requestAnimationFrame(frame);
+}
+
+/** 3D 场景吃显卡：连续掉帧就自动切回 Canvas2D（可用 ?gpu=1 强制保留） */
+function watchPerf(dt) {
+  if (downgraded || perf.forced || !game.running || game.paused) return;
+  if (!game.use3d || !game.scene3d || dt <= 0) return;
+  const fps = 1 / dt;
+  perf.ema = perf.ema * 0.92 + fps * 0.08;
+  perf.warmup -= dt;
+  if (perf.warmup > 0) return;
+  if (perf.ema < 20) {
+    downgraded = true;
+    game.use3d = false;
+    localStorage.setItem('burgeria.3d', 'off');
+    toast('这台设备跑 3D 有点吃力，已切回手绘模式（右上角可再切回来）');
+  }
 }
 
 /* ------------------------------------------------------------------ 输入 */

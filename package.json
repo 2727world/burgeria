@@ -17,6 +17,7 @@
     "shots": "node scripts/shots.mjs"
   },
   "dependencies": {
+    "three": "^0.170.0",
     "ws": "^8.23.1"
   },
   "engines": {

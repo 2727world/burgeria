@@ -364,6 +364,12 @@ export class Restaurant {
 
   render(ctx, hits) {
     this.hits = hits;
+    this.lastHits = hits;
+
+    if (this.game.is3d() && this.game.scene3d) {
+      this.render3d(ctx, hits);
+      return;
+    }
 
     // 房间背景是静态的，缓存到离屏画布，避免每帧重复画几十个渐变
     const key = ['poster', 'neon', 'lamp', 'window'].map((k) => (this.game.decor?.[k] ? 1 : 0)).join('');
@@ -392,13 +398,8 @@ export class Restaurant {
           if (dirty) this.drawDirty(ctx, t);
         },
       });
-      if (dirty) {
-        hits.push({
-          id: 'r:clean', index: ti,
-          x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8,
-        });
-      }
     });
+    this.registerTableHits(hits);
     if (owned.plant) items.push({ y: 330, fn: () => drawDecor(ctx, 'plant', 884, 330, 0.92) });
     if (owned.jukebox) items.push({ y: 320, fn: () => drawDecor(ctx, 'jukebox', 505, 320, 0.86) });
     if (owned.booth) items.push({ y: 316, fn: () => drawDecor(ctx, 'booth', 636, 316, 0.95) });
@@ -414,6 +415,29 @@ export class Restaurant {
     this.drawControls(ctx, hits);
     this.drawNotice(ctx);
     if (this.shopOpen) this.drawShop(ctx, hits);
+  }
+
+  /** 3D 分支：房间、桌椅、家具、顾客都由 three.js 画，这里只补交互层 */
+  render3d(ctx, hits) {
+    this.game.scene3d.renderLobby(ctx, this);
+    for (const w of this.walkers) this.drawWalkerEntity(ctx, w, true);
+    this.registerTableHits(hits);
+    this.drawQueueHints(ctx);
+    this.drawControls(ctx, hits);
+    this.drawNotice(ctx);
+    if (this.shopOpen) this.drawShop(ctx, hits);
+  }
+
+  /** 脏桌的点击热区（3D / 2D 共用） */
+  registerTableHits(hits) {
+    TABLES.forEach((t, ti) => {
+      const dirty = this.seats.some((s) => s.table === t && s.dirty > 0);
+      if (!dirty) return;
+      hits.push({
+        id: 'r:clean', index: ti,
+        x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8,
+      });
+    });
   }
 
   drawClockHands(ctx) {
@@ -979,23 +1003,25 @@ export class Restaurant {
     if (this.game.decor?.register) drawDecor(ctx, 'register', c.x + c.w - 176, c.y + 26, 0.88);
   }
 
-  drawWalkerEntity(ctx, w) {
+  drawWalkerEntity(ctx, w, overlayOnly = false) {
     const sitting = w.stage === 'eat';
     const walking = w.stage === 'enter' || w.stage === 'toSeat' || w.stage === 'leave'
       || dist(w.x, w.y, w.tx, w.ty) > 3;
     const scale = sitting ? 0.94 : 1;
-    ctx.save();
-    if (sitting) ctx.globalAlpha = 0.99;
-    drawWalker(ctx, w.customer, w.x, w.y, {
-      t: w.t,
-      dir: w.dir,
-      scale,
-      mood: w.mood,
-      walking,
-      sitting,
-      carrying: w.carrying,
-    });
-    ctx.restore();
+    if (!overlayOnly) {
+      ctx.save();
+      if (sitting) ctx.globalAlpha = 0.99;
+      drawWalker(ctx, w.customer, w.x, w.y, {
+        t: w.t,
+        dir: w.dir,
+        scale,
+        mood: w.mood,
+        walking,
+        sitting,
+        carrying: w.carrying,
+      });
+      ctx.restore();
+    }
 
     // 点单气泡：堂食挂在头顶上方，外带贴在头顶（左侧是窗口和桌子，没有空间拉高）
     if (w.stage === 'ordering' && w.order) {

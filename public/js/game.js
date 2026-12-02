@@ -10,6 +10,7 @@ import {
 } from './art.js';
 import { Restaurant } from './restaurant.js';
 import { DECOR_BY_ID, decorEffects, setProgress } from './decor.js';
+import { Scene3d } from './scene3d.js';
 
 export const VIEW = { W: 1280, H: 760 };
 
@@ -95,6 +96,9 @@ export class Game {
     this.elapsed = 0;
     this.upgrades = { fastGrill: false, warmLamp: false, secretSauce: false };
     this.duel = null;
+    this.use3d = localStorage.getItem('burgeria.3d') !== 'off';
+    this.scene3d = null;
+    this.spectators = 0;
     this.lastResult = null;
     this.hint = '';
     this.hintLife = 0;
@@ -680,10 +684,11 @@ export class Game {
         Math.cos(this.time * 53) * shakeAmp
       );
     }
-    this.drawHud(ctx);
+    // 房间/厨房先画（3D 时会整屏覆盖），小票与 HUD 叠在上面
     if (this.view === 'lobby') {
-      this.drawTickets(ctx, { x: 962, y: 78, w: 300, h: 664 });
       this.restaurant.render(ctx, this.hits);
+      this.drawTickets(ctx, { x: 962, y: 78, w: 300, h: 664 });
+      this.drawHud(ctx);
       this.drawParticles(ctx);
       this.drawEffects(ctx);
     } else {
@@ -692,6 +697,7 @@ export class Game {
       this.drawTray(ctx);
       this.drawAssembly(ctx);
       this.drawSide(ctx);
+      this.drawHud(ctx);
       this.drawParticles(ctx);
       this.drawEffects(ctx);
     }
@@ -754,6 +760,7 @@ export class Game {
     this.hudButton(ctx, 1030, 14, 58, 34, this.quality > 0.5 ? '高清' : '流畅', 'quality');
     this.hudButton(ctx, 1094, 14, 44, 34, this.audio.enabled ? '🔊' : '🔇', 'toggleAudio');
     this.hudButton(ctx, 1144, 14, 44, 34, '✕', 'quit');
+    this.hudButton(ctx, 1196, 14, 62, 34, this.is3d() ? '3D' : '2D', 'toggle3d', this.is3d());
   }
 
   togglePause() {
@@ -782,12 +789,14 @@ export class Game {
     ctx.restore();
   }
 
-  hudButton(ctx, x, y, w, h, label, id) {
+  hudButton(ctx, x, y, w, h, label, id, active = false) {
     const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
     roundRect(ctx, x, y, w, h, 10);
-    ctx.fillStyle = hover ? 'rgba(255,180,90,0.22)' : 'rgba(255,255,255,0.06)';
+    ctx.fillStyle = active
+      ? 'rgba(255,179,71,0.26)'
+      : hover ? 'rgba(255,180,90,0.22)' : 'rgba(255,255,255,0.06)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,200,140,0.18)';
+    ctx.strokeStyle = active ? 'rgba(255,200,140,0.55)' : 'rgba(255,200,140,0.18)';
     ctx.stroke();
     text(ctx, label, x + w / 2, y + h / 2 + 1, { size: 15, align: 'center' });
     this.hits.push({ id, x, y, w, h });
@@ -909,13 +918,42 @@ export class Game {
     });
   }
 
+  /** 是否走 three.js 渲染（失败自动回退 2D） */
+  is3d() {
+    if (!this.use3d) return false;
+    if (this.scene3d) return true;
+    try {
+      this.scene3d = new Scene3d(this);
+      return true;
+    } catch (err) {
+      console.warn('[3d] 初始化失败，回退 2D：', err.message);
+      this.use3d = false;
+      return false;
+    }
+  }
+
+  toggle3d() {
+    this.use3d = !this.use3d;
+    localStorage.setItem('burgeria.3d', this.use3d ? 'on' : 'off');
+    if (this.use3d) this.is3d();
+    this.flashHint(this.use3d ? '场景：three.js 三维网格' : '场景：Canvas2D 手绘');
+    this.audio.click();
+  }
+
+  /** 烤位中心：3D 模式下由三维投影反推，让标签与热区贴着肉饼 */
+  slotPos(i) {
+    if (this.is3d()) return this.scene3d.grillSlotPos(i);
+    return { x: this.slotX(i), y: L.plate.y + 112 };
+  }
+
   drawGrill(ctx) {
     const p = L.grill;
+    const pl = L.plate;
+    const use3d = this.is3d();
     panel(ctx, p.x, p.y, p.w, p.h);
     text(ctx, '烤台', p.x + 18, p.y + 24, { size: 15, weight: 700 });
     text(ctx, '点击下饼 · 再点翻面 · 再三点击出餐', p.x + 62, p.y + 24, { size: 11, color: PALETTE.muted });
 
-    const pl = L.plate;
     // 烤盘下方的热辐射（会被 Bloom 拾取，形成辉光）
     const heatGlow = ctx.createRadialGradient(
       pl.x + pl.w / 2, pl.y + pl.h * 0.9, 20,
@@ -926,66 +964,93 @@ export class Game {
     ctx.fillStyle = heatGlow;
     ctx.fillRect(p.x, p.y, p.w, p.h);
 
-    roundRect(ctx, pl.x, pl.y, pl.w, pl.h, 16);
-    const g = ctx.createLinearGradient(0, pl.y, 0, pl.y + pl.h);
-    g.addColorStop(0, 'rgba(52,38,34,0.95)');
-    g.addColorStop(1, 'rgba(28,20,18,0.98)');
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,150,70,0.22)';
-    ctx.stroke();
-
-    // 加热丝
-    ctx.save();
-    ctx.globalAlpha = 0.16;
-    ctx.strokeStyle = '#ff5d16';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 6; i += 1) {
-      const y = pl.y + 12 + i * 10;
-      ctx.beginPath();
-      ctx.moveTo(pl.x + 20, y);
-      for (let k = 0; k < 12; k += 1) {
-        ctx.lineTo(pl.x + 20 + k * 42, y + (k % 2 ? 4 : -4));
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    for (let i = 0; i < GRILL_SLOTS; i += 1) {
-      const cx = this.slotX(i);
-      const cy = pl.y + 112;
-      const patty = this.grill[i];
-      const hover = this.inRect(this.pointer.x, this.pointer.y, cx - 44, cy - 44, 88, 88) ||
-        (patty && Math.hypot(this.pointer.x - cx, (this.pointer.y - cy) / 0.5) < 50);
-
-      // 烤位
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 46, 22, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    if (use3d) {
+      // 真实网格：金属盘 + 加热丝 + 可翻面的肉饼
+      this.scene3d.renderGrill(ctx, this, pl);
+      const vg = ctx.createRadialGradient(
+        pl.x + pl.w / 2, pl.y + pl.h / 2, pl.h * 0.3,
+        pl.x + pl.w / 2, pl.y + pl.h / 2, pl.w * 0.72
+      );
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(12,7,8,0.6)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(pl.x, pl.y, pl.w, pl.h);
+    } else {
+      roundRect(ctx, pl.x, pl.y, pl.w, pl.h, 16);
+      const g = ctx.createLinearGradient(0, pl.y, 0, pl.y + pl.h);
+      g.addColorStop(0, 'rgba(52,38,34,0.95)');
+      g.addColorStop(1, 'rgba(28,20,18,0.98)');
+      ctx.fillStyle = g;
       ctx.fill();
-      ctx.strokeStyle = hover ? 'rgba(255,190,110,0.7)' : 'rgba(255,255,255,0.10)';
-      ctx.lineWidth = hover ? 2 : 1.5;
+      ctx.strokeStyle = 'rgba(255,150,70,0.22)';
       ctx.stroke();
-      // 烤网纹路
-      ctx.globalAlpha = 0.18;
-      ctx.strokeStyle = '#ffb98a';
-      ctx.lineWidth = 1.5;
-      for (let k = -1; k <= 1; k += 1) {
+
+      // 加热丝
+      ctx.save();
+      ctx.globalAlpha = 0.16;
+      ctx.strokeStyle = '#ff5d16';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i += 1) {
+        const y = pl.y + 12 + i * 10;
         ctx.beginPath();
-        ctx.moveTo(cx - 34, cy + k * 9);
-        ctx.lineTo(cx + 34, cy + k * 9);
+        ctx.moveTo(pl.x + 20, y);
+        for (let k = 0; k < 12; k += 1) {
+          ctx.lineTo(pl.x + 20 + k * 42, y + (k % 2 ? 4 : -4));
+        }
         ctx.stroke();
       }
       ctx.restore();
 
+      for (let i = 0; i < GRILL_SLOTS; i += 1) {
+        const cx = this.slotX(i);
+        const cy = pl.y + 112;
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 46, 22, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.globalAlpha = 0.18;
+        ctx.strokeStyle = '#ffb98a';
+        ctx.lineWidth = 1.5;
+        for (let k = -1; k <= 1; k += 1) {
+          ctx.beginPath();
+          ctx.moveTo(cx - 34, cy + k * 9);
+          ctx.lineTo(cx + 34, cy + k * 9);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 烤位标签与热区：两种模式共用，位置由 slotPos 决定
+    for (let i = 0; i < GRILL_SLOTS; i += 1) {
+      const { x: cx, y: cy } = this.slotPos(i);
+      const patty = this.grill[i];
+      const hover = this.inRect(this.pointer.x, this.pointer.y, cx - 44, cy - 44, 88, 88) ||
+        (patty && Math.hypot(this.pointer.x - cx, (this.pointer.y - cy) / 0.5) < 50);
+
+      if (use3d && hover) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 44, 24, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,200,120,0.55)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (!patty) {
         text(ctx, '空位', cx, cy + 2, { size: 11, color: 'rgba(200,180,160,0.35)', align: 'center' });
       } else {
-        const cook = patty.flipped ? patty.b : patty.a;
-        drawPatty(ctx, cx, cy, 40, { cook, flipped: patty.flipped });
+        if (!use3d) {
+          const cook = patty.flipped ? patty.b : patty.a;
+          drawPatty(ctx, cx, cy, 40, { cook, flipped: patty.flipped });
+        }
         const info = donenessLabel(patty.flipped ? Math.min(patty.a, patty.b) : patty.a);
-        text(ctx, info.label, cx, cy - 34, { size: 13, color: info.color, align: 'center', weight: 700 });
+        text(ctx, info.label, cx, cy - 38, { size: 13, color: info.color, align: 'center', weight: 700 });
 
         // 双面熟度弧
         ctx.save();
@@ -1012,7 +1077,7 @@ export class Game {
 
         const q = this.pattyQuality(patty);
         if (patty.flipped && q > 0.55) {
-          text(ctx, '熟了，点它出餐', cx, cy + 40, { size: 10, color: 'rgba(180,255,200,0.65)', align: 'center' });
+          text(ctx, '熟了，点它出餐', cx, cy + 44, { size: 10, color: 'rgba(180,255,200,0.65)', align: 'center' });
         }
       }
 
@@ -1368,6 +1433,8 @@ export class Game {
       this.audio.setEnabled(!this.audio.enabled);
     } else if (id === 'pause') {
       this.togglePause();
+    } else if (id === 'toggle3d') {
+      this.toggle3d();
     } else if (id === 'quality') {
       this.quality = this.quality > 0.5 ? 0.5 : 1;
       this.flashHint(this.quality > 0.5 ? '画质：高清（含 Bloom）' : '画质：流畅（关闭 Bloom）');
