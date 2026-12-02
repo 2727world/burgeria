@@ -27,6 +27,20 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+/** 极简令牌桶：防止有人刷榜单 */
+const buckets = new Map();
+function allow(ip, limit, windowMs) {
+  const now = Date.now();
+  const bucket = buckets.get(ip);
+  if (!bucket || now > bucket.reset) {
+    buckets.set(ip, { count: 1, reset: now + windowMs });
+    if (buckets.size > 5000) buckets.clear();
+    return true;
+  }
+  bucket.count += 1;
+  return bucket.count <= limit;
+}
+
 function sendJSON(res, code, data) {
   const body = JSON.stringify(data);
   res.writeHead(code, {
@@ -120,6 +134,10 @@ export async function createServer() {
       }
 
       if (path === '/api/runs' && req.method === 'POST') {
+        const ip = req.socket.remoteAddress || 'unknown';
+        if (!allow(ip, 30, 60_000)) {
+          return sendJSON(res, 429, { ok: false, error: '提交太频繁，休息一下' });
+        }
         const body = await readBody(req);
         return sendJSON(res, 201, { ok: true, ...addRun(body) });
       }

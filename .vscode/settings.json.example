@@ -1,0 +1,15 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "editor.tabSize": 2,
+  "editor.formatOnSave": false,
+  "files.exclude": {
+    "**/node_modules": true,
+    "shots": true
+  },
+  "search.exclude": {
+    "node_modules": true,
+    "shots": true,
+    "package-lock.json": true
+  }
+}

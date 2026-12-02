@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 语法检查
+        run: npm run check
+
+      - name: 安装无头浏览器
+        run: npx playwright install --with-deps chromium
+
+      - name: 启动服务
+        run: |
+          node server/index.js &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:5173/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://localhost:5173/api/health
+
+      - name: 冒烟测试
+        run: npm test
+
+      - name: 联机与结算回归
+        run: npm run test:flow
+
+      - name: 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots/
+          if-no-files-found: ignore
