@@ -6,7 +6,7 @@ import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF, unlockedShelf } fro
 import { dayXp, gainXp, levelPerks, levelProgress, serveXp, titleOf, xpNeed } from './shared/progress.js';
 import {
   PALETTE, roundRect, panel, text, drawLayer, drawMiniBurger, drawIcon,
-  drawPatty, drawCustomer, layerName,
+  drawIngredientChip, drawPatty, drawCustomer, layerName,
 } from './art.js';
 import { Restaurant } from './restaurant.js';
 import { DECOR_BY_ID, decorEffects, setProgress } from './decor.js';
@@ -381,6 +381,29 @@ export class Game {
 
   /* ------------------------------------------------------------ 装配 */
 
+  /** 小票要求与当前堆叠的第一处不符；前缀全对时返回「下一层」的索引 */
+  firstMismatch() {
+    const order = this.activeOrder;
+    if (!order) return -1;
+    const need = stackOf(order.recipe);
+    for (let i = 0; i < Math.max(need.length, this.stack.length); i += 1) {
+      if (need[i] !== this.stack[i]?.type) return i;
+    }
+    return need.length;
+  }
+
+  /** 当前订单每种食材「要几片 / 已放几片」，配料台的角标用它 */
+  needCounts() {
+    const order = this.activeOrder;
+    const need = {};
+    if (order) {
+      for (const t of stackOf(order.recipe)) need[t] = (need[t] || 0) + 1;
+    }
+    const got = {};
+    for (const l of this.stack) got[l.type] = (got[l.type] || 0) + 1;
+    return { need, got };
+  }
+
   pushLayer(type, extra = {}) {
     if (this.stack.length >= MAX_STACK) {
       this.flashHint('汉堡太高了');
@@ -426,7 +449,7 @@ export class Game {
     const match = lcsLength(need, got) / Math.max(need.length, got.length, 1);
     const patties = this.stack.filter((l) => l.type === 'patty');
     const pattyQ = patties.length ? patties.reduce((s, p) => s + (p.quality ?? 0), 0) / patties.length : 0;
-    const timeRatio = clamp(order.patienceLeft / order.maxPatience, 0, 1);
+    const timeRatio = clamp((order.patienceLeft ?? order.patience ?? 0) / (order.maxPatience || order.patience || 1), 0, 1);
 
     const seqScore = exact ? 56 : 56 * Math.pow(match, 1.7);
     const pattyScore = 26 * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
@@ -563,7 +586,8 @@ export class Game {
     for (const order of [...this.queue]) {
       if (order.state !== 'waiting') continue;
       order.patienceLeft -= dt * 1000;
-      const ratio = order.patienceLeft / order.maxPatience;
+      const maxP = order.maxPatience || order.patience || 1;
+      const ratio = (order.patienceLeft ?? maxP) / maxP;
       order.mood = clamp(ratio, 0, 1);
       if (order.patienceLeft <= 0) this.customerLeave(order);
     }
@@ -872,9 +896,11 @@ export class Game {
 
     this.queue.forEach((order, i) => {
       const x = p.x + 10;
-      const y = p.y + 42 + i * 158;
+      // 卡片从 146 长到 178：食材序列要两行，146 那点高度塞不下又不许和头像/汉堡打架。
+      // MAX_QUEUE 是 3，42 + 2*186 + 178 = 592 < 664，放得下。
+      const y = p.y + 42 + i * 186;
       const w = p.w - 20;
-      const h = 146;
+      const h = 178;
       const active = i === this.selected;
       const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
 
@@ -887,27 +913,58 @@ export class Game {
       ctx.lineWidth = 1;
 
       // 顾客
-      drawCustomer(ctx, order.customer, x + 40, y + 46, 24, order.mood);
-      text(ctx, order.customer.name, x + 74, y + 28, { size: 14, weight: 600 });
+      drawCustomer(ctx, order.customer, x + 38, y + 36, 22, order.mood);
+      text(ctx, order.customer.name, x + 70, y + 26, { size: 14, weight: 600 });
       if (order.takeaway) {
-        roundRect(ctx, x + 74 + 8 + order.customer.name.length * 15, y + 16, 40, 16, 8);
+        roundRect(ctx, x + 70 + 8 + order.customer.name.length * 15, y + 14, 40, 16, 8);
         ctx.fillStyle = 'rgba(120,190,255,0.18)';
         ctx.fill();
-        text(ctx, '外带', x + 74 + 28 + order.customer.name.length * 15, y + 28, {
+        text(ctx, '外带', x + 70 + 28 + order.customer.name.length * 15, y + 26, {
           size: 10, color: '#9fdcff', align: 'center',
         });
       }
-      text(ctx, `#${order.index + 1}`, x + w - 12, y + 24, { size: 12, color: PALETTE.muted, align: 'right' });
+      text(ctx, `#${order.index + 1}`, x + w - 12, y + 22, { size: 12, color: PALETTE.muted, align: 'right' });
+      text(ctx, `${order.recipe.length - 2} 层`, x + w - 12, y + 40, { size: 10, color: 'rgba(173,156,139,0.7)', align: 'right' });
 
       // 耐心
-      const ratio = clamp(order.patienceLeft / order.maxPatience, 0, 1);
+      const ratio = clamp((order.patienceLeft ?? order.patience ?? 0) / (order.maxPatience || order.patience || 1), 0, 1);
       const col = ratio > 0.55 ? PALETTE.good : ratio > 0.28 ? PALETTE.gold : PALETTE.bad;
-      this.progressBar(ctx, x + 74, y + 40, 96, 7, ratio, col);
+      this.progressBar(ctx, x + 70, y + 38, 96, 7, ratio, col);
 
-      // 迷你汉堡
-      const mbCx = x + w - 52;
-      drawMiniBurger(ctx, order.recipe, mbCx, y + h - 14, 78, 8);
-      text(ctx, `${order.recipe.length - 2} 层`, mbCx, y + h - 8, { size: 10, color: PALETTE.muted, align: 'center' });
+      // 食材序列：第几层放什么，一格一层，图标 + 序号
+      // 原本这里画的是迷你汉堡，但层高只有 6~8px：生菜/酸黄瓜/墨西哥椒全是绿的，
+      // 芝士/菠萝/煎蛋全是黄白的，叠在 60px 高的剖面里根本认不出来。
+      // 现在改成把每层摊开成一张卡（图标 + 序号），顺序与种类一眼可读。
+      const seq = stackOf(order.recipe);
+      const chipS = 28;
+      const chipGap = 3;
+      const chipCols = 7;
+      const gx = x + 14;
+      const gy = y + 86;
+      const step = active ? this.firstMismatch() : -1;
+      seq.forEach((t, k) => {
+        const cc = k % chipCols;
+        const cr = Math.floor(k / chipCols);
+        if (cr > 1) return;
+        const cxp = gx + cc * (chipS + chipGap) + chipS / 2;
+        const cyp = gy + cr * 36;
+        const mine = this.stack[k];
+        const state = !active ? undefined
+          : mine ? (mine.type === t ? 'done' : 'wrong')
+            : k === step ? 'current' : undefined;
+        drawIngredientChip(ctx, t, cxp, cyp, chipS, { state });
+        text(ctx, String(k + 1), cxp, cyp + chipS / 2 + 9, {
+          size: 9, align: 'center',
+          color: state === 'done' ? 'rgba(110,231,168,0.9)'
+            : state === 'current' ? PALETTE.accent
+              : 'rgba(200,185,170,0.55)',
+        });
+      });
+      if (seq.length > chipCols * 2) {
+        text(ctx, `+${seq.length - chipCols * 2}`, x + 14 + chipCols * (chipS + chipGap), gy + 36, {
+          size: 11, color: PALETTE.muted,
+        });
+      }
 
       // 标签
       text(ctx, active ? '正在制作' : '点击接单', x + 12, y + h - 14, {
@@ -1155,9 +1212,9 @@ export class Game {
     ctx.strokeStyle = 'rgba(255,190,120,0.13)';
     ctx.stroke();
 
-    const cx = b.x + 200;
+    const cx = b.x + 148;
     const baseY = b.y + b.h - 26;
-    const layerW = 224;
+    const layerW = 196;
     const lh = this.stack.length > 8 ? 16 : 19;
 
     if (!this.stack.length) {
@@ -1182,8 +1239,8 @@ export class Game {
           cook: layer.cook ?? 0.85,
           seeds: null,
         });
-        // 序号
-        text(ctx, String(i + 1), cx - layerW / 2 - 12, y - lh / 2, {
+        // 层号：留出虚线尺的位置，别和虚线粘在一起
+        text(ctx, String(i + 1), cx - layerW / 2 - 26, y - lh / 2, {
           size: 10, color: 'rgba(255,255,255,0.28)', align: 'right',
         });
         y -= lh - 1;
@@ -1193,7 +1250,7 @@ export class Game {
       ctx.globalAlpha = 0.55;
       drawLayer(ctx, 'bun_top', cx, y + 4, layerW, lh * 1.2);
       ctx.restore();
-      text(ctx, '顶堡', cx + layerW / 2 + 14, y - 2, { size: 10, color: 'rgba(255,255,255,0.3)' });
+      text(ctx, '顶堡', cx + layerW / 2 + 22, y - 4, { size: 10, color: 'rgba(255,255,255,0.3)' });
     }
 
     // 层高尺
@@ -1211,28 +1268,64 @@ export class Game {
     this.smallButton(ctx, p.x + p.w - 168, p.y + 6, 72, 28, '撤销', 'undo');
     this.smallButton(ctx, p.x + p.w - 88, p.y + 6, 72, 28, '清空', 'clear');
 
-    // 目标对比
+    // 目标对比：一整条「步骤轨道」，当前该放的那层高亮
     const order = this.activeOrder;
     if (order) {
       const need = stackOf(order.recipe);
       const got = this.stack.map((l) => l.type);
-      let firstErr = -1;
-      for (let i = 0; i < Math.max(need.length, got.length); i += 1) {
-        if (need[i] !== got[i]) {
-          firstErr = i;
-          break;
-        }
-      }
-      const panelX = b.x + 400;
-      text(ctx, '小票要求', panelX, b.y + 26, { size: 12, color: PALETTE.muted });
-      let ny = b.y + 48;
+      const step = this.firstMismatch();
+      const done = step >= need.length && this.stack.length === need.length;
+
+      const panelX = b.x + 312;
+      const listTop = b.y + 42;
+      const listH = b.h - 52;
+      const rowH = Math.min(19, listH / Math.max(need.length, 1));
+
+      // 顶部一句话说清「现在该放什么」
+      roundRect(ctx, panelX, b.y + 10, b.w - 312 - 6, 24, 8);
+      ctx.fillStyle = done ? 'rgba(110,231,168,0.14)' : 'rgba(255,180,90,0.13)';
+      ctx.fill();
+      ctx.strokeStyle = done ? 'rgba(110,231,168,0.45)' : 'rgba(255,190,110,0.4)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      const extra = this.stack.length > need.length;
+      const wrongAt = step < Math.min(need.length, this.stack.length) ? step : -1;
+      const tip = done ? '配料齐了，点右下角出餐'
+        : extra ? `多放了 ${this.stack.length - need.length} 层，撤销一下`
+          : wrongAt >= 0 ? `第 ${wrongAt + 1} 层放错了：应该是${layerName(need[wrongAt])}`
+            : `下一层 ${step + 1}/${need.length}：${layerName(need[step])}`;
+      text(ctx, tip, panelX + 10, b.y + 23, {
+        size: 12, weight: 700,
+        color: done ? PALETTE.good : extra || wrongAt >= 0 ? PALETTE.bad : '#ffd9a0',
+      });
+
       need.forEach((t, i) => {
-        const ok = got[i] === t;
-        const bad = firstErr === i;
-        const col = ok ? 'rgba(160,235,190,0.9)' : bad ? PALETTE.bad : 'rgba(220,205,190,0.6)';
-        text(ctx, `${i + 1}. ${layerName(t)}`, panelX, ny, { size: 12, color: col });
-        if (ok) text(ctx, '✓', panelX + 118, ny, { size: 12, color: PALETTE.good });
-        ny += 18;
+        const mine = got[i];
+        const ok = mine === t;
+        // 已经叠到这一层却放错了 → 打叉；还没叠到 → 高亮成「该放这个」
+        const wrong = !ok && i < this.stack.length;
+        const cur = !ok && i >= this.stack.length && i === step;
+        const rowY = listTop + i * rowH + rowH / 2;
+        if (cur) {
+          // 当前该放的一行：底色 + 左侧竖条，扫一眼就能定位
+          roundRect(ctx, panelX - 4, rowY - rowH / 2 + 1, b.w - 312 + 4, rowH - 2, 6);
+          ctx.fillStyle = 'rgba(255,180,90,0.16)';
+          ctx.fill();
+        }
+        const iconSize = Math.min(18, rowH - 2);
+        drawIngredientChip(ctx, t, panelX + 9, rowY, iconSize, {
+          state: ok ? 'done' : wrong ? 'wrong' : cur ? 'current' : undefined,
+        });
+        text(ctx, `${i + 1}`, panelX + 28, rowY + 1, {
+          size: 10, align: 'right',
+          color: ok ? 'rgba(110,231,168,0.85)' : cur ? PALETTE.accent : 'rgba(255,255,255,0.32)',
+        });
+        text(ctx, layerName(t), panelX + 36, rowY + 1, {
+          size: 12, weight: cur ? 700 : 500,
+          color: ok ? 'rgba(160,235,190,0.9)' : wrong ? PALETTE.bad : cur ? '#ffe0b8' : 'rgba(220,205,190,0.68)',
+        });
+        if (ok) text(ctx, '✓', panelX + 150, rowY + 1, { size: 12, color: PALETTE.good });
+        else if (wrong) text(ctx, '✗', panelX + 150, rowY + 1, { size: 12, color: PALETTE.bad });
       });
     }
   }
@@ -1250,18 +1343,25 @@ export class Game {
     const btnW = (p.w - 28 - gap * (cols - 1)) / cols;
     const btnH = cols === 3 ? 64 : 72;
     const rows = Math.ceil(items.length / cols);
+    const { need, got } = this.needCounts();
     items.forEach((type, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
       const x = p.x + 14 + col * (btnW + gap);
       const y = p.y + 44 + row * (btnH + gap);
-      this.shelfButton(ctx, x, y, btnW, btnH, type, `shelf:${type}`, { compact: cols === 3 });
+      this.shelfButton(ctx, x, y, btnW, btnH, type, `shelf:${type}`, {
+        compact: cols === 3,
+        need: need[type] || 0,
+        got: got[type] || 0,
+      });
     });
 
     // 生肉饼
     const rawY = p.y + 44 + rows * (btnH + gap) + 2;
     this.shelfButton(ctx, p.x + 14, rawY, p.w - 28, 58, 'patty', 'rawPatty', {
       label: '生肉饼 → 烤台', sub: '空格键',
+      need: this.activeOrder?.pattyCount || 0,
+      got: this.tray.length,
     });
 
     // 当前订单信息
@@ -1274,10 +1374,10 @@ export class Game {
     const order = this.activeOrder;
     if (order) {
       text(ctx, `当前 #${order.index + 1} · ${order.customer.name}`, p.x + 28, infoY + 22, { size: 12, weight: 600 });
-      const ratio = clamp(order.patienceLeft / order.maxPatience, 0, 1);
+      const ratio = clamp((order.patienceLeft ?? order.patience ?? 0) / (order.maxPatience || order.patience || 1), 0, 1);
       this.progressBar(ctx, p.x + 28, infoY + 42, p.w - 84, 8, ratio,
         ratio > 0.5 ? PALETTE.good : ratio > 0.25 ? PALETTE.gold : PALETTE.bad);
-      text(ctx, `${Math.ceil(order.patienceLeft / 1000)}s`, p.x + p.w - 24, infoY + 46, {
+      text(ctx, `${Math.ceil((order.patienceLeft ?? 0) / 1000)}s`, p.x + p.w - 24, infoY + 46, {
         size: 12, color: PALETTE.muted, align: 'right',
       });
       const patties = this.stack.filter((l) => l.type === 'patty').length;
@@ -1294,14 +1394,23 @@ export class Game {
 
   shelfButton(ctx, x, y, w, h, type, id, opts = {}) {
     const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
+    const need = opts.need || 0;
+    const got = opts.got || 0;
+    const left = Math.max(0, need - got);
+    const enough = need > 0 && left === 0;
+    const unnecessary = need === 0;
+
+    // 已经放够的配料整体压暗，视线自然会落到「还差的那几个」上
+    ctx.save();
+    if (enough) ctx.globalAlpha = 0.55;
     roundRect(ctx, x, y, w, h, 12);
     const g = ctx.createLinearGradient(x, y, x, y + h);
     g.addColorStop(0, hover ? 'rgba(255,190,110,0.20)' : 'rgba(255,255,255,0.055)');
     g.addColorStop(1, hover ? 'rgba(255,140,60,0.10)' : 'rgba(255,255,255,0.025)');
     ctx.fillStyle = g;
     ctx.fill();
-    ctx.strokeStyle = hover ? 'rgba(255,190,110,0.55)' : 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = hover ? 2 : 1;
+    ctx.strokeStyle = left > 0 ? 'rgba(255,190,110,0.42)' : hover ? 'rgba(255,190,110,0.55)' : 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = left > 0 ? 1.6 : hover ? 2 : 1;
     ctx.stroke();
     ctx.lineWidth = 1;
 
@@ -1313,6 +1422,27 @@ export class Game {
       drawIcon(ctx, type, x + 30, y + h / 2, 34);
       text(ctx, label, x + 56, y + h / 2 - (opts.sub ? 8 : 0), { size: 13, weight: 600 });
       if (opts.sub) text(ctx, opts.sub, x + 56, y + h / 2 + 12, { size: 10, color: PALETTE.muted });
+    }
+    ctx.restore();
+
+    // 数量角标：「这张单还要几片」，比任何文字说明都直接
+    if (need > 0) {
+      const pillW = enough ? 26 : 32;
+      const pillH = 17;
+      const px = x + w - pillW - 6;
+      const py = y + 6;
+      roundRect(ctx, px, py, pillW, pillH, pillH / 2);
+      ctx.fillStyle = enough ? 'rgba(110,231,168,0.2)' : 'rgba(255,140,60,0.9)';
+      ctx.fill();
+      ctx.strokeStyle = enough ? 'rgba(110,231,168,0.5)' : 'rgba(255,210,150,0.55)';
+      ctx.stroke();
+      text(ctx, enough ? '✓' : `×${left}`, px + pillW / 2, py + pillH / 2 + 0.5, {
+        size: enough ? 12 : 11, weight: 800, align: 'center',
+        color: enough ? PALETTE.good : '#301605',
+      });
+    } else if (unnecessary && opts.need !== undefined) {
+      // 这张单用不到：给个极淡的标记，免得以为是坏掉的按钮
+      text(ctx, '—', x + w - 14, y + 18, { size: 11, color: 'rgba(255,255,255,0.18)', align: 'center' });
     }
 
     this.hits.push({ id, x, y, w, h });
