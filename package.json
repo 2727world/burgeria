@@ -15,7 +15,8 @@
     "test:room": "node scripts/room.mjs",
     "test:watch": "node scripts/watch.mjs",
     "shots": "node scripts/shots.mjs",
-    "db:drivers": "npm i pg mysql2"
+    "db:drivers": "npm i pg mysql2",
+    "test:bot": "node scripts/botplay.mjs"
   },
   "dependencies": {
     "three": "^0.170.0",

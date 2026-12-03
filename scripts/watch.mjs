@@ -21,12 +21,15 @@ const watch = (page, tag) => {
 };
 
 async function newPlayer(tag, name) {
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 880 } });
+  // 三个页面同时跑软件 WebGL 很吃 CPU：视口收小 + 关 Bloom，游戏时间才接近真实速度
+  const ctx = await browser.newContext({ viewport: { width: 960, height: 600 } });
   const page = await ctx.newPage();
   watch(page, tag);
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.evaluate((n) => {
     localStorage.setItem('burgeria.tutorial', 'done');
+    localStorage.setItem('burgeria.quality', 'low');
+    localStorage.setItem('burgeria.3d', 'off');
     localStorage.setItem('burgeria.name', n);
   }, name);
   await page.reload({ waitUntil: 'networkidle' });
@@ -77,6 +80,7 @@ const serveOnce = () =>
     const g = window.__burgeria.game;
     if (!g.activeOrder) return false;
     g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+    g.activeOrder.fries = { quality: 0.95 };
     g.serve();
     return true;
   });
@@ -111,7 +115,7 @@ log('观战者发表情 → A 收到', aSeesC);
 await pageC.screenshot({ path: `${OUT}/43-spectate-emote.png` });
 
 // ---------------- 打完：A 连出三单
-for (let i = 0; i < 60; i += 1) {
+for (let i = 0; i < 160; i += 1) {
   const done = await pageA.evaluate(() => !!document.querySelector('#screen-result.is-active'));
   if (done) break;
   await serveOnce();

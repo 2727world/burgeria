@@ -54,7 +54,7 @@ const decorate = (page) => page.evaluate(() => {
 // 等人排队：至少 3 位，且有人正在点单
 async function waitLobby(page) {
   let last = null;
-  for (let i = 0; i < 60; i += 1) {
+  for (let i = 0; i < 220; i += 1) {
     last = await page.evaluate(() => {
       const g = window.__burgeria.game;
       return {
@@ -107,9 +107,33 @@ await page.evaluate(() => {
     g.stack = demo.slice(0, 3).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
   }
 });
-await wait(page, 1400);
+await wait(page, 1300);
+// 炸篮状态在截图前一刻再设：等待期间 t 会继续涨，容易截成「过火」
+await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  if (!g.queue.length) return;
+  g.fryers[0] = { orderId: g.queue[0].id, index: 0, t: 0.93 };
+  if (g.queue[1]) g.fryers[1] = { orderId: g.queue[1].id, index: 1, t: 0.34 };
+});
+await wait(page, 120);
 await shot(page, 'kitchen.jpg');
 console.log('kitchen.jpg ✓');
+
+// 端菜交付：汉堡 + 薯条齐了，切到前厅点客人
+const serveState = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  const o = g.activeOrder;
+  if (!o) return null;
+  g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.92 }));
+  o.fries = { quality: 0.96 };
+  g.startServe();
+  return { serving: !!g.serving, view: g.view };
+});
+console.log('serve:', JSON.stringify(serveState));
+await wait(page, 900);
+await shot(page, 'serve.jpg');
+console.log('serve.jpg ✓');
+await page.evaluate(() => window.__burgeria.game.cancelServe());
 
 // 装修商店
 await page.evaluate(() => window.__burgeria.game.setView('lobby'));
@@ -121,13 +145,14 @@ console.log('shop.jpg ✓');
 await page.evaluate(() => window.__burgeria.game.restaurant.dispatch('r:shop-close'));
 
 /* ---------------------------- ⑤ 打烊结算 ---------------------------- */
-for (let i = 0; i < 90; i += 1) {
+for (let i = 0; i < 320; i += 1) {
   const done = await page.evaluate(() => !!document.querySelector('#screen-dayend.is-active'));
   if (done) break;
   await page.evaluate(() => {
     const g = window.__burgeria.game;
     if (!g.activeOrder) return;
     g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.92 }));
+    g.activeOrder.fries = { quality: 0.95 };
     g.serve();
   });
   await wait(page, 600);
@@ -202,6 +227,7 @@ async function serveOnce(p, timeout = 25000) {
       const g = window.__burgeria.game;
       if (!g.activeOrder) return false;
       g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+      g.activeOrder.fries = { quality: 0.95 };
       g.serve();
       return true;
     });

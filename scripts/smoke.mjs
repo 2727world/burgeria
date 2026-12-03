@@ -77,10 +77,26 @@ await click(422, 392);
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/06-assembled.png` });
 
-// 出餐
+// 炸薯条：点空篮下锅 → 等金黄 → 再点起锅
+await click(96, 667);
+await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, { timeout: 20000 });
+await page.screenshot({ path: `${OUT}/06b-fries.png` });
+await click(96, 667);
+await page.waitForTimeout(250);
+
+// 端起 → 切到前厅 → 点对客人交付
 await click(1089, 695);
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${OUT}/07-serve.png` });
+const cust = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  const o = g.queue.find((x) => x.id === g.serving?.orderId);
+  const w = o && g.restaurant.byId(o.customerId);
+  return w ? { x: w.x, y: w.y } : null;
+});
+if (cust) await click(cust.x, cust.y - 40);
 await page.waitForTimeout(900);
-await page.screenshot({ path: `${OUT}/07-served.png` });
+await page.screenshot({ path: `${OUT}/07b-served.png` });
 
 // 退出对局回到菜单
 await click(1166, 31);

@@ -19,9 +19,13 @@ function watch(page, tag) {
   });
 }
 
-const ctxA = await browser.newContext({ viewport: { width: 1400, height: 880 } });
+const ctxA = await browser.newContext({ viewport: { width: 1000, height: 640 } });
 const page = await ctxA.newPage();
 watch(page, 'solo');
+await page.addInitScript(() => {
+  localStorage.setItem('burgeria.quality', 'low');
+  localStorage.setItem('burgeria.3d', 'off');
+});
 await page.goto(BASE, { waitUntil: 'networkidle' });
 await page.waitForTimeout(1200);
 await page.screenshot({ path: `${OUT}/10-menu.png` });
@@ -35,17 +39,21 @@ if (await page.locator('#modal-tutorial.is-active').count()) {
 await page.waitForTimeout(1400);
 await page.screenshot({ path: `${OUT}/11-play.png` });
 
-// 顾客进店需要时间，循环等到打烊
+// 顾客进店需要时间（第一天约 17 秒一位），循环跑到打烊
 let servedCount = 0;
-for (let i = 0; i < 90; i += 1) {
+for (let i = 0; i < 300; i += 1) {
   const done = await page.evaluate(() => !!document.querySelector('#screen-dayend.is-active'));
   if (done) break;
   const ok = await page.evaluate(() => {
     const g = window.__burgeria.game;
     if (!g.activeOrder) return false;
-    g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
-    g.serve();
-    return true;
+    const o = g.activeOrder;
+    g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+    // 走完整流程：炸好薯条 → 端起 → 在前厅点对客人
+    o.fries = { quality: 1 };
+    g.startServe();
+    if (!g.serving) return false;
+    return g.handTo(o.customerId);
   });
   if (ok) servedCount += 1;
   await page.waitForTimeout(600);
@@ -65,9 +73,13 @@ await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/14-day2.png` });
 
 // ---------------- 双端联机
-const ctxB = await browser.newContext({ viewport: { width: 1400, height: 880 } });
+const ctxB = await browser.newContext({ viewport: { width: 1000, height: 640 } });
 const pageB = await ctxB.newPage();
 watch(pageB, 'rival');
+await pageB.addInitScript(() => {
+  localStorage.setItem('burgeria.quality', 'low');
+  localStorage.setItem('burgeria.3d', 'off');
+});
 await pageB.goto(BASE, { waitUntil: 'networkidle' });
 await pageB.waitForTimeout(800);
 await page.evaluate(() => localStorage.setItem('burgeria.name', '对手阿铁'));
@@ -84,15 +96,18 @@ await pageB.screenshot({ path: `${OUT}/15-duel-start-b.png` });
 
 // A 方连出三单（等顾客走到点单台）
 let duelServed = 0;
-for (let i = 0; i < 80; i += 1) {
+for (let i = 0; i < 160; i += 1) {
   const done = await page.evaluate(() => !!document.querySelector('#screen-result.is-active'));
   if (done) break;
   const ok = await page.evaluate(() => {
     const g = window.__burgeria.game;
     if (!g.activeOrder) return false;
-    g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
-    g.serve();
-    return true;
+    const o = g.activeOrder;
+    g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+    o.fries = { quality: 1 };
+    g.startServe();
+    if (!g.serving) return false;
+    return g.handTo(o.customerId);
   });
   if (ok) duelServed += 1;
   await page.waitForTimeout(500);

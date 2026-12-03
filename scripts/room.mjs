@@ -18,7 +18,10 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.
 const log = (label, value) => console.log(`${label}:`, JSON.stringify(value));
 
 await page.goto(BASE, { waitUntil: 'load' });
-await page.evaluate(() => localStorage.setItem('burgeria.tutorial', 'done'));
+await page.evaluate(() => {
+  localStorage.setItem('burgeria.tutorial', 'done');
+  localStorage.setItem('burgeria.quality', 'low');
+});
 await page.reload({ waitUntil: 'load' });
 await page.waitForTimeout(900);
 await page.click('#btn-solo');
