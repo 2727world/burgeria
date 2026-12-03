@@ -87,7 +87,7 @@ await wait(page, 400);
 await shot(page, 'lobby.jpg');
 console.log('lobby.jpg ✓');
 
-// 厨房：放两块饼，一块煎到一半、一块正在翻面
+// 厨房：放两块饼，一块煎到一半、一块正在翻面；装配台上叠到一半，好让「步骤轨道」有内容
 await page.evaluate(() => window.__burgeria.game.setView('kitchen'));
 await wait(page, 400);
 await page.evaluate(() => {
@@ -96,6 +96,16 @@ await page.evaluate(() => {
   g.addRawPatty();
   if (g.grill[0]) g.grill[0].a = 0.62;
   if (g.grill[1]) { g.grill[1].a = 0.9; g.grill[1].flipped = true; g.grill[1].b = 0.34; g.grill[1].active = 1; }
+  // 选中一单，按小票顺序先叠几层：截图里能看到绿勾、橙框高亮与「下一层」提示。
+  // 第 1 天的单最多 3 层，摊开成食材卡不够看，这里把首单换成长单只为摆拍。
+  if (g.queue.length) {
+    const demo = ['sauce', 'patty', 'cheese', 'lettuce', 'tomato', 'bacon'];
+    g.queue[0].recipe = ['bun_bottom', ...demo, 'bun_top'];
+    g.queue[0].pattyCount = 1;
+    g.shelf = ['cheese', 'lettuce', 'tomato', 'onion', 'pickle', 'bacon', 'sauce'];
+    g.selected = 0;
+    g.stack = demo.slice(0, 3).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+  }
 });
 await wait(page, 1400);
 await shot(page, 'kitchen.jpg');
