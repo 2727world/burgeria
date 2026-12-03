@@ -1837,7 +1837,9 @@ export class Game {
 
     // 当前订单信息
     const infoY = rawY + 72;
-    roundRect(ctx, p.x + 14, infoY, p.w - 28, 92, 12);
+    // 信息卡铺满剩余高度：没单的时候不至于剩一大块空面板
+    const infoH = Math.max(96, p.y + p.h - 90 - infoY);
+    roundRect(ctx, p.x + 14, infoY, p.w - 28, infoH, 12);
     ctx.fillStyle = 'rgba(255,255,255,0.035)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.07)';
@@ -1855,8 +1857,31 @@ export class Game {
       text(ctx, `需要肉饼 ${order.pattyCount} 个 · 已放 ${patties} 个`, p.x + 28, infoY + 68, {
         size: 11, color: patties === order.pattyCount ? PALETTE.good : PALETTE.muted,
       });
+      // 下一步做什么
+      const need = stackOf(order.recipe);
+      const step = this.firstMismatch();
+      const nextTip = step >= need.length ? '配料齐了，炸好薯条就能端走'
+        : `下一步：第 ${Math.min(step + 1, need.length)} 层 ${layerName(need[step])}`;
+      text(ctx, nextTip, p.x + 28, infoY + 92, { size: 11, color: 'rgba(255,215,170,0.85)' });
+      // 薯条状态
+      const basket = this.fryers.find((b) => b && b.orderId === order.id);
+      const fryTip = order.fries ? '薯条 ✓ 已装盒'
+        : basket ? `薯条炸中（${friesLabel(basket.t).label}）` : '这单还没炸薯条';
+      text(ctx, fryTip, p.x + 28, infoY + 114, {
+        size: 11,
+        color: order.fries ? PALETTE.good : basket ? PALETTE.gold : 'rgba(255,140,120,0.9)',
+      });
+      if (infoH > 150) {
+        text(ctx, '提示：切小票不会丢进度，', p.x + 28, infoY + 142, { size: 10.5, color: 'rgba(190,175,160,0.6)' });
+        text(ctx, '可以同时给几张单备料。', p.x + 28, infoY + 158, { size: 10.5, color: 'rgba(190,175,160,0.6)' });
+      }
     } else {
-      text(ctx, '暂无订单', p.x + 28, infoY + 46, { size: 12, color: PALETTE.muted });
+      text(ctx, '还没接到单', p.x + p.w / 2, infoY + infoH / 2 - 12, {
+        size: 13, color: 'rgba(220,200,180,0.55)', align: 'center',
+      });
+      text(ctx, '去前厅点客人头顶的「接单」', p.x + p.w / 2, infoY + infoH / 2 + 10, {
+        size: 11, color: 'rgba(200,185,170,0.4)', align: 'center',
+      });
     }
 
     // 出餐
