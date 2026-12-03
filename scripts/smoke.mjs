@@ -32,8 +32,28 @@ if (await page.locator('#modal-tutorial.is-active').count()) {
 await page.waitForTimeout(2200);
 await page.screenshot({ path: `${OUT}/02-play.png` });  // 前厅：顾客进店
 
-// 切到厨房（HUD 右上"厨房"按钮，逻辑坐标 947,31）
+// 点单：等客人走到点单台，点他头顶的「接单」按钮（新流程要玩家自己记单）
 const stageBox = await page.locator('#gl').boundingBox();
+let tookOrder = false;
+for (let i = 0; i < 160 && !tookOrder; i += 1) {
+  const hit = await page.evaluate(() => {
+    const g = window.__burgeria.game;
+    const h = g.hits.find((x) => String(x.id).startsWith('r:order:'));
+    return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : null;
+  });
+  if (hit) {
+    await page.mouse.click(stageBox.x + (hit.x / 1280) * stageBox.width, stageBox.y + (hit.y / 760) * stageBox.height);
+    tookOrder = true;
+  } else {
+    await page.waitForTimeout(200);
+  }
+}
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${OUT}/02d-order.png` });
+const queued = await page.evaluate(() => window.__burgeria.game.queue.length);
+if (!queued) throw new Error('点单后左栏没有小票');
+
+// 切到厨房（HUD 右上"厨房"按钮，逻辑坐标 947,31）
 await page.mouse.click(stageBox.x + (947 / 1280) * stageBox.width, stageBox.y + (31 / 760) * stageBox.height);
 await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/02c-kitchen.png` });
@@ -53,6 +73,17 @@ const click = async (lx, ly) => {
   await page.waitForTimeout(120);
 };
 
+// 按「热区 id」点击：布局改动时不会因为写死坐标而失效
+const clickHit = async (id) => {
+  const h = await page.evaluate((key) => {
+    const g = window.__burgeria.game;
+    const hit = g.hits.find((x) => x.id === key && !x.disabled);
+    return hit ? { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 } : null;
+  }, id);
+  if (!h) throw new Error(`找不到热区：${id}`);
+  await click(h.x, h.y);
+};
+
 // 点击烤台第 1 个位置（空位 → 放生肉饼）
 await click(425, 220);
 await page.waitForTimeout(2600);
@@ -67,25 +98,25 @@ await click(425, 220);
 await page.screenshot({ path: `${OUT}/04-tray.png` });
 
 // 加几层配料
-await click(1008, 150); // cheese
-await click(1008, 228); // lettuce
-await click(1008, 306); // tomato
+await clickHit('shelf:cheese');
+await clickHit('shelf:lettuce');
+await clickHit('shelf:tomato');
 await page.screenshot({ path: `${OUT}/05-stack.png` });
 
 // 点保温盘的肉饼
-await click(422, 392);
+await clickHit('tray');
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/06-assembled.png` });
 
 // 炸薯条：点空篮下锅 → 等金黄 → 再点起锅
-await click(96, 667);
+await clickHit('fry');
 await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, { timeout: 20000 });
 await page.screenshot({ path: `${OUT}/06b-fries.png` });
-await click(96, 667);
+await clickHit('fry');
 await page.waitForTimeout(250);
 
 // 端起 → 切到前厅 → 点对客人交付
-await click(1089, 695);
+await clickHit('serve');
 await page.waitForTimeout(700);
 await page.screenshot({ path: `${OUT}/07-serve.png` });
 const cust = await page.evaluate(() => {

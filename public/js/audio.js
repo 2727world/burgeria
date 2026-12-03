@@ -81,6 +81,11 @@ export class Sfx {
     this._tone(1320, 0.16, { type: 'sine', gain: 0.14, delay: 0.07 });
   }
 
+  /** 点单时的一句「说话」音：很短，只当节奏点 */
+  talk() {
+    this._tone(420 + Math.random() * 190, 0.05, { type: 'square', gain: 0.05 });
+  }
+
   /** 炸篮到点：比肉饼的 ready() 更短更高，两个工位同时响也分得清 */
   fryReady() {
     this._tone(1175, 0.07, { type: 'sine', gain: 0.17 });

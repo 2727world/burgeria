@@ -131,7 +131,9 @@ export class Game {
     this.grill = Array.from({ length: GRILL_SLOTS }, () => null);
     this.fryers = Array.from({ length: FRY_SLOTS }, () => null);   // { orderId, t }
     this.tray = [];
-    this.stack = [];
+    this.stacks = {};           // 每张单独立的装配进度 { orderId: [layer] }
+    this._emptyStack = [];
+    this.clearArm = 0;          // 「清空」二次确认的到期时间
     this.selected = 0;
     this.effects = [];
     this.particles = [];
@@ -390,6 +392,31 @@ export class Game {
     return this.queue[clamp(this.selected, 0, Math.max(0, this.queue.length - 1))] || null;
   }
 
+  /**
+   * 装配进度按单分开存：切小票不会把手上叠好的汉堡弄丢，
+   * 也就等于可以「这个烤着、那个炸着、手上叠第三张单」——同时给几个人做。
+   */
+  get stack() {
+    const o = this.activeOrder;
+    if (!o) return this._emptyStack;
+    if (!this.stacks[o.id]) this.stacks[o.id] = [];
+    return this.stacks[o.id];
+  }
+
+  set stack(v) {
+    const o = this.activeOrder;
+    if (!o) {
+      this._emptyStack = v;
+      return;
+    }
+    this.stacks[o.id] = v;
+  }
+
+  /** 某张单已叠好的层（小票卡片上显示每单各自的进度） */
+  stackOfOrder(orderId) {
+    return this.stacks[orderId] || [];
+  }
+
   /* ------------------------------------------------------------ 烤台 */
 
   addRawPatty() {
@@ -558,9 +585,23 @@ export class Game {
     this.audio.click();
   }
 
-  clearStack() {
+  /** 「清空」要连点两次才生效：和撤销挨着，误触一次就全没了太伤 */
+  armClear() {
     if (!this.stack.length) return;
-    this.stack = [];
+    if (this.elapsed < this.clearArm) {
+      this.clearStack();
+      this.clearArm = 0;
+      return;
+    }
+    this.clearArm = this.elapsed + 3;
+    this.audio.click();
+    this.flashHint('再点一次「清空」才会真的清掉');
+  }
+
+  clearStack() {
+    this.clearArm = 0;
+    if (!this.stack.length) return;
+    this.stack.length = 0;
     this.audio.click();
   }
 
@@ -725,7 +766,7 @@ export class Game {
 
     this.queue.splice(this.queue.indexOf(order), 1);
     this.selected = 0;
-    this.stack = [];
+    delete this.stacks[order.id];
     this.serving = null;
     // 这单的薯条篮也一并清掉（还没起锅的）
     this.fryers = this.fryers.map((b) => (b && b.orderId === order.id ? null : b));
@@ -764,6 +805,7 @@ export class Game {
     const idx = this.queue.indexOf(order);
     if (idx >= 0) this.queue.splice(idx, 1);
     this.selected = 0;
+    delete this.stacks[order.id];
     // 端在手上的正好是这单 → 放回厨房，别让玩家卡在「找人」状态
     if (this.serving?.orderId === order.id) {
       this.serving = null;
@@ -1003,6 +1045,14 @@ export class Game {
       this.drawHud(ctx);
       this.drawParticles(ctx);
       this.drawEffects(ctx);
+      // 装修是模态层：画在 HUD / 小票之上，并且只保留商店自己的热区，
+      // 否则小票卡片会盖住右上角的关闭按钮，点上去变成「选单」——就是之前卡在装修里的原因。
+      if (this.restaurant.shopOpen) {
+        this.restaurant.drawShop(ctx, this.hits);
+        this.hits = this.hits.filter((h) => (
+          h.id === 'r:shop' || String(h.id).startsWith('r:buy:')
+        ));
+      }
     } else {
       this.drawTickets(ctx);
       this.drawGrill(ctx);
@@ -1241,10 +1291,10 @@ export class Game {
         if (cr > 1) return;
         const cxp = gx + cc * (chipS + chipGap) + chipS / 2;
         const cyp = gy + cr * rowGap;
-        const mine = this.stack[k];
-        const state = !active ? undefined
-          : mine ? (mine.type === t ? 'done' : 'wrong')
-            : k === step ? 'current' : undefined;
+        // 每张单显示自己的装配进度（不是只有当前选中的那张）
+        const mine = (this.stacks[order.id] || [])[k];
+        const state = mine ? (mine.type === t ? 'done' : 'wrong')
+          : active && k === step ? 'current' : undefined;
         drawIngredientChip(ctx, t, cxp, cyp, chipS, { state });
         text(ctx, String(k + 1), cxp, cyp + chipS / 2 + 8, {
           size: 9, align: 'center',
@@ -1681,9 +1731,11 @@ export class Game {
     ctx.stroke();
     ctx.restore();
 
-    // 撤销 / 清空
-    this.smallButton(ctx, p.x + p.w - 168, p.y + 6, 72, 28, '撤销', 'undo');
-    this.smallButton(ctx, p.x + p.w - 88, p.y + 6, 72, 28, '清空', 'clear');
+    // 撤销 / 清空（撤销高频 → 大按钮；清空危险 → 小按钮 + 二次确认）
+    this.smallButton(ctx, p.x + p.w - 176, p.y + 6, 96, 28, '↶ 撤销', 'undo', { tone: 'primary' });
+    const armed = this.elapsed < this.clearArm;
+    this.smallButton(ctx, p.x + p.w - 74, p.y + 6, 62, 28, armed ? '确认?' : '清空', 'clear',
+      { tone: armed ? 'danger' : 'plain' });
 
     // 目标对比：一整条「步骤轨道」，当前该放的那层高亮
     const order = this.activeOrder;
@@ -1737,7 +1789,9 @@ export class Game {
           size: 10, align: 'right',
           color: ok ? 'rgba(110,231,168,0.85)' : cur ? PALETTE.accent : 'rgba(255,255,255,0.32)',
         });
-        text(ctx, layerName(t), panelX + 36, rowY + 1, {
+        const runLen = need.filter((x) => x === t).length;
+        const runIdx = need.slice(0, i + 1).filter((x) => x === t).length;
+        text(ctx, runLen > 1 ? `${layerName(t)} ${runIdx}/${runLen}` : layerName(t), panelX + 36, rowY + 1, {
           size: 12, weight: cur ? 700 : 500,
           color: ok ? 'rgba(160,235,190,0.9)' : wrong ? PALETTE.bad : cur ? '#ffe0b8' : 'rgba(220,205,190,0.68)',
         });
@@ -1753,36 +1807,36 @@ export class Game {
     text(ctx, '配料台', p.x + 18, p.y + 26, { size: 15, weight: 700 });
     text(ctx, `快捷键 1-${this.shelf.length}`, p.x + p.w - 18, p.y + 26, { size: 11, color: PALETTE.muted, align: 'right' });
 
-    // 配料随天数解锁，数量变化时自动换排布
+    // 配料格子：4 列等宽小格，一格一种料，点一下直接加一片（要两片的单会显示 ×2）
     const items = this.shelf;
-    const cols = items.length > 8 ? 3 : 2;
+    const cols = 4;
     const gap = 6;
-    const btnW = (p.w - 28 - gap * (cols - 1)) / cols;
-    const btnH = cols === 3 ? 64 : 72;
+    const cellW = (p.w - 28 - gap * (cols - 1)) / cols;
+    const cellH = 76;
     const rows = Math.ceil(items.length / cols);
     const { need, got } = this.needCounts();
     items.forEach((type, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const x = p.x + 14 + col * (btnW + gap);
-      const y = p.y + 44 + row * (btnH + gap);
-      this.shelfButton(ctx, x, y, btnW, btnH, type, `shelf:${type}`, {
-        compact: cols === 3,
+      const x = p.x + 14 + col * (cellW + gap);
+      const y = p.y + 42 + row * (cellH + gap);
+      this.shelfButton(ctx, x, y, cellW, cellH, type, `shelf:${type}`, {
+        cell: true,
         need: need[type] || 0,
         got: got[type] || 0,
       });
     });
 
     // 生肉饼
-    const rawY = p.y + 44 + rows * (btnH + gap) + 2;
-    this.shelfButton(ctx, p.x + 14, rawY, p.w - 28, 58, 'patty', 'rawPatty', {
+    const rawY = p.y + 42 + rows * (cellH + gap) + 4;
+    this.shelfButton(ctx, p.x + 14, rawY, p.w - 28, 54, 'patty', 'rawPatty', {
       label: '生肉饼 → 烤台', sub: '空格键',
       need: this.activeOrder?.pattyCount || 0,
       got: this.tray.length,
     });
 
     // 当前订单信息
-    const infoY = rawY + 76;
+    const infoY = rawY + 72;
     roundRect(ctx, p.x + 14, infoY, p.w - 28, 92, 12);
     ctx.fillStyle = 'rgba(255,255,255,0.035)';
     ctx.fill();
@@ -1832,7 +1886,12 @@ export class Game {
     ctx.lineWidth = 1;
 
     const label = opts.label || LAYERS[type]?.name || type;
-    if (opts.compact) {
+    if (opts.cell) {
+      // 格子：图标居中、名字压在下沿，一眼全是「同一种东西」
+      const isz = Math.min(34, Math.round(w * 0.46));
+      drawIcon(ctx, type, x + w / 2, y + h / 2 - 6, isz);
+      text(ctx, label, x + w / 2, y + h - 13, { size: 10.5, weight: 600, align: 'center' });
+    } else if (opts.compact) {
       drawIcon(ctx, type, x + w / 2, y + h / 2 - 8, 26);
       text(ctx, label, x + w / 2, y + h - 14, { size: 11, weight: 600, align: 'center' });
     } else {
@@ -1904,14 +1963,19 @@ export class Game {
     this.hits.push({ id: 'serve', x: b.x, y: b.y, w: b.w, h: b.h });
   }
 
-  smallButton(ctx, x, y, w, h, label, id) {
+  smallButton(ctx, x, y, w, h, label, id, { tone = 'plain' } = {}) {
     const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
     roundRect(ctx, x, y, w, h, 9);
-    ctx.fillStyle = hover ? 'rgba(255,180,90,0.20)' : 'rgba(255,255,255,0.06)';
+    if (tone === 'primary') ctx.fillStyle = hover ? 'rgba(255,180,90,0.30)' : 'rgba(255,178,86,0.16)';
+    else if (tone === 'danger') ctx.fillStyle = hover ? 'rgba(255,90,80,0.28)' : 'rgba(255,255,255,0.05)';
+    else ctx.fillStyle = hover ? 'rgba(255,180,90,0.20)' : 'rgba(255,255,255,0.06)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,200,150,0.18)';
+    ctx.strokeStyle = tone === 'primary' ? 'rgba(255,190,110,0.55)'
+      : tone === 'danger' ? 'rgba(255,120,100,0.4)' : 'rgba(255,200,150,0.18)';
     ctx.stroke();
-    text(ctx, label, x + w / 2, y + h / 2 + 1, { size: 12, color: PALETTE.text, align: 'center' });
+    text(ctx, label, x + w / 2, y + h / 2 + 1, {
+      size: 12, color: tone === 'primary' ? '#ffe4c0' : PALETTE.text, align: 'center',
+    });
     this.hits.push({ id, x, y, w, h });
   }
 
@@ -2002,7 +2066,7 @@ export class Game {
     } else if (id === 'undo') {
       this.undo();
     } else if (id === 'clear') {
-      this.clearStack();
+      this.armClear();
     } else if (id === 'toggleAudio') {
       this.audio.setEnabled(!this.audio.enabled);
     } else if (id === 'pause') {
@@ -2027,10 +2091,17 @@ export class Game {
   key(code, key) {
     if (!this.running) return false;
     if (key === 'Escape') {
+      // 装修是模态层，Esc 先关它，别直接弹暂停菜单
+      if (this.restaurant?.shopOpen) {
+        this.restaurant.shopOpen = false;
+        this.audio.click();
+        return true;
+      }
       this.togglePause();
       return true;
     }
     if (this.paused) return false;
+    if (this.restaurant?.shopOpen) return false;
     if (key === 'Tab') {
       if (this.serving) {
         this.cancelServe();

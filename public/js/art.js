@@ -82,36 +82,70 @@ export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
   switch (type) {
     case 'bun_bottom': {
       const g = ctx.createLinearGradient(0, baseY - h, 0, baseY + 6);
-      g.addColorStop(0, '#e9b371');
-      g.addColorStop(0.6, '#d99f57');
+      g.addColorStop(0, '#f2c184');
+      g.addColorStop(0.45, '#e0a865');
       g.addColorStop(1, '#b97b3c');
       ctx.fillStyle = g;
       roundRect(ctx, x, baseY - h, w, h + 8, 9);
       ctx.fill();
-      ctx.fillStyle = 'rgba(120,70,30,0.25)';
-      roundRect(ctx, x + 6, baseY + 1, w - 12, 6, 3);
+      // 烤面：上沿一圈焦糖色，和肉饼接触的地方最上色
+      ctx.fillStyle = 'rgba(150,88,36,0.34)';
+      roundRect(ctx, x + 2, baseY - h + 1, w - 4, 4, 2);
+      ctx.fill();
+      // 面包瓤气孔：让它看着是「面包」不是一块黄板
+      ctx.fillStyle = 'rgba(255,228,180,0.32)';
+      for (let i = 0; i < 7; i += 1) {
+        const px = x + 13 + (i * (w - 26)) / 6;
+        ctx.beginPath();
+        ctx.ellipse(px, baseY - h * 0.46 + (i % 2) * 3, 3.4, 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(90,50,20,0.26)';
+      roundRect(ctx, x + 5, baseY + 2, w - 10, 6, 3);
       ctx.fill();
       break;
     }
     case 'bun_top': {
-      const g = ctx.createLinearGradient(0, baseY - h - 6, 0, baseY);
-      g.addColorStop(0, '#f6cf8d');
-      g.addColorStop(1, '#d79a4f');
+      const g = ctx.createLinearGradient(0, baseY - h * 1.7, 0, baseY);
+      g.addColorStop(0, '#ffe3ad');
+      g.addColorStop(0.42, '#f0c078');
+      g.addColorStop(1, '#c8863f');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(x, baseY);
-      ctx.quadraticCurveTo(x + w * 0.04, baseY - h * 1.5, cx, baseY - h * 1.45);
-      ctx.quadraticCurveTo(x + w * 0.96, baseY - h * 1.5, x + w, baseY);
+      ctx.quadraticCurveTo(x + w * 0.03, baseY - h * 1.44, cx, baseY - h * 1.4);
+      ctx.quadraticCurveTo(x + w * 0.97, baseY - h * 1.44, x + w, baseY);
       ctx.closePath();
+      ctx.fill();
+      // 圆顶柔光：这一笔是「有食欲」的关键，别删
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      const hl = ctx.createRadialGradient(cx - w * 0.17, baseY - h * 0.98, 1, cx - w * 0.17, baseY - h * 0.98, w * 0.36);
+      hl.addColorStop(0, 'rgba(255,251,232,0.95)');
+      hl.addColorStop(1, 'rgba(255,251,232,0)');
+      ctx.fillStyle = hl;
+      ctx.beginPath();
+      ctx.ellipse(cx - w * 0.17, baseY - h * 0.94, w * 0.3, h * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // 底边一圈焦色
+      ctx.fillStyle = 'rgba(150,88,36,0.3)';
+      roundRect(ctx, x + 4, baseY - 3, w - 8, 4, 2);
       ctx.fill();
       // 芝麻
       const rngList = opts.seeds || [
         [-0.3, 0.55], [-0.12, 0.75], [0.08, 0.82], [0.28, 0.6], [0.42, 0.4], [-0.44, 0.35], [0.18, 0.5], [-0.02, 0.35],
       ];
-      ctx.fillStyle = 'rgba(255,240,205,0.95)';
       for (const [dx, dy] of rngList) {
+        const sx = cx + dx * w * 1.46;
+        const sy = baseY - h * 0.52 - dy * h * 0.92;
+        ctx.fillStyle = 'rgba(120,70,30,0.25)';
         ctx.beginPath();
-        ctx.ellipse(cx + dx * w * 1.5, baseY - h * 0.55 - dy * h * 0.95, 4, 2.4, 0.4, 0, Math.PI * 2);
+        ctx.ellipse(sx + 0.8, sy + 1.2, 4, 2.4, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,246,220,0.96)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 4, 2.4, 0.4, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -136,8 +170,16 @@ export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
         ctx.lineTo(x + w - 12, yy);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      roundRect(ctx, x + 8, baseY - h + 3, w - 16, 4, 2);
+      // 油光：肉饼上方一道反光，才像现烤的
+      ctx.fillStyle = 'rgba(255,235,210,0.16)';
+      roundRect(ctx, x + 10, baseY - h + 3, w - 20, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      roundRect(ctx, x + 18, baseY - h * 0.62, w * 0.28, 2.6, 1.3);
+      ctx.fill();
+      // 底部焦边
+      ctx.fillStyle = 'rgba(20,10,6,0.35)';
+      roundRect(ctx, x + 6, baseY - 3, w - 12, 3.4, 1.7);
       ctx.fill();
       break;
     }

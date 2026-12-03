@@ -10,6 +10,7 @@ import {
   DECOR, DECOR_BY_ID, DECOR_SETS, DECOR_SET_OF, drawDecor, drawShopIcon,
   decorEffects, setProgress,
 } from './decor.js';
+import { LAYERS } from './shared/recipes.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
@@ -131,7 +132,8 @@ export class Restaurant {
   /** 排队中的人；传 kind 只取对应动线 */
   line(kind) {
     return this.walkers.filter((w) => (
-      (w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'enter')
+      (w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'enter'
+        || w.stage === 'order_chat')
       && (!kind || (w.kind || 'dine') === kind)
     ));
   }
@@ -201,6 +203,42 @@ export class Restaurant {
     w.tx = ROOM.exit.x;
     w.ty = ROOM.exit.y;
     this.notice = { text: `${w.customer.name} 等不及走了`, life: 2.4 };
+  }
+
+  /**
+   * 点单台词：把预留订单拆成一句一句，客人是「说」出来的。
+   * 这是「点单快感」的核心 —— 单子不是凭空出现在左栏的。
+   */
+  orderChat(w) {
+    const recipe = w.reserved?.recipe || [];
+    const counts = {};
+    for (const t of recipe.slice(1, -1)) {
+      if (t === 'patty') continue;
+      counts[t] = (counts[t] || 0) + 1;
+    }
+    const lines = [w.customer.kind === 'critic' ? '我评过的店不少，别让我失望。' : '老板，点单！'];
+    for (const [t, n] of Object.entries(counts)) {
+      lines.push(`要 ${LAYERS[t]?.name || t}${n > 1 ? ` ×${n}` : ''}`);
+    }
+    lines.push((w.kind || 'dine') === 'takeaway' ? '帮我打包，赶时间' : '在店里吃');
+    return lines;
+  }
+
+  /** 玩家点了客人 → 正式下单，小票进左栏（带一声铃和「记单」飘字） */
+  takeOrder(id) {
+    const w = this.byId(id);
+    if (!w || w.stage !== 'order_chat') return false;
+    const placed = this.game.placeOrder(id);
+    if (!placed) return false;
+    w.order = placed;
+    w.stage = 'ordering';
+    w.bubble = 1.6;
+    w.chat = null;
+    w.mood = 1;
+    this.game.audio.bell();
+    this.game.popText('✓ 记单', w.x, w.y - 158, PALETTE.good, 16, 1);
+    this.notice = { text: `${w.customer.name} 的单已记下`, life: 2 };
+    return true;
   }
 
   /** 一天结束：清场 */
@@ -304,14 +342,25 @@ export class Restaurant {
         }
       }
 
-      // 排队到位 → 下单
+      // 排队到位 → 开始点单（等玩家点「接单」，6.5 秒没反应就自己下单，免得卡流程）
       if (w.stage === 'queue' && dist(w.x, w.y, w.tx, w.ty) < 6) {
-        const placed = this.game.placeOrder(w.id);
-        if (placed) {
-          w.order = placed;
-          w.stage = 'ordering';
-          w.bubble = 1.4;
+        w.stage = 'order_chat';
+        w.chat = this.orderChat(w);
+        w.chatIdx = 0;
+        w.chatT = 0.9;
+        w.chatAt = this.time;
+        this.notice = { text: `${w.customer.name} 在点单台等你`, life: 2.4 };
+        this.game.audio.bell();
+      }
+
+      if (w.stage === 'order_chat') {
+        w.chatT -= dt;
+        if (w.chatT <= 0 && w.chatIdx < (w.chat?.length ?? 0) - 1) {
+          w.chatIdx += 1;
+          w.chatT = 0.62;
+          this.game.audio.talk?.();
         }
+        if (this.time - (w.chatAt || 0) > 6.5) this.takeOrder(w.id);
       }
 
       // 心情（由订单剩余耐心决定）
@@ -333,6 +382,10 @@ export class Restaurant {
     }
     if (id === 'r:cancelServe') {
       this.game.cancelServe();
+      return true;
+    }
+    if (id.startsWith('r:order:')) {
+      this.takeOrder(id.slice(8));
       return true;
     }
     if (id === 'r:shop') {
@@ -410,6 +463,7 @@ export class Restaurant {
     });
     this.registerTableHits(hits);
     this.registerServeHits(hits);
+    this.registerOrderHits(hits);
     if (owned.plant) items.push({ y: 330, fn: () => drawDecor(ctx, 'plant', 884, 330, 0.92) });
     if (owned.jukebox) items.push({ y: 320, fn: () => drawDecor(ctx, 'jukebox', 505, 320, 0.86) });
     if (owned.booth) items.push({ y: 316, fn: () => drawDecor(ctx, 'booth', 636, 316, 0.95) });
@@ -425,7 +479,6 @@ export class Restaurant {
     if (this.game.serving) this.drawServe(ctx, hits);
     else this.drawControls(ctx, hits);
     this.drawNotice(ctx);
-    if (this.shopOpen) this.drawShop(ctx, hits);
   }
 
   /** 3D 分支：房间、桌椅、家具、顾客都由 three.js 画，这里只补交互层 */
@@ -434,11 +487,11 @@ export class Restaurant {
     for (const w of this.walkers) this.drawWalkerEntity(ctx, w, true);
     this.registerTableHits(hits);
     this.registerServeHits(hits);
+    this.registerOrderHits(hits);
     this.drawQueueHints(ctx);
     if (this.game.serving) this.drawServe(ctx, hits);
     else this.drawControls(ctx, hits);
     this.drawNotice(ctx);
-    if (this.shopOpen) this.drawShop(ctx, hits);
   }
 
   /** 脏桌的点击热区（3D / 2D 共用） */
@@ -451,6 +504,24 @@ export class Restaurant {
         x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8,
       });
     });
+  }
+
+  /** 「正在点单」的客人：热区对着气泡和「接单」按钮 */
+  registerOrderHits(hits) {
+    if (this.game.serving) return;
+    for (const w of this.walkers) {
+      if (w.stage !== 'order_chat') continue;
+      const take = (w.kind || 'dine') === 'takeaway';
+      const line = w.chat?.[w.chatIdx] || '老板，点单！';
+      const bw = Math.max(96, 34 + line.length * 13.5);
+      const bh = 44;
+      const bx = take ? w.x + 8 : w.x;
+      const by = take ? w.y - 130 : w.y - 246;
+      hits.push({
+        id: `r:order:${w.id}`,
+        x: bx - bw / 2 - 8, y: by - bh - 28, w: bw + 16, h: bh + 62,
+      });
+    }
   }
 
   /* ------------------------------------------------------------ 端菜交付 */
@@ -1111,7 +1182,76 @@ export class Restaurant {
 
     // 点单气泡：堂食挂在头顶上方，外带贴在头顶（左侧是窗口和桌子，没有空间拉高）
     // 交付模式下先收起来 —— 这时候要看的是名字和脸，不是那张迷你汉堡
-    if (w.stage === 'ordering' && w.order && !this.game.serving) {
+    // 点单中：客人把需求一句一句说出来，玩家点他（或点气泡）才记单
+    if (w.stage === 'order_chat' && !this.game.serving) {
+      const take = (w.kind || 'dine') === 'takeaway';
+      const line = w.chat?.[w.chatIdx] || '老板，点单！';
+      const bw = Math.max(96, 34 + line.length * 13.5);
+      const bh = 44;
+      const bx = take ? w.x + 8 : w.x;
+      const by = take ? w.y - 130 : w.y - 246;
+      const total = w.chat?.length || 1;
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2);
+      ctx.save();
+
+      // 脚下光圈：告诉玩家「这个可以点」
+      ctx.strokeStyle = `rgba(255,196,120,${0.22 + pulse * 0.34})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(w.x, w.y + 2, 30 + pulse * 5, 10 + pulse * 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 气泡影子 + 本体
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      roundRect(ctx, bx - bw / 2 + 2, by - bh + 10, bw, bh, 12);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(26,17,18,0.96)';
+      roundRect(ctx, bx - bw / 2, by - bh + 8, bw, bh, 12);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,196,120,0.6)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // 引线 + 尖角
+      ctx.strokeStyle = 'rgba(255,196,120,0.4)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.moveTo(bx, by + 8);
+      ctx.lineTo(bx, w.y - 92);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(bx - 7, by + 7);
+      ctx.lineTo(bx, by + 16);
+      ctx.lineTo(bx + 7, by + 7);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(26,17,18,0.96)';
+      ctx.fill();
+
+      text(ctx, line, bx, by - bh / 2 + 10, { size: 12.5, weight: 600, align: 'center' });
+
+      // 说到第几句：小圆点进度
+      for (let k = 0; k < total; k += 1) {
+        ctx.beginPath();
+        ctx.arc(bx - (total - 1) * 5 + k * 10, by + 3, 2, 0, Math.PI * 2);
+        ctx.fillStyle = k <= (w.chatIdx || 0) ? 'rgba(255,196,120,0.9)' : 'rgba(255,255,255,0.18)';
+        ctx.fill();
+      }
+
+      // 「点我接单」按钮：气泡上方，跟着呼吸
+      const cw = 96;
+      const cx2 = bx;
+      const cy2 = by - bh + 8 - 24;
+      roundRect(ctx, cx2 - cw / 2, cy2, cw, 22, 11);
+      ctx.fillStyle = `rgba(255,150,60,${0.55 + pulse * 0.35})`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,225,180,0.7)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      text(ctx, '接单 ▸', cx2, cy2 + 11.5, { size: 12, weight: 800, align: 'center', color: '#2b1408' });
+      ctx.restore();
+    } else if (w.stage === 'ordering' && w.order && !this.game.serving) {
       const take = (w.kind || 'dine') === 'takeaway';
       const bw = take ? 78 : 88;
       const bh = take ? 44 : 54;

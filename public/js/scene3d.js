@@ -360,12 +360,12 @@ function planeMesh(w, d, mat) {
 
 /* ------------------------------------------------------------------ 顾客网格 */
 
-function buildCustomer(colors) {
+function buildCustomer() {
   const g = new THREE.Group();
-  const shirt = new THREE.MeshStandardMaterial({ color: new THREE.Color(colors?.[0] || '#4a86c9'), roughness: 0.8 });
-  const skin = new THREE.MeshStandardMaterial({ color: 0xe8b48d, roughness: 0.85 });
-  const hair = new THREE.MeshStandardMaterial({ color: new THREE.Color(colors?.[1] || '#3b2a22'), roughness: 0.9 });
-  const pants = new THREE.MeshStandardMaterial({ color: new THREE.Color(colors?.[2] || '#3b4a63'), roughness: 0.85 });
+  const shirt = new THREE.MeshStandardMaterial({ color: new THREE.Color('#4a86c9'), roughness: 0.8 });
+  const skin = new THREE.MeshStandardMaterial({ color: new THREE.Color('#e8b48d'), roughness: 0.85 });
+  const hair = new THREE.MeshStandardMaterial({ color: new THREE.Color('#3b2a22'), roughness: 0.9 });
+  const pants = new THREE.MeshStandardMaterial({ color: new THREE.Color('#3b4a63'), roughness: 0.85 });
 
   const legs = new THREE.Group();
   for (const s of [-1, 1]) {
@@ -388,6 +388,13 @@ function buildCustomer(colors) {
   cap.position.y = wy(59);
   g.add(cap);
 
+  // 长发/丸子头：默认隐藏，按 hairstyle 打开，让 3D 里也认得出是谁
+  const tail = new THREE.Mesh(new THREE.SphereGeometry(6.4, 14, 12), hair);
+  tail.position.set(0, wy(53), 7.2);
+  tail.scale.set(1, 1.5, 0.8);
+  tail.visible = false;
+  g.add(tail);
+
   const shadow = blobShadow(40, 26, 0.75);
   g.add(shadow);
 
@@ -397,7 +404,10 @@ function buildCustomer(colors) {
   armR.position.x = 15;
   g.add(armL, armR);
 
-  g.userData = { legs, body, head, armL, armR, matShirt: shirt };
+  g.userData = {
+    legs, body, head, cap, tail, armL, armR,
+    matShirt: shirt, matSkin: skin, matHair: hair,
+  };
   return g;
 }
 
@@ -410,8 +420,11 @@ export class Scene3d {
     this.renderer.setPixelRatio(PIXEL_RATIO);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.95;
-    this.renderer.shadowMap.enabled = false;
+    this.renderer.toneMappingExposure = 0.94;
+    // 真阴影：之前全靠贴在地面的假影子，桌椅和柜台看着像浮在地板上
+    this.shadows = (game.quality ?? 1) > 0.5;
+    this.renderer.shadowMap.enabled = this.shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.canvas = this.renderer.domElement;
     this.canvas.style.display = 'none';
 
@@ -469,18 +482,27 @@ export class Scene3d {
     scene.environmentIntensity = 0.55;
 
     // 灯光：整体压暗，只留几处暖光，贴住 2D 手绘的「暗房里暖光」气质
-    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 1.0);
+    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 0.78);
     scene.add(hemi);
 
     // 面向镜头的补光：让柜体、墙面的正面不至于死黑
-    const fill = new THREE.DirectionalLight(0xffe4c4, 0.42);
+    const fill = new THREE.DirectionalLight(0xffe4c4, 0.34);
     fill.position.set(wx(560), wy(520), wz(1500));
     fill.target.position.set(wx(500), wy(40), wz(420));
     scene.add(fill, fill.target);
 
-    const key = new THREE.DirectionalLight(0xffd9a8, 0.9);
+    const key = new THREE.DirectionalLight(0xffd9a8, 0.72);
     key.position.set(wx(420), wy(760), wz(120));
     key.target.position.set(wx(420), 0, wz(480));
+    if (this.shadows) {
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      const sc = key.shadow.camera;
+      sc.left = -560; sc.right = 560; sc.top = 560; sc.bottom = -560;
+      sc.near = 1; sc.far = 3200;
+      key.shadow.bias = -0.0008;
+      key.shadow.normalBias = 1.2;
+    }
     scene.add(key, key.target);
 
     // 地板
@@ -502,6 +524,58 @@ export class Scene3d {
     const skirt = boxMesh(948, 34, 14, new THREE.MeshStandardMaterial({ color: 0x241614, roughness: 0.8 }));
     skirt.position.set(wx(488), wy(17), wz(258));
     scene.add(skirt);
+
+    // 墙上的手写菜单板：一块深色板就能把「店」的感觉拉起来
+    const board = boxMesh(300, 118, 4, new THREE.MeshStandardMaterial({ color: 0x1d2a22, roughness: 0.95 }));
+    board.position.set(wx(690), wy(146), wallZ(262));
+    scene.add(board);
+    const boardFrame = boxMesh(312, 128, 3, M.darkWood());
+    boardFrame.position.set(wx(690), wy(146), wallZ(262) - 3);
+    scene.add(boardFrame);
+    const boardTxt = new THREE.Mesh(
+      new THREE.PlaneGeometry(272, 100),
+      new THREE.MeshBasicMaterial({
+        map: signTexture([
+          { text: '今 日 菜 单', size: 40 },
+          { text: '招牌牛肉堡  ¥38', size: 34 },
+          { text: '双层芝士   ¥52', size: 34 },
+          { text: '现炸薯条   ¥12', size: 34 },
+        ], { fg: '#f2e7cf', bg: 'rgba(0,0,0,0)' }),
+        transparent: true,
+      })
+    );
+    boardTxt.position.set(wx(690), wy(146), wallZ(262) + 9);
+    scene.add(boardTxt);
+
+    // 吊灯：三盏暖光罩，把桌子罩在灯光里（之前整间店是平的）
+    this.lampLights = [];
+    for (const pos of [{ x: 300, y: 352 }, { x: 452, y: 330 }, { x: 140, y: 640 }]) {
+      const g = new THREE.Group();
+      const cord = cylMesh(1.4, 66, M.darkWood(), 6);
+      cord.position.y = wy(157);
+      const shade = new THREE.Mesh(
+        new THREE.ConeGeometry(27, 26, 22, 1, true),
+        new THREE.MeshStandardMaterial({
+          color: 0x2a1a14, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide,
+        })
+      );
+      shade.rotation.x = Math.PI;
+      shade.position.y = wy(122);
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(7.5, 14, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffe6b8 })
+      );
+      bulb.position.y = wy(111);
+      g.add(cord, shade, bulb);
+
+      const lamp = new THREE.PointLight(0xffb469, 9000, 700, 2);
+      lamp.position.y = wy(106);
+      g.add(lamp);
+      this.lampLights.push(lamp);
+
+      g.position.set(wx(pos.x), 0, wz(pos.y));
+      scene.add(g);
+    }
 
     // 两扇窗（发光玻璃 + 木框）
     const smallWindows = new THREE.Group();
@@ -574,13 +648,29 @@ export class Scene3d {
     const counterShadow = blobShadow(430, 120, 0.85);
     counterShadow.position.set(wx(741), 0.6, wz(506));
     scene.add(counterShadow);
-    const counterBase = boxMesh(386, 58, 96, M.wood());
-    counterBase.position.set(wx(741), wy(29), wz(500));
+    const counterBase = boxMesh(386, 44, 96, M.wood());
+    counterBase.position.set(wx(741), wy(22), wz(500));
     counterBase.name = 'counter';
     scene.add(counterBase);
-    const counterTop = boxMesh(398, 10, 108, M.wood());
-    counterTop.position.set(wx(741), wy(63), wz(500));
+    const counterTopMat = M.wood();
+    counterTopMat.color = new THREE.Color(0x9c7048);
+    const counterTop = boxMesh(398, 7, 104, counterTopMat);
+    counterTop.position.set(wx(741), wy(47), wz(500));
     scene.add(counterTop);
+
+    // 台面细节：正面分格木板 + 金属边条 + 底部踢脚，别再看成一块纯色方块
+    for (let i = 0; i < 5; i += 1) {
+      const panel = boxMesh(64, 38, 3, new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.72 }));
+      panel.position.set(wx(741 - 148 + i * 74), wy(23), wz(500) + wd(48) + 1);
+      scene.add(panel);
+    }
+    // 台面前沿的金属压条：只做窄窄一条，别铺成一张灰板子把整个台面盖住
+    const counterEdge = boxMesh(398, 2.4, 5, M.steel());
+    counterEdge.position.set(wx(741), wy(48), wz(500) + wd(50));
+    scene.add(counterEdge);
+    const counterKick = boxMesh(372, 9, 90, new THREE.MeshStandardMaterial({ color: 0x1a100d, roughness: 0.9 }));
+    counterKick.position.set(wx(741), wy(3.5), wz(500));
+    scene.add(counterKick);
     const orderSign = new THREE.Mesh(
       new THREE.PlaneGeometry(150, 46),
       new THREE.MeshBasicMaterial({
@@ -588,7 +678,7 @@ export class Scene3d {
         transparent: true,
       })
     );
-    orderSign.position.set(wx(741), wy(40), wz(500) + 0.6);
+    orderSign.position.set(wx(741), wy(30), wz(500) + wd(52) + 1);
     scene.add(orderSign);
 
     // 收银机
@@ -598,7 +688,7 @@ export class Scene3d {
     const regTop = boxMesh(28, 6, 20, M.darkWood());
     regTop.position.set(0, wy(27), 0);
     this.registerGroup.add(reg, regTop);
-    this.registerGroup.position.set(wx(880), wy(68), wz(500));
+    this.registerGroup.position.set(wx(880), wy(52), wz(500));
     this.registerGroup.visible = false;
     scene.add(this.registerGroup);
 
@@ -628,11 +718,18 @@ export class Scene3d {
       // 两把椅子
       for (const s of [-1, 1]) {
         const chair = new THREE.Group();
-        const seat = boxMesh(26, 6, 26, chairMat);
-        seat.position.y = wy(18);
-        const back = boxMesh(26, 26, 5, chairMat);
-        back.position.set(0, wy(31), wd(-11));
+        const seat = boxMesh(26, 5, 26, chairMat);
+        seat.position.y = wy(20);
+        const back = boxMesh(26, 22, 4, chairMat);
+        back.position.set(0, wy(33), wd(-11));
         chair.add(seat, back);
+        for (const lx of [-8, 8]) {
+          for (const lz of [-9, 9]) {
+            const leg = boxMesh(3.4, 19, 3.4, tableLegMat);
+            leg.position.set(lx, wy(9.5), wd(lz));
+            chair.add(leg);
+          }
+        }
         chair.position.set(s * (t.r + 22), 0, 0);
         g.add(chair);
       }
@@ -816,7 +913,8 @@ export class Scene3d {
 
     // 厨师（吧台后）
     this.chef = this.buildChef();
-    this.chef.position.set(wx(742), 0, wz(438));
+    this.chef.position.set(wx(742), 0, wz(432));
+    this.chef.scale.setScalar(1.34);
     scene.add(this.chef);
 
     // 顾客池
@@ -884,7 +982,7 @@ export class Scene3d {
     // 顾客
     const walkers = restaurant.walkers;
     while (this.customerPool.length < walkers.length) {
-      const mesh = buildCustomer(['#4a86c9', '#3b2a22', '#3b4a63']);
+      const mesh = buildCustomer();
       this.customerRoot.add(mesh);
       this.customerPool.push(mesh);
     }
@@ -895,9 +993,16 @@ export class Scene3d {
         return;
       }
       mesh.visible = true;
-      // 颜色随顾客类型变（同一件衣服，换色即换人）
-      const c = w.customer.colors || [];
-      mesh.userData.matShirt.color.set(c[0] || '#4a86c9');
+      // 外观必须和小票头像一致：肤色 / 发色 / 衣服 / 发型都取同一份 customer 数据
+      const c = w.customer || {};
+      const u = mesh.userData;
+      u.matShirt.color.set(c.shirt || '#4a86c9');
+      u.matSkin.color.set(c.skin || '#e8b48d');
+      u.matHair.color.set(c.hair || '#3b2a22');
+      const hs = c.hairstyle ?? 0;
+      u.cap.scale.set(1 + (hs === 2 ? 0.06 : 0), hs === 3 ? 1.16 : 1, hs === 0 ? 1.1 : 1);
+      u.tail.visible = hs === 2 || hs === 3;
+      u.tail.scale.set(hs === 2 ? 0.9 : 1.05, hs === 2 ? 1.8 : 1.35, 0.8);
       mesh.position.set(wx(w.x), 0, wz(w.y));
 
       const walking = w.stage === 'enter' || w.stage === 'toSeat' || w.stage === 'leave'

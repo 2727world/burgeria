@@ -154,7 +154,24 @@ export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
     const j = Math.floor(rng() * (i + 1));
     [toppings[i], toppings[j]] = [toppings[j], toppings[i]];
   }
-  middle.push(...toppings);
+  /**
+   * 数量需求：一张单可能要「酸黄瓜 ×2」「洋葱 ×3」。
+   * 配菜台按格子供料，格子上会显示还差几片，所以这里必须真的产出重复层。
+   */
+  const MULTI_OK = ['pickle', 'onion', 'lettuce', 'tomato', 'jalapeno', 'bacon'];
+  const countable = toppings.filter((t) => MULTI_OK.includes(t));
+  let multiType = null;
+  let multiCount = 1;
+  if (countable.length && rng() < (day >= 3 ? 0.6 : 0.32)) {
+    multiType = countable[Math.floor(rng() * countable.length) % countable.length];
+    multiCount = day >= 4 && rng() < 0.4 ? 3 : 2;
+  }
+  for (const t of toppings) {
+    middle.push(t);
+    if (t === multiType) {
+      for (let k = 1; k < multiCount; k += 1) middle.push(t);
+    }
+  }
   if (toppings.length && rng() < 0.35) middle.push('sauce');
 
   const recipe = ['bun_bottom', ...middle, 'bun_top'];
