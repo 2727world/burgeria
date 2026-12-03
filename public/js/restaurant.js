@@ -559,17 +559,31 @@ export class Restaurant {
     });
   }
 
+  /**
+   * 点单气泡的位置。排队的人站得近，后排的气泡往上错开一格，
+   * 否则两个人的气泡和「接单」按钮会叠成一团，根本分不清该点哪个。
+   */
+  chatAnchor(w) {
+    const take = (w.kind || 'dine') === 'takeaway';
+    const list = this.line(w.kind || 'dine');
+    const idx = Math.max(0, list.indexOf(w));
+    const lift = Math.min(2, idx) * 88;
+    const line = w.chat?.[w.chatIdx] || '老板，点单！';
+    return {
+      take,
+      bx: take ? w.x + 8 : w.x,
+      by: (take ? w.y - 130 : w.y - 246) - lift,
+      bw: Math.max(96, 34 + line.length * 13.5),
+      bh: 44,
+    };
+  }
+
   /** 「正在点单」的客人：热区对着气泡和「接单」按钮 */
   registerOrderHits(hits) {
     if (this.game.serving) return;
     for (const w of this.walkers) {
       if (w.stage !== 'order_chat') continue;
-      const take = (w.kind || 'dine') === 'takeaway';
-      const line = w.chat?.[w.chatIdx] || '老板，点单！';
-      const bw = Math.max(96, 34 + line.length * 13.5);
-      const bh = 44;
-      const bx = take ? w.x + 8 : w.x;
-      const by = take ? w.y - 130 : w.y - 246;
+      const { bx, by, bw, bh } = this.chatAnchor(w);
       hits.push({
         id: `r:order:${w.id}`,
         x: bx - bw / 2 - 8, y: by - bh - 28, w: bw + 16, h: bh + 62,
@@ -1237,12 +1251,8 @@ export class Restaurant {
     // 交付模式下先收起来 —— 这时候要看的是名字和脸，不是那张迷你汉堡
     // 点单中：客人把需求一句一句说出来，玩家点他（或点气泡）才记单
     if (w.stage === 'order_chat' && !this.game.serving) {
-      const take = (w.kind || 'dine') === 'takeaway';
       const line = w.chat?.[w.chatIdx] || '老板，点单！';
-      const bw = Math.max(96, 34 + line.length * 13.5);
-      const bh = 44;
-      const bx = take ? w.x + 8 : w.x;
-      const by = take ? w.y - 130 : w.y - 246;
+      const { take, bx, by, bw, bh } = this.chatAnchor(w);
       const total = w.chat?.length || 1;
       const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2);
       ctx.save();
