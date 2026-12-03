@@ -429,6 +429,9 @@ body {
   margin: 14px 0 4px;
 }
 
+/* 一天的统计是 6 项：3×2 比 4+2 的断行整齐 */
+.grid--6 { grid-template-columns: repeat(3, 1fr); }
+
 .grid div {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 200, 150, 0.1);

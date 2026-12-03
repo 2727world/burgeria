@@ -518,10 +518,13 @@ function handleDayEnd(summary) {
   showScreen('screen-dayend');
   $('#dayend-title').textContent = `第 ${summary.day} 天 · 打烊`;
 
+  const b = summary.breakdown || {};
   const items = [
     ['营业收入', `¥${summary.money}`],
     ['出餐', `${summary.served} 单`],
     ['平均分', `${Math.round((summary.accuracy || 0) * 100)}`],
+    ['薯条', `${b.fries ?? 0}`],
+    ['速度', `${b.speed ?? 0}`],
     ['翻台', `${summary.turnovers || 0} 次`],
   ];
   $('#dayend-stats').innerHTML = items

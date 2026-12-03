@@ -16,7 +16,9 @@ export const VIEW = { W: 1280, H: 760 };
 
 const L = {
   hud: { x: 0, y: 0, w: VIEW.W, h: 64 },
-  tickets: { x: 18, y: 78, w: 296, h: 664 },
+  // 左栏：上面是小票，下面是炸台（新工序「炸薯条」）
+  tickets: { x: 18, y: 78, w: 296, h: 480 },
+  fry: { x: 18, y: 566, w: 296, h: 176 },
   grill: { x: 330, y: 78, w: 572, h: 258 },
   tray: { x: 330, y: 346, w: 572, h: 80 },
   assembly: { x: 330, y: 440, w: 572, h: 302 },
@@ -27,9 +29,11 @@ const L = {
 };
 
 const COOK_TIME = 6.4;        // 单面烤熟所需秒数
+const FRY_TIME = 8.8;         // 薯条炸到「刚好」所需秒数
 const MAX_STACK = 12;
 const MAX_QUEUE = 3;
 const GRILL_SLOTS = 4;
+const FRY_SLOTS = 2;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -49,6 +53,45 @@ function donenessLabel(p) {
   if (p <= 1.06) return { label: '完美', color: PALETTE.good };
   if (p < 1.3) return { label: '过火', color: '#ffab6b' };
   return { label: '焦了', color: PALETTE.bad };
+}
+
+/** 薯条熟度 t：1 = 刚好；和肉饼一样给一段「完美」宽容区 */
+function friesQuality(t) {
+  if (t <= 0) return 0;
+  if (t < 0.5) return (t / 0.5) * 0.55;          // 还没熟透
+  if (t < 0.85) return 0.55 + ((t - 0.5) / 0.35) * 0.45;
+  if (t <= 1.08) return 1;
+  return Math.max(0, 1 - (t - 1.08) * 1.5);        // 越炸越黑
+}
+
+function friesLabel(t) {
+  if (t < 0.3) return { label: '下锅', color: 'rgba(230,215,190,0.55)' };
+  if (t < 0.62) return { label: '还软', color: '#ffd79a' };
+  if (t < 0.85) return { label: '快好了', color: '#ffc46b' };
+  if (t <= 1.08) return { label: '金黄！起锅', color: PALETTE.good };
+  if (t < 1.45) return { label: '过火了', color: '#ffab6b' };
+  return { label: '糊了', color: PALETTE.bad };
+}
+
+/** 薯条颜色：从生白 → 浅金 → 深金 → 焦褐 */
+const FRY_STOPS = [
+  [0, [246, 231, 190]],
+  [0.55, [242, 205, 113]],
+  [1, [233, 160, 47]],
+  [1.3, [165, 103, 31]],
+  [1.7, [47, 28, 18]],
+];
+function friesColor(t) {
+  const v = clamp(t, 0, 1.7);
+  for (let i = 1; i < FRY_STOPS.length; i += 1) {
+    const [p1, c1] = FRY_STOPS[i];
+    const [p0, c0] = FRY_STOPS[i - 1];
+    if (v <= p1) {
+      const k = (v - p0) / Math.max(1e-4, p1 - p0);
+      return `rgb(${c0.map((c, j) => Math.round(c + (c1[j] - c) * k)).join(',')})`;
+    }
+  }
+  return 'rgb(47,28,18)';
 }
 
 export class Game {
@@ -86,6 +129,7 @@ export class Game {
     this.pending = [];
     this.spawnDelay = 0.4;
     this.grill = Array.from({ length: GRILL_SLOTS }, () => null);
+    this.fryers = Array.from({ length: FRY_SLOTS }, () => null);   // { orderId, t }
     this.tray = [];
     this.stack = [];
     this.selected = 0;
@@ -108,6 +152,9 @@ export class Game {
     this.room = '';
     this.paused = false;
     this.view = 'lobby';        // lobby 前厅 / kitchen 厨房
+    this.serving = null;        // 端在手上、还没交给客人的单 { orderId }
+    this.serveReturn = 0;       // 交付后回厨房的倒计时
+    this.stat = { seq: 0, patty: 0, fries: 0, speed: 0, n: 0 };
     this.decor = {};            // 已购家具 { id: true }
     this.reserved = 0;          // 已从 pending 取出、还没下单的顾客
     this.takeawayServed = 0;    // 打包带走的单数（不占座，翻台压力小）
@@ -146,6 +193,29 @@ export class Game {
     return titleOf(this.level);
   }
 
+  /**
+   * 同时压在手上的单数：前两天只放 2 张（3 张一起上会让人手忙脚乱），
+   * 之后 3 张，买了卡座沙发 / 升到对应等级再加。
+   */
+  get queueBase() {
+    return this.day <= 2 ? 2 : MAX_QUEUE;
+  }
+
+  refreshQueueCap() {
+    this.maxQueue = this.queueBase + this.bonus.queue;
+    return this.maxQueue;
+  }
+
+  /**
+   * 两位客人之间隔多久：
+   * 老版本是 2.6~4.8s，三张单瞬间就满了 —— 玩家还没烤完第一片饼就被告知"又来一单"。
+   * 现在按天给到店间隔，第一天 17s 够从容做完一单，后期逐天加快到 8.5s。
+   */
+  arrivalGap() {
+    if (this.mode === 'duel') return 7;
+    return Math.max(8.5, 17 - (this.day - 1) * 1.6);
+  }
+
   get xpTarget() {
     return xpNeed(this.level);
   }
@@ -162,7 +232,7 @@ export class Game {
       this.popText(`升级！Lv.${this.level} ${titleOf(this.level)}`, VIEW.W / 2, 330, PALETTE.gold, 30, 2.2);
       this.fx.flash = 0.5;
       this.fx.flashColor = [1, 0.92, 0.6];
-      this.maxQueue = MAX_QUEUE + this.bonus.queue;
+      this.refreshQueueCap();
     }
     return res;
   }
@@ -235,7 +305,7 @@ export class Game {
       if (other.slot === item.slot && this.decor[other.id]) delete this.decor[other.id];
     }
     this.decor[id] = true;
-    this.maxQueue = MAX_QUEUE + this.bonus.queue;
+    this.refreshQueueCap();
     this.audio.money();
     this.fx.flash = 0.3;
     this.fx.flashColor = [1, 0.85, 0.5];
@@ -276,8 +346,9 @@ export class Game {
     this.level = carryLevel;
     this.xp = carryXp;
     this.shelf = unlockedShelf(day);
-    this.target = clamp(4 + day, 5, 14);
-    this.maxQueue = MAX_QUEUE + this.bonus.queue;
+    // 第一天 4 单起手（每单多了炸薯条与「端给客人」两步，比老版本费时）
+    this.target = clamp(3 + day, 4, 12);
+    this.refreshQueueCap();
     const seed = (Date.now() ^ (day * 7919)) >>> 0;
     this.pending = makeOrderSeries(seed, this.target + 4, { day, unlocks: this.shelf });
     this.running = true;
@@ -297,7 +368,7 @@ export class Game {
     this.decor = { ...carry.decor };
     this.shelf = unlockedShelf(1);
     this.target = target || orders.length;
-    this.maxQueue = MAX_QUEUE + this.bonus.queue;
+    this.refreshQueueCap();
     this.pending = orders.map((o) => ({ ...o, patience: Math.max(30000, o.patience) }));
     this.duel = {
       opponent: { name: opponent?.name || '对手', served: 0, score: 0 },
@@ -379,6 +450,74 @@ export class Game {
     return (qa + qb) / 2;
   }
 
+  /* ------------------------------------------------------------ 炸台 */
+
+  /** 某张单的薯条状态：null / 炸篮里的 / { quality } 已起锅 */
+  friesOf(orderId) {
+    const order = this.queue.find((o) => o.id === orderId);
+    if (!order) return null;
+    if (order.fries) return order.fries;
+    const basket = this.fryers.find((b) => b && b.orderId === orderId);
+    return basket ? { cooking: basket.t } : null;
+  }
+
+  /**
+   * 炸篮点击：空篮 → 下薯条；有薯条 → 起锅装盒。
+   * 薯条和肉饼一样是「卡时间」的小游戏，但只有两篮，逼玩家排一下顺序。
+   */
+  clickFry(i) {
+    const basket = this.fryers[i];
+    const order = this.activeOrder;
+
+    if (!basket) {
+      if (!order) {
+        this.flashHint('先选一张小票');
+        this.audio.error();
+        return;
+      }
+      if (order.fries) {
+        this.flashHint(`#${order.index + 1} 的薯条已经炸好了`);
+        this.audio.error();
+        return;
+      }
+      if (this.fryers.some((b) => b && b.orderId === order.id)) {
+        this.flashHint(`#${order.index + 1} 的薯条正在炸`);
+        return;
+      }
+      this.fryers[i] = { orderId: order.id, index: order.index, t: 0 };
+      this.audio.click();
+      this.popText(`下薯条 #${order.index + 1}`, L.fry.x + 70 + i * 130, L.fry.y + 46, '#ffe0b8', 13, 0.9);
+      return;
+    }
+
+    // 太生起锅等于浪费一份，直接拦下（篮子继续炸）
+    if (basket.t < 0.42) {
+      this.flashHint('薯条还没熟，再等一会');
+      this.audio.error();
+      return;
+    }
+
+    const target = this.queue.find((o) => o.id === basket.orderId);
+    this.fryers[i] = null;
+    if (!target) {
+      this.audio.burn();
+      this.flashHint('这单已经结了，薯条白炸');
+      return;
+    }
+
+    const q = friesQuality(basket.t);
+    target.fries = { quality: q };
+    const px = L.fry.x + 70 + i * 130;
+    if (q >= 0.92) {
+      this.audio.ready();
+      this.popText('薯条金黄', px, L.fry.y + 46, PALETTE.good, 15, 0.9);
+    } else {
+      this.audio.click();
+      this.popText(q > 0.45 ? '薯条偏软' : '薯条糊了', px, L.fry.y + 46,
+        q > 0.45 ? PALETTE.gold : PALETTE.bad, 15, 1);
+    }
+  }
+
   /* ------------------------------------------------------------ 装配 */
 
   /** 小票要求与当前堆叠的第一处不符；前缀全对时返回「下一层」的索引 */
@@ -434,6 +573,69 @@ export class Game {
 
   /* ------------------------------------------------------------ 出餐 */
 
+  /** 出餐前置检查：返回「还差什么」，空串表示可以端走了 */
+  serveBlock() {
+    const order = this.activeOrder;
+    if (!order) return '现在没有待做的单';
+    if (!this.stack.length) return '先做一个汉堡';
+    if (!order.fries) {
+      return this.fryers.some((b) => b && b.orderId === order.id)
+        ? '薯条还在锅里，等一下'
+        : '这单还没炸薯条（左下角炸台）';
+    }
+    return '';
+  }
+
+  /** 第一步：把做好的汉堡 + 薯条端起来，切到前厅找客人 */
+  startServe() {
+    if (this.serving) {
+      this.view = 'lobby';
+      return;
+    }
+    const block = this.serveBlock();
+    if (block) {
+      this.flashHint(block);
+      this.audio.error();
+      return;
+    }
+    const order = this.activeOrder;
+    this.serving = { orderId: order.id, customerId: order.customerId };
+    this.view = 'lobby';
+    this.audio.bell();
+  }
+
+  /**
+   * 第二步：在前厅点客人交付。
+   * 端错人不会扣分，但会拦下来 —— 「看小票对上人」本身就是流程的一环。
+   */
+  handTo(customerId) {
+    const s = this.serving;
+    if (!s) return false;
+    const order = this.queue.find((o) => o.id === s.orderId);
+    if (!order) {
+      this.serving = null;
+      return false;
+    }
+    if (customerId !== order.customerId) {
+      const w = this.restaurant.byId(customerId);
+      this.audio.error();
+      this.fx.shake = Math.max(this.fx.shake, 0.35);
+      this.flashHint(`这是 ${w?.customer?.name || '别的客人'}，不是 #${order.index + 1} 的客人`);
+      return false;
+    }
+    this.serving = null;
+    this.serve();
+    this.serveReturn = 1.9;
+    return true;
+  }
+
+  cancelServe() {
+    if (!this.serving) return false;
+    this.serving = null;
+    this.view = 'kitchen';
+    return true;
+  }
+
   serve() {
     const order = this.activeOrder;
     if (!order) return;
@@ -449,16 +651,27 @@ export class Game {
     const match = lcsLength(need, got) / Math.max(need.length, got.length, 1);
     const patties = this.stack.filter((l) => l.type === 'patty');
     const pattyQ = patties.length ? patties.reduce((s, p) => s + (p.quality ?? 0), 0) / patties.length : 0;
+    const friesQ = order.fries?.quality ?? 0;
     const timeRatio = clamp((order.patienceLeft ?? order.patience ?? 0) / (order.maxPatience || order.patience || 1), 0, 1);
 
-    const seqScore = exact ? 56 : 56 * Math.pow(match, 1.7);
-    const pattyScore = 26 * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
-    const speedScore = 18 * timeRatio;
-    let score = Math.round(clamp(seqScore + pattyScore + speedScore, 0, 100));
+    const seqScore = exact ? 44 : 44 * Math.pow(match, 1.7);
+    const pattyScore = 22 * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
+    const friesScore = 14 * friesQ;
+    const speedScore = 20 * timeRatio;
+    let score = Math.round(clamp(seqScore + pattyScore + friesScore + speedScore, 0, 100));
 
     const typo = this.stack.length !== need.length || patties.length !== order.pattyCount;
     if (exact && typo) score = Math.min(score, 78);
     if (!exact) score = Math.min(score, 74);
+    // 薯条没炸 / 糊了 → 上限压到 62，逼玩家别跳过这一步
+    if (friesQ < 0.35) score = Math.min(score, 62);
+
+    // 分项记进当天统计，结算页能看到「汉堡 / 薯条 / 速度」各自多少分
+    this.stat.seq += seqScore / 44;
+    this.stat.patty += order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1;
+    this.stat.fries += friesQ;
+    this.stat.speed += timeRatio;
+    this.stat.n += 1;
 
     const tipMult = (1 + (this.upgrades.secretSauce ? 0.5 : 0)) * (1 + this.bonus.tip);
     const pay = Math.round((8 + order.reward * (0.35 + score / 100)) * tipMult);
@@ -481,13 +694,16 @@ export class Game {
 
     this.lastResult = { score, exact, pay, order, need, got };
 
-    // 视觉反馈
-    const boardCx = L.board.x + L.board.w / 2;
-    this.popText(`+¥${pay}`, boardCx, L.board.y + 108, PALETTE.gold, 30, 1.2);
-    this.popText(`+${gained.gained} XP`, boardCx + 152, L.board.y + 108, '#9fdcff', 15, 1.1);
-    this.popText(`${score} 分`, boardCx, L.board.y + 146, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
-    if (exact && score >= 95) this.popText('完美出餐！', boardCx, L.board.y + 182, PALETTE.gold, 26, 1.5);
-    else if (!exact) this.popText('配料顺序不对', boardCx, L.board.y + 182, PALETTE.bad, 18, 1.3);
+    // 视觉反馈：在前厅交付时，分数要飘在前厅中间（厨房的坐标玩家看不到）
+    const lobby = this.view === 'lobby';
+    const boardCx = lobby ? 480 : L.board.x + L.board.w / 2;
+    const boardY = lobby ? 218 : L.board.y;
+    this.popText(`+¥${pay}`, boardCx, boardY + 108, PALETTE.gold, 30, 1.2);
+    this.popText(`+${gained.gained} XP`, boardCx + 152, boardY + 108, '#9fdcff', 15, 1.1);
+    this.popText(`${score} 分`, boardCx, boardY + 146, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
+    if (exact && score >= 95) this.popText('完美出餐！', boardCx, boardY + 182, PALETTE.gold, 26, 1.5);
+    else if (!exact) this.popText('配料顺序不对', boardCx, boardY + 182, PALETTE.bad, 18, 1.3);
+    else if (friesQ < 0.5) this.popText('薯条拖了后腿', boardCx, boardY + 182, PALETTE.bad, 17, 1.3);
 
     this.fx.flash = exact && score >= 85 ? 0.5 : 0.22;
     this.fx.flashColor = exact && score >= 85 ? [1, 0.85, 0.4] : [1, 0.45, 0.3];
@@ -510,6 +726,9 @@ export class Game {
     this.queue.splice(this.queue.indexOf(order), 1);
     this.selected = 0;
     this.stack = [];
+    this.serving = null;
+    // 这单的薯条篮也一并清掉（还没起锅的）
+    this.fryers = this.fryers.map((b) => (b && b.orderId === order.id ? null : b));
     if (order.takeaway) {
       this.takeawayServed += 1;
       this.popText('打包带走', boardCx, L.board.y + 66, '#9fdcff', 18, 1.1);
@@ -545,6 +764,12 @@ export class Game {
     const idx = this.queue.indexOf(order);
     if (idx >= 0) this.queue.splice(idx, 1);
     this.selected = 0;
+    // 端在手上的正好是这单 → 放回厨房，别让玩家卡在「找人」状态
+    if (this.serving?.orderId === order.id) {
+      this.serving = null;
+      this.view = 'kitchen';
+    }
+    this.fryers = this.fryers.map((b) => (b && b.orderId === order.id ? null : b));
     if (order.customerId) this.restaurant.leave(order.customerId);
     if (this.mode === 'duel' && this.duel) {
       this.duel.you.score = Math.max(0, this.duel.you.score - 8);
@@ -577,6 +802,39 @@ export class Game {
       cookingCount += 1;
       if (patty.active === 0) patty.a = Math.min(1.8, patty.a + dt * cookRate);
       else patty.b = Math.min(1.8, patty.b + dt * cookRate);
+    }
+
+    // 炸篮：t 以「刚好」为 1，超过 1.7 自动糊掉倒掉
+    for (let i = 0; i < FRY_SLOTS; i += 1) {
+      const b = this.fryers[i];
+      if (!b) continue;
+      b.t += dt / FRY_TIME;
+      if (b.t >= 1.7) {
+        this.fryers[i] = null;
+        this.audio.burn();
+        this.flashHint(`#${b.index + 1} 的薯条炸糊了，只能倒掉`);
+        this.fx.shake = Math.max(this.fx.shake, 0.25);
+        for (let k = 0; k < 6; k += 1) {
+          this.particles.push({
+            x: L.fry.x + 70 + i * 130 + (Math.random() - 0.5) * 60,
+            y: L.fry.y + 110,
+            vx: (Math.random() - 0.5) * 20,
+            vy: -26 - Math.random() * 26,
+            life: 1.2, max: 1.2,
+            color: 'rgba(120,110,105,0.55)',
+            size: 10 + Math.random() * 10,
+            smoke: true,
+          });
+        }
+      }
+    }
+
+    // 交付后在前厅停留一会儿看客人入座，再自动回厨房
+    if (this.serveReturn > 0) {
+      this.serveReturn -= dt;
+      if (this.serveReturn <= 0 && this.view === 'lobby' && !this.restaurant.shopOpen) {
+        this.view = 'kitchen';
+      }
     }
 
     // 前厅：顾客进店、走动、点单、就座
@@ -625,6 +883,7 @@ export class Game {
   }
 
   summary() {
+    const n = Math.max(1, this.stat.n);
     return {
       day: this.day,
       money: this.money,
@@ -635,6 +894,13 @@ export class Game {
       bestCombo: this.bestCombo,
       perfects: this.perfects,
       accuracy: this.served ? this.scoreSum / this.served / 100 : 0,
+      // 分项平均分：结算页用它告诉玩家「是汉堡叠错了，还是薯条炸糊了」
+      breakdown: {
+        burger: Math.round((this.stat.seq / n) * 100),
+        patty: Math.round((this.stat.patty / n) * 100),
+        fries: Math.round((this.stat.fries / n) * 100),
+        speed: Math.round((this.stat.speed / n) * 100),
+      },
       durationMs: Math.round(this.elapsed * 1000),
       turnovers: this.restaurant?.turnovers || 0,
       takeaway: this.takeawayServed,
@@ -719,6 +985,7 @@ export class Game {
       this.drawTickets(ctx);
       this.drawGrill(ctx);
       this.drawTray(ctx);
+      this.drawFry(ctx);
       this.drawAssembly(ctx);
       this.drawSide(ctx);
       this.drawHud(ctx);
@@ -894,13 +1161,16 @@ export class Game {
       return;
     }
 
+    // 卡片高度跟着面板走：3 张单挤在 480 高的左栏里，1 张单在前厅那根窄栏里
+    const gap = 8;
+    const cardH = clamp((p.h - 42 - gap * Math.max(0, this.queue.length - 1)) / Math.max(1, this.queue.length), 112, 178);
+    const compact = cardH < 165;
+
     this.queue.forEach((order, i) => {
       const x = p.x + 10;
-      // 卡片从 146 长到 178：食材序列要两行，146 那点高度塞不下又不许和头像/汉堡打架。
-      // MAX_QUEUE 是 3，42 + 2*186 + 178 = 592 < 664，放得下。
-      const y = p.y + 42 + i * 186;
+      const y = p.y + 42 + i * (cardH + gap);
       const w = p.w - 20;
-      const h = 178;
+      const h = cardH;
       const active = i === this.selected;
       const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
 
@@ -913,47 +1183,48 @@ export class Game {
       ctx.lineWidth = 1;
 
       // 顾客
-      drawCustomer(ctx, order.customer, x + 38, y + 36, 22, order.mood);
-      text(ctx, order.customer.name, x + 70, y + 26, { size: 14, weight: 600 });
+      const av = compact ? 19 : 22;
+      drawCustomer(ctx, order.customer, x + (compact ? 32 : 38), y + (compact ? 30 : 36), av, order.mood);
+      text(ctx, order.customer.name, x + (compact ? 60 : 70), y + (compact ? 22 : 26), { size: compact ? 13 : 14, weight: 600 });
       if (order.takeaway) {
-        roundRect(ctx, x + 70 + 8 + order.customer.name.length * 15, y + 14, 40, 16, 8);
+        const tx = x + (compact ? 60 : 70) + 6 + order.customer.name.length * (compact ? 14 : 15);
+        roundRect(ctx, tx, y + (compact ? 11 : 14), 40, 16, 8);
         ctx.fillStyle = 'rgba(120,190,255,0.18)';
         ctx.fill();
-        text(ctx, '外带', x + 70 + 28 + order.customer.name.length * 15, y + 26, {
-          size: 10, color: '#9fdcff', align: 'center',
-        });
+        text(ctx, '外带', tx + 20, y + (compact ? 23 : 26), { size: 10, color: '#9fdcff', align: 'center' });
       }
-      text(ctx, `#${order.index + 1}`, x + w - 12, y + 22, { size: 12, color: PALETTE.muted, align: 'right' });
-      text(ctx, `${order.recipe.length - 2} 层`, x + w - 12, y + 40, { size: 10, color: 'rgba(173,156,139,0.7)', align: 'right' });
+      text(ctx, `#${order.index + 1}`, x + w - 12, y + (compact ? 20 : 22), { size: 12, color: PALETTE.muted, align: 'right' });
+      text(ctx, `${order.recipe.length - 2} 层`, x + w - 12, y + (compact ? 36 : 40), { size: 10, color: 'rgba(173,156,139,0.7)', align: 'right' });
 
       // 耐心
       const ratio = clamp((order.patienceLeft ?? order.patience ?? 0) / (order.maxPatience || order.patience || 1), 0, 1);
       const col = ratio > 0.55 ? PALETTE.good : ratio > 0.28 ? PALETTE.gold : PALETTE.bad;
-      this.progressBar(ctx, x + 70, y + 38, 96, 7, ratio, col);
+      this.progressBar(ctx, x + (compact ? 60 : 70), y + (compact ? 34 : 38), compact ? 78 : 96, compact ? 6 : 7, ratio, col);
 
       // 食材序列：第几层放什么，一格一层，图标 + 序号
       // 原本这里画的是迷你汉堡，但层高只有 6~8px：生菜/酸黄瓜/墨西哥椒全是绿的，
       // 芝士/菠萝/煎蛋全是黄白的，叠在 60px 高的剖面里根本认不出来。
       // 现在改成把每层摊开成一张卡（图标 + 序号），顺序与种类一眼可读。
       const seq = stackOf(order.recipe);
-      const chipS = 28;
+      const chipS = compact ? 25 : 28;
       const chipGap = 3;
       const chipCols = 7;
       const gx = x + 14;
-      const gy = y + 86;
+      const gy = y + (compact ? 58 : 86);
+      const rowGap = compact ? 31 : 36;
       const step = active ? this.firstMismatch() : -1;
       seq.forEach((t, k) => {
         const cc = k % chipCols;
         const cr = Math.floor(k / chipCols);
         if (cr > 1) return;
         const cxp = gx + cc * (chipS + chipGap) + chipS / 2;
-        const cyp = gy + cr * 36;
+        const cyp = gy + cr * rowGap;
         const mine = this.stack[k];
         const state = !active ? undefined
           : mine ? (mine.type === t ? 'done' : 'wrong')
             : k === step ? 'current' : undefined;
         drawIngredientChip(ctx, t, cxp, cyp, chipS, { state });
-        text(ctx, String(k + 1), cxp, cyp + chipS / 2 + 9, {
+        text(ctx, String(k + 1), cxp, cyp + chipS / 2 + 8, {
           size: 9, align: 'center',
           color: state === 'done' ? 'rgba(110,231,168,0.9)'
             : state === 'current' ? PALETTE.accent
@@ -961,18 +1232,129 @@ export class Game {
         });
       });
       if (seq.length > chipCols * 2) {
-        text(ctx, `+${seq.length - chipCols * 2}`, x + 14 + chipCols * (chipS + chipGap), gy + 36, {
+        text(ctx, `+${seq.length - chipCols * 2}`, x + 14 + chipCols * (chipS + chipGap), gy + rowGap, {
           size: 11, color: PALETTE.muted,
         });
       }
 
+      // 薯条状态：这单的薯条在锅里 / 已经装好
+      const basket = this.fryers.find((b) => b && b.orderId === order.id);
+      const fState = order.fries ? 'ready' : basket ? 'cooking' : 'none';
+      if (fState !== 'none') {
+        const pw = 58;
+        const px2 = x + w - pw - 10;
+        const py2 = y + h - 28;
+        roundRect(ctx, px2, py2, pw, 18, 9);
+        ctx.fillStyle = fState === 'ready' ? 'rgba(110,231,168,0.18)' : 'rgba(255,180,90,0.16)';
+        ctx.fill();
+        ctx.strokeStyle = fState === 'ready' ? 'rgba(110,231,168,0.55)' : 'rgba(255,190,110,0.4)';
+        ctx.stroke();
+        text(ctx, fState === 'ready' ? '薯条 ✓' : '薯条 炸中', px2 + pw / 2, py2 + 10, {
+          size: fState === 'ready' ? 10 : 9.5, align: 'center',
+          color: fState === 'ready' ? PALETTE.good : PALETTE.gold,
+        });
+      }
+
       // 标签
-      text(ctx, active ? '正在制作' : '点击接单', x + 12, y + h - 14, {
+      text(ctx, active ? '正在制作' : '点击接单', x + 12, y + h - 12, {
         size: 11, color: active ? PALETTE.accent : 'rgba(220,200,180,0.5)',
       });
 
       this.hits.push({ id: 'ticket', index: i, x, y, w, h });
     });
+  }
+
+  /** 炸台：两个炸篮，谁的单先下、什么时候起锅，是这一版新增的时间管理 */
+  drawFry(ctx) {
+    const p = L.fry;
+    panel(ctx, p.x, p.y, p.w, p.h);
+    text(ctx, '炸台', p.x + 18, p.y + 24, { size: 15, weight: 700 });
+    text(ctx, '点空篮下薯条 · 金黄后再点起锅', p.x + 62, p.y + 24, { size: 10, color: PALETTE.muted });
+
+    for (let i = 0; i < FRY_SLOTS; i += 1) {
+      const b = this.fryers[i];
+      const x = p.x + 12 + i * 136;
+      const y = p.y + 38;
+      const w = 132;
+      const h = 126;
+      const hover = this.inRect(this.pointer.x, this.pointer.y, x, y, w, h);
+
+      roundRect(ctx, x, y, w, h, 12);
+      if (hover) {
+        ctx.fillStyle = 'rgba(255,190,110,0.12)';
+      } else {
+        const bg = ctx.createLinearGradient(0, y, 0, y + h);
+        bg.addColorStop(0, 'rgba(255,255,255,0.05)');
+        bg.addColorStop(1, 'rgba(0,0,0,0.28)');
+        ctx.fillStyle = bg;
+      }
+      ctx.fill();
+      ctx.strokeStyle = hover ? 'rgba(255,190,110,0.55)' : 'rgba(255,255,255,0.1)';
+      ctx.lineWidth = hover ? 2 : 1;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+
+      // 油槽
+      roundRect(ctx, x + 8, y + 30, w - 16, h - 58, 8);
+      const oil = ctx.createLinearGradient(0, y + 30, 0, y + h - 28);
+      oil.addColorStop(0, 'rgba(255,170,70,0.16)');
+      oil.addColorStop(1, 'rgba(120,60,20,0.32)');
+      ctx.fillStyle = oil;
+      ctx.fill();
+
+      if (!b) {
+        // 空篮：两条提示语上下分开，别和虚线框、熟度条挤在一起
+        text(ctx, '空 篮', x + w / 2, y + 52, { size: 12, color: 'rgba(220,200,180,0.42)', align: 'center' });
+        text(ctx, '点一下下薯条', x + w / 2, y + 76, {
+          size: 10, color: 'rgba(220,200,180,0.3)', align: 'center',
+        });
+      } else {
+        // 薯条：位置用固定伪随机，重绘不会抖动
+        const color = friesColor(b.t);
+        ctx.save();
+        roundRect(ctx, x + 8, y + 30, w - 16, h - 58, 8);
+        ctx.clip();
+        // 22 根细薯条，用低差异序列铺开，避免叠成一团色块
+        for (let k = 0; k < 22; k += 1) {
+          const r1 = Math.abs((Math.sin((k + 1) * 127.1 + i * 311.7) * 43758.5453) % 1);
+          const r2 = Math.abs((Math.sin((k + 1) * 269.5 + i * 183.3) * 43758.5453) % 1);
+          const fx = x + 13 + ((k + r1 * 0.9) / 22) * (w - 26);
+          const len = 24 + r2 * 22;
+          const fy = y + h - 30 - r1 * 12;
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.rotate((r2 - 0.5) * 0.55);
+          ctx.fillStyle = color;
+          roundRect(ctx, -2.2, -len, 4.4, len, 2.2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+
+        const lab = friesLabel(b.t);
+        text(ctx, `#${(b.index ?? 0) + 1}`, x + 14, y + 20, { size: 11, weight: 700, color: 'rgba(255,220,180,0.75)' });
+        text(ctx, lab.label, x + w - 14, y + 20, { size: 11, weight: 700, color: lab.color, align: 'right' });
+      }
+
+      // 熟度条：0~1.7，绿色那一段是「完美区」
+      const bx = x + 14;
+      const bw = w - 28;
+      const by = y + h - 24;
+      const toX = (v) => bx + bw * clamp(v / 1.7, 0, 1);
+      roundRect(ctx, bx, by, bw, 6, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(110,231,168,0.28)';
+      roundRect(ctx, toX(0.85), by, Math.max(3, toX(1.08) - toX(0.85)), 6, 3);
+      ctx.fill();
+      if (b) {
+        roundRect(ctx, bx, by, Math.max(2, toX(b.t) - bx), 6, 3);
+        ctx.fillStyle = b.t > 1.08 ? PALETTE.bad : b.t >= 0.85 ? PALETTE.good : '#ffc46b';
+        ctx.fill();
+      }
+
+      this.hits.push({ id: 'fry', index: i, x, y, w, h });
+    }
   }
 
   /** 是否走 three.js 渲染（失败自动回退 2D） */
@@ -1290,7 +1672,7 @@ export class Game {
       ctx.stroke();
       const extra = this.stack.length > need.length;
       const wrongAt = step < Math.min(need.length, this.stack.length) ? step : -1;
-      const tip = done ? '配料齐了，点右下角出餐'
+      const tip = done ? '配料齐了，炸好薯条再端走'
         : extra ? `多放了 ${this.stack.length - need.length} 层，撤销一下`
           : wrongAt >= 0 ? `第 ${wrongAt + 1} 层放错了：应该是${layerName(need[wrongAt])}`
             : `下一层 ${step + 1}/${need.length}：${layerName(need[step])}`;
@@ -1451,7 +1833,8 @@ export class Game {
   serveButton(ctx) {
     const b = L.serveBtn;
     const order = this.activeOrder;
-    const enabled = !!order && this.stack.length > 0;
+    const block = this.serveBlock();
+    const enabled = !!order && !block;
     const hover = this.inRect(this.pointer.x, this.pointer.y, b.x, b.y, b.w, b.h);
     roundRect(ctx, b.x, b.y, b.w, b.h, 14);
     if (enabled) {
@@ -1465,17 +1848,20 @@ export class Game {
       ctx.shadowBlur = (hover ? 30 : 16) + pulse * 8;
       ctx.fill();
       ctx.restore();
-      text(ctx, '出餐 · 递给客人', b.x + b.w / 2, b.y + b.h / 2 - 8, {
+      text(ctx, '端给客人 ▸', b.x + b.w / 2, b.y + b.h / 2 - 8, {
         size: 17, weight: 800, color: '#2b1408', align: 'center',
       });
-      text(ctx, '空格键', b.x + b.w / 2, b.y + b.h / 2 + 14, {
+      text(ctx, '端到前厅点客人 · 空格键', b.x + b.w / 2, b.y + b.h / 2 + 14, {
         size: 10, color: 'rgba(43,20,8,0.6)', align: 'center',
       });
     } else {
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
       ctx.fill();
-      text(ctx, '先做一个汉堡', b.x + b.w / 2, b.y + b.h / 2, {
-        size: 14, color: 'rgba(220,200,180,0.4)', align: 'center',
+      text(ctx, block || '先选一张小票', b.x + b.w / 2, b.y + b.h / 2 - 6, {
+        size: 14, color: 'rgba(220,200,180,0.45)', align: 'center',
+      });
+      text(ctx, '做汉堡 → 炸薯条 → 装配 → 端过去', b.x + b.w / 2, b.y + b.h / 2 + 14, {
+        size: 9.5, color: 'rgba(220,200,180,0.28)', align: 'center',
       });
     }
     ctx.strokeStyle = enabled ? 'rgba(255,230,180,0.5)' : 'rgba(255,255,255,0.08)';
@@ -1572,10 +1958,12 @@ export class Game {
       this.clickGrillSlot(hit.index);
     } else if (id === 'tray') {
       this.takeTray(hit.index);
+    } else if (id === 'fry') {
+      this.clickFry(hit.index);
     } else if (id === 'rawPatty') {
       this.addRawPatty();
     } else if (id === 'serve') {
-      this.serve();
+      this.startServe();
     } else if (id === 'undo') {
       this.undo();
     } else if (id === 'clear') {
@@ -1609,6 +1997,10 @@ export class Game {
     }
     if (this.paused) return false;
     if (key === 'Tab') {
+      if (this.serving) {
+        this.cancelServe();
+        return true;
+      }
       this.setView(this.view === 'lobby' ? 'kitchen' : 'lobby');
       return true;
     }
@@ -1618,7 +2010,8 @@ export class Game {
       return true;
     }
     if (key === ' ') {
-      this.serve();
+      if (this.serving) return true;
+      this.startServe();
       return true;
     }
     if (key === 'z' || key === 'Z') {

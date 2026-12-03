@@ -65,7 +65,7 @@ export class Restaurant {
     this.walkers = [];
     this.hits = [];
     this.shopOpen = false;
-    this.spawnTimer = 1.2;
+    this.spawnTimer = 2.4;
     this.seatSeq = 0;
     this.turnovers = 0;      // 翻台次数（收拾过的脏桌）
     this.cleaned = 0;
@@ -89,7 +89,7 @@ export class Restaurant {
 
   reset() {
     this.walkers = [];
-    this.spawnTimer = 1.2;
+    this.spawnTimer = 2.4;
     this.seats = this.buildSeats();
     this.shopOpen = false;
     this.turnovers = 0;
@@ -233,7 +233,8 @@ export class Restaurant {
       const reserved = this.game.reserveCustomer();
       if (reserved) {
         this.spawn(reserved);
-        this.spawnTimer = 2.6 + Math.random() * 2.2;
+        // 到店间隔由 Game.arrivalGap() 给：前几天的客人不会一拥而上
+        this.spawnTimer = this.game.arrivalGap() * (0.86 + Math.random() * 0.28);
       } else {
         this.spawnTimer = 0.5;
       }
@@ -326,6 +327,14 @@ export class Restaurant {
   /* ------------------------------------------------------------ 交互 */
 
   dispatch(id, hit) {
+    if (id.startsWith('r:hand:')) {
+      this.game.handTo(id.slice(7));
+      return true;
+    }
+    if (id === 'r:cancelServe') {
+      this.game.cancelServe();
+      return true;
+    }
     if (id === 'r:shop') {
       this.shopOpen = !this.shopOpen;
       return true;
@@ -400,6 +409,7 @@ export class Restaurant {
       });
     });
     this.registerTableHits(hits);
+    this.registerServeHits(hits);
     if (owned.plant) items.push({ y: 330, fn: () => drawDecor(ctx, 'plant', 884, 330, 0.92) });
     if (owned.jukebox) items.push({ y: 320, fn: () => drawDecor(ctx, 'jukebox', 505, 320, 0.86) });
     if (owned.booth) items.push({ y: 316, fn: () => drawDecor(ctx, 'booth', 636, 316, 0.95) });
@@ -412,7 +422,8 @@ export class Restaurant {
     items.sort((a, b) => a.y - b.y).forEach((it) => it.fn());
 
     this.drawQueueHints(ctx);
-    this.drawControls(ctx, hits);
+    if (this.game.serving) this.drawServe(ctx, hits);
+    else this.drawControls(ctx, hits);
     this.drawNotice(ctx);
     if (this.shopOpen) this.drawShop(ctx, hits);
   }
@@ -422,8 +433,10 @@ export class Restaurant {
     this.game.scene3d.renderLobby(ctx, this);
     for (const w of this.walkers) this.drawWalkerEntity(ctx, w, true);
     this.registerTableHits(hits);
+    this.registerServeHits(hits);
     this.drawQueueHints(ctx);
-    this.drawControls(ctx, hits);
+    if (this.game.serving) this.drawServe(ctx, hits);
+    else this.drawControls(ctx, hits);
     this.drawNotice(ctx);
     if (this.shopOpen) this.drawShop(ctx, hits);
   }
@@ -438,6 +451,79 @@ export class Restaurant {
         x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8,
       });
     });
+  }
+
+  /* ------------------------------------------------------------ 端菜交付 */
+
+  /** 交付模式：给排队中的客人加点击热区（3D / 2D 共用） */
+  registerServeHits(hits) {
+    if (!this.game.serving) return;
+    for (const w of this.walkers) {
+      if (w.stage !== 'queue' && w.stage !== 'ordering') continue;
+      hits.push({
+        id: `r:hand:${w.id}`,
+        x: w.x - 34, y: w.y - 128, w: 68, h: 138,
+      });
+    }
+  }
+
+  /**
+   * 交付模式的前厅层：客人头顶挂名字牌 + 顶部一条「端给谁」的横幅。
+   * 故意不把目标客人高亮 —— 对上名字本身就是流程的一环。
+   */
+  drawServe(ctx, hits) {
+    const s = this.game.serving;
+    if (!s) return;
+    const order = this.game.queue.find((o) => o.id === s.orderId);
+    if (!order) return;
+
+    for (const w of this.walkers) {
+      if (w.stage !== 'queue' && w.stage !== 'ordering') continue;
+      const pending = w.reserved || w.order || w.stage === 'queue';
+      if (!pending) continue;
+      const label = w.customer.name;
+      const tw = 18 + label.length * 13;
+      // 挂在脚前的地面上：头顶那条是点单台挡板，名字牌放上去会和招牌糊在一起
+      const ny = w.y + 10;
+      ctx.save();
+      roundRect(ctx, w.x - tw / 2, ny, tw, 22, 11);
+      ctx.fillStyle = 'rgba(20,13,14,0.88)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,205,150,0.45)';
+      ctx.stroke();
+      text(ctx, label, w.x, ny + 15, { size: 12, weight: 600, align: 'center' });
+      ctx.restore();
+    }
+
+    // 顶部横幅
+    const bw = 420;
+    const bx = 480 - bw / 2;
+    const by = 78;
+    const pulse = 0.55 + Math.sin(this.time * 4) * 0.18;
+    ctx.save();
+    roundRect(ctx, bx, by, bw, 56, 16);
+    ctx.fillStyle = 'rgba(24,15,14,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255,190,110,${pulse})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    text(ctx, '🍔', bx + 30, by + 34, { size: 22, align: 'center' });
+    text(ctx, `端给 ${order.customer.name}`, bx + 56, by + 24, { size: 16, weight: 800, color: PALETTE.accent });
+    text(ctx, `#${order.index + 1} · ${order.takeaway ? '外带窗口' : '堂食'} · 点一下客人交付`, bx + 56, by + 44, {
+      size: 11, color: 'rgba(230,210,190,0.65)',
+    });
+
+    const cb = { x: bx + bw - 92, y: by + 14, w: 78, h: 28 };
+    const hover = this.hover(cb);
+    roundRect(ctx, cb.x, cb.y, cb.w, cb.h, 9);
+    ctx.fillStyle = hover ? 'rgba(255,180,90,0.22)' : 'rgba(255,255,255,0.06)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,200,150,0.22)';
+    ctx.stroke();
+    text(ctx, '放回去', cb.x + cb.w / 2, cb.y + 19, { size: 12, align: 'center' });
+    hits.push({ ...cb, id: 'r:cancelServe' });
   }
 
   drawClockHands(ctx) {
@@ -1024,7 +1110,8 @@ export class Restaurant {
     }
 
     // 点单气泡：堂食挂在头顶上方，外带贴在头顶（左侧是窗口和桌子，没有空间拉高）
-    if (w.stage === 'ordering' && w.order) {
+    // 交付模式下先收起来 —— 这时候要看的是名字和脸，不是那张迷你汉堡
+    if (w.stage === 'ordering' && w.order && !this.game.serving) {
       const take = (w.kind || 'dine') === 'takeaway';
       const bw = take ? 78 : 88;
       const bh = take ? 44 : 54;
@@ -1078,7 +1165,7 @@ export class Restaurant {
           size: 11, color: take ? '#9fdcff' : PALETTE.accent, align: 'center',
         });
       }
-    } else if (w.stage === 'ordering' || w.stage === 'queue') {
+    } else if ((w.stage === 'ordering' || w.stage === 'queue') && !this.game.serving) {
       drawMoodBubble(ctx, w.x, w.y - 96, w.mood);
     } else if (w.stage === 'eat') {
       if (Math.sin(w.t * 3) > 0.2) {

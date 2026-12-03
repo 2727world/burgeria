@@ -161,9 +161,14 @@ export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
   const customer = makeCustomer(rng, day);
   // 外带：不用等座位，但通常催得更紧、单价略高（省了餐具与服务）
   const takeaway = rng() < (TAKEOUT_RATE[customer.kind] ?? 0.15);
+  /**
+   * 耐心：一单的完整工序是「烤两片饼（约 13s）+ 炸薯条（约 9s）+ 装配 + 端过去」，
+   * 同时手上还有 2~3 张单，所以 38s 那种老数值根本不够用（玩家会一直被抢单）。
+   * 现在按「一天最少 1 分钟、随天数略降」给，够从容做完一轮再去接下一单。
+   */
   const patience = Math.round(
-    (Math.max(38000, 72000 - (day - 1) * 3200) + rng() * 6000)
-    * customer.patience * (takeaway ? 0.82 : 1)
+    (Math.max(64000, 104000 - (day - 1) * 4000) + rng() * 8000)
+    * customer.patience * (takeaway ? 0.9 : 1)
   );
 
   return {
