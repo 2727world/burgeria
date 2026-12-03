@@ -118,16 +118,21 @@ const clickHit = async (id) => {
 };
 
 // 点击烤台第 1 个位置（空位 → 放生肉饼）
+// 等「熟度」而不是等固定秒数：CI 的软件渲染帧率低，dt 被钳制后真实时间和游戏时间不成正比
 await click(425, 220);
-await page.waitForTimeout(2600);
+await page.waitForFunction(() => (window.__burgeria.game.grill[0]?.a ?? 0) >= 0.88, { timeout: 30000 });
 await page.screenshot({ path: `${OUT}/03-grill.png` });
 
 // 翻面
 await click(425, 220);
-await page.waitForTimeout(2600);
+await page.waitForFunction(() => {
+  const p = window.__burgeria.game.grill[0];
+  return !!p && p.flipped && p.b >= 0.88;
+}, { timeout: 30000 });
 
-// 取下肉饼到保温盘
+// 取下肉饼到保温盘，等它真的进了 tray 再继续
 await click(425, 220);
+await page.waitForFunction(() => (window.__burgeria.game.tray?.length ?? 0) > 0, { timeout: 8000 });
 await page.screenshot({ path: `${OUT}/04-tray.png` });
 
 // 加几层配料
