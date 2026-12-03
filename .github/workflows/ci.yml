@@ -46,20 +46,24 @@ jobs:
           set -o pipefail
           npm test 2>&1 | tee smoke.log
 
-      # 跑挂了把最后一句错误写到 commit status，公开可读，方便定位（description 上限 140 字）
+      # 跑挂了把阶段/错误/末尾几行写成三条 commit status，公开可读，方便定位
+      # （单条 description 上限 140 字，所以拆成三段）
       - name: 回写冒烟诊断
         if: failure()
         run: |
           test -f smoke.log || exit 0
-          msg=$(grep -E "点单失败诊断|Error:|error:" smoke.log | tail -n 1 | tr '\n' ' ' | cut -c1-140)
-          if [ -z "$msg" ]; then msg=$(tail -n 2 smoke.log | tr '\n' ' ' | cut -c1-140); fi
-          jq -n --arg d "$msg" '{state:"failure",context:"smoke-debug",description:$d}' > status.json
-          curl -s -X POST \
-            -H "Authorization: Bearer ${{ github.token }}" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Content-Type: application/json" \
-            "https://api.github.com/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
-            --data @status.json > /dev/null
+          post() {
+            jq -n --arg d "$2" '{state:"failure",context:$1,description:$d}' > status.json
+            curl -s -X POST \
+              -H "Authorization: Bearer ${{ github.token }}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              "https://api.github.com/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+              --data @status.json > /dev/null
+          }
+          post "smoke-step" "$(grep '▶' smoke.log | tail -n 1 | cut -c1-135)"
+          post "smoke-error" "$(grep -m1 -E 'Timeout|Error: |error: |waiting for' smoke.log | tr '\n' ' ' | cut -c1-135)"
+          post "smoke-tail" "$(tail -n 5 smoke.log | tr '\n' ' ' | cut -c1-135)"
 
       - name: 联机与结算回归
         run: npm run test:flow

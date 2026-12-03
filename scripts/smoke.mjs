@@ -12,12 +12,19 @@ mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 
+// SMOKE_CPU=6 可以模拟 CI 那种慢机器，方便本地复现超时问题
+if (process.env.SMOKE_CPU) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.SMOKE_CPU) });
+}
+
 const errors = [];
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(`console: ${m.text()}`);
 });
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
+console.log('▶ 打开菜单');
 await page.goto(BASE, { waitUntil: 'networkidle' });
 // 冒烟只验证流程，固定走 Canvas2D：CI 的软件渲染跑 three.js 太慢，
 // 低帧率下 dt 被钳制，顾客进店会慢到超时。3D 由 shots / preview 单独覆盖。
@@ -29,6 +36,7 @@ await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/01-menu.png` });
 
+console.log('▶ 开始营业');
 // 开始营业（首次会弹出新手引导）
 // 兜底：如果按钮因为布局/字体原因被判不可点，直接派发一次原生 click
 await page
@@ -47,6 +55,7 @@ for (let i = 0; i < 20; i += 1) {
 await page.waitForTimeout(2200);
 await page.screenshot({ path: `${OUT}/02-play.png` });  // 前厅：顾客进店
 
+console.log('▶ 等客人点单');
 // 点单：等客人走到点单台，点他头顶的「接单」按钮（新流程要玩家自己记单）
 const stageBox = await page.locator('#gl').boundingBox();
 let tookOrder = false;
@@ -86,6 +95,7 @@ if (!queued) {
   throw new Error(`点单后左栏没有小票：${JSON.stringify(diag)}`);
 }
 
+console.log('▶ 切厨房');
 // 切到厨房（HUD 右上"厨房"按钮，逻辑坐标 947,31）
 await page.mouse.click(stageBox.x + (947 / 1280) * stageBox.width, stageBox.y + (31 / 760) * stageBox.height);
 await page.waitForTimeout(900);
@@ -117,6 +127,7 @@ const clickHit = async (id) => {
   await click(h.x, h.y);
 };
 
+console.log('▶ 烤饼');
 // 点击烤台第 1 个位置（空位 → 放生肉饼）
 // 等「熟度」而不是等固定秒数：CI 的软件渲染帧率低，dt 被钳制后真实时间和游戏时间不成正比
 await click(425, 220);
@@ -135,6 +146,7 @@ await click(425, 220);
 await page.waitForFunction(() => (window.__burgeria.game.tray?.length ?? 0) > 0, { timeout: 8000 });
 await page.screenshot({ path: `${OUT}/04-tray.png` });
 
+console.log('▶ 装配');
 // 加几层配料
 await clickHit('shelf:cheese');
 await clickHit('shelf:lettuce');
@@ -146,6 +158,7 @@ await clickHit('tray');
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/06-assembled.png` });
 
+console.log('▶ 炸薯条');
 // 炸薯条：点空篮下锅 → 等金黄 → 再点起锅
 await clickHit('fry');
 await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, { timeout: 20000 });
@@ -153,6 +166,7 @@ await page.screenshot({ path: `${OUT}/06b-fries.png` });
 await clickHit('fry');
 await page.waitForTimeout(250);
 
+console.log('▶ 出餐');
 // 端起 → 切到前厅 → 点对客人交付
 await clickHit('serve');
 await page.waitForTimeout(700);
@@ -167,6 +181,7 @@ if (cust) await click(cust.x, cust.y - 40);
 await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/07b-served.png` });
 
+console.log('▶ 退出');
 // 退出对局回到菜单
 await click(1166, 31);
 await page.waitForTimeout(700);
