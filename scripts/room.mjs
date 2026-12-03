@@ -25,7 +25,11 @@ await page.evaluate(() => {
 await page.reload({ waitUntil: 'load' });
 await page.waitForTimeout(900);
 await page.click('#btn-solo');
-await page.waitForTimeout(7000);
+// 首帧要编译 3D 着色器，慢机器上开局会晚几秒，等第一位客人真的出现再断言
+await page
+  .waitForFunction(() => window.__burgeria?.game?.restaurant?.walkers?.length > 0, null, { timeout: 20000 })
+  .catch(() => {});
+await page.waitForTimeout(1200);
 
 log('进店后', await page.evaluate(() => {
   const g = window.__burgeria.game;

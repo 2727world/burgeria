@@ -567,6 +567,35 @@ body {
 .lobby p { color: var(--muted); font-size: 13px; margin: 4px 0; }
 .lobby__online { margin-top: 10px !important; }
 .lobby__online b { color: var(--accent); font-size: 18px; }
+.lobby__net {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px !important;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums;
+  color: rgba(210, 220, 235, 0.7) !important;
+  background: rgba(0, 0, 0, 0.22);
+}
+.lobby__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffb43a;
+  box-shadow: 0 0 8px rgba(255, 180, 58, 0.8);
+}
+.lobby__net.is-live .lobby__dot {
+  background: #49d47a;
+  box-shadow: 0 0 8px rgba(73, 212, 122, 0.8);
+}
+.lobby__net.is-bad .lobby__dot {
+  background: #ff5d5d;
+  box-shadow: 0 0 8px rgba(255, 93, 93, 0.8);
+}
+.lobby__net #lobby-ping { color: rgba(159, 220, 255, 0.85); }
 .lobby .btns { justify-content: center; }
 
 .spinner {

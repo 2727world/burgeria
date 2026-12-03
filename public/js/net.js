@@ -1,5 +1,11 @@
 /**
  * 网络层：REST（战绩 / 排行榜）+ WebSocket（联机对战）
+ *
+ * WebSocket 这块负责四件事：
+ *  1. 连接与心跳：每 2.5s 发一次 ping，算出 RTT 显示在界面上
+ *  2. 断线重连：指数退避重试，最多 5 次；对局中掉线有 12s 宽限期，回来接着打
+ *  3. 发送队列：连接还没 OPEN 时的消息先缓存，握手后按序补发
+ *  4. 进度节流：120ms 内的多次上菜合并成一条，避免刷爆上行
  */
 const API_BASE = '';
 
@@ -24,13 +30,43 @@ export const api = {
     request('/api/runs', { method: 'POST', body: JSON.stringify(payload) }),
 };
 
+const TOKEN_KEY = 'burgeria.net.token';
+const PING_EVERY = 2500;
+const PROGRESS_GAP = 120;
+const MAX_RETRIES = 5;
+
+/** 每个标签页一个会话 id：重连时服务端靠它把连接接回原房间 */
+function readToken() {
+  try {
+    let token = sessionStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      token = (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+      sessionStorage.setItem(TOKEN_KEY, token);
+    }
+    return token;
+  } catch {
+    return `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
 export class DuelClient {
   constructor() {
     this.ws = null;
     this.listeners = new Map();
-    this.status = 'idle'; // idle | connecting | online | queued | matched | closed
+    this.status = 'idle'; // idle | connecting | online | queued | matched | reconnecting | closed
     this.name = '厨师';
     this.online = 0;
+    this.latency = 0;
+    this.token = readToken();
+    this.pending = [];
+    this.attempts = 0;
+    this.manualClose = false;
+    this.intent = 'idle'; // idle | queue
+    this.pingTimer = null;
+    this.reconnectTimer = null;
+    this.progressTimer = null;
+    this.progressLast = null;
+    this.progressSentAt = 0;
   }
 
   on(type, fn) {
@@ -43,22 +79,46 @@ export class DuelClient {
     for (const fn of this.listeners.get(type) || []) fn(payload);
   }
 
+  get connected() {
+    return !!this.ws && this.ws.readyState === 1;
+  }
+
   connect(name) {
-    if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) return Promise.resolve();
+    if (this.connected || this.ws?.readyState === 0) return Promise.resolve();
     this.name = name || this.name;
+    this.manualClose = false;
     this.status = 'connecting';
+
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws`);
+    const ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(this.token)}`);
     this.ws = ws;
 
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('连接超时')), 8000);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('连接超时'));
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+      }, 8000);
+
       ws.addEventListener('open', () => {
         clearTimeout(timer);
         this.status = 'online';
-        this.send({ t: 'hello', name: this.name });
-        resolve();
+        this.attempts = 0;
+        this.send({ t: 'hello', name: this.name, token: this.token }, true);
+        this.flush();
+        this.startPing();
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
       });
+
       ws.addEventListener('message', (ev) => {
         let msg;
         try {
@@ -66,40 +126,138 @@ export class DuelClient {
         } catch {
           return;
         }
+        if (msg.t === 'pong') {
+          const rtt = Math.max(0, Math.round(performance.now() - msg.ts));
+          this.latency = this.latency ? Math.round(this.latency * 0.6 + rtt * 0.4) : rtt;
+          this.emit('latency', this.latency);
+          return;
+        }
         if (msg.t === 'welcome' || msg.t === 'online') this.online = msg.n ?? msg.online ?? this.online;
         if (msg.t === 'queued') this.status = 'queued';
-        if (msg.t === 'matched') this.status = 'matched';
-        if (msg.t === 'result') this.status = 'online';
+        if (msg.t === 'matched') {
+          this.status = 'matched';
+          this.intent = 'matched';
+        }
+        if (msg.t === 'resumed' && msg.room) this.status = 'matched';
+        if (msg.t === 'result') {
+          this.status = 'online';
+          this.intent = 'idle';
+        }
         this.emit(msg.t, msg);
       });
+
       ws.addEventListener('close', () => {
+        clearTimeout(timer);
+        this.stopPing();
+        if (this.manualClose) {
+          this.status = 'idle';
+          this.emit('closed', { manual: true });
+          return;
+        }
         this.status = 'closed';
         this.emit('closed');
+        this.scheduleReconnect();
       });
+
       ws.addEventListener('error', () => {
         clearTimeout(timer);
-        reject(new Error('无法连接对战服务器'));
+        if (!settled) {
+          settled = true;
+          reject(new Error('无法连接对战服务器'));
+        }
       });
     });
   }
 
-  send(payload) {
-    if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(payload));
+  /** 指数退避重连：0.8s / 1.6s / 3.2s / 6.4s / 8s */
+  scheduleReconnect() {
+    if (this.manualClose) return;
+    if (this.reconnectTimer) return;
+    if (this.attempts >= MAX_RETRIES) {
+      this.status = 'closed';
+      this.emit('offline', { attempts: this.attempts });
+      return;
+    }
+    this.attempts += 1;
+    const delay = Math.min(8000, 800 * 2 ** (this.attempts - 1));
+    this.status = 'reconnecting';
+    this.emit('reconnecting', { attempt: this.attempts, delay });
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect(this.name)
+        .then(() => {
+          this.attempts = 0;
+          this.emit('reconnected', { name: this.name });
+          if (this.intent === 'queue' && this.status !== 'matched') this.queue(this.name);
+        })
+        .catch(() => {
+          /* close 事件会继续安排下一次 */
+        });
+    }, delay);
+  }
+
+  startPing() {
+    this.stopPing();
+    const beat = () => {
+      if (!this.connected) return;
+      this.send({ t: 'ping', ts: performance.now() });
+    };
+    beat();
+    this.pingTimer = setInterval(beat, PING_EVERY);
+  }
+
+  stopPing() {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+  }
+
+  /** immediate=true 时无视队列直接发（握手消息用） */
+  send(payload, immediate = false) {
+    const text = JSON.stringify(payload);
+    if (this.connected) {
+      this.ws.send(text);
+      return true;
+    }
+    if (immediate || this.manualClose) return false;
+    if (this.pending.length < 20) this.pending.push(text);
+    return false;
+  }
+
+  flush() {
+    if (!this.connected) return;
+    const rows = this.pending.splice(0);
+    for (const row of rows) this.ws.send(row);
   }
 
   queue(name) {
     this.name = name || this.name;
-    this.send({ t: 'hello', name: this.name });
+    this.intent = 'queue';
+    this.send({ t: 'hello', name: this.name, token: this.token });
     this.send({ t: 'queue', name: this.name });
   }
 
   cancel() {
+    this.intent = 'idle';
     this.send({ t: 'cancel' });
     this.status = 'online';
   }
 
+  /** 120ms 窗口内合并多次上菜上报，窗口结束时补发最后一次 */
   progress(payload) {
-    this.send({ t: 'progress', ...payload });
+    this.progressLast = payload;
+    const now = performance.now();
+    if (now - this.progressSentAt >= PROGRESS_GAP && !this.progressTimer) {
+      this.progressSentAt = now;
+      this.send({ t: 'progress', ...payload });
+      return;
+    }
+    if (this.progressTimer) return;
+    this.progressTimer = setTimeout(() => {
+      this.progressTimer = null;
+      if (!this.progressLast) return;
+      this.progressSentAt = performance.now();
+      this.send({ t: 'progress', ...this.progressLast });
+    }, PROGRESS_GAP);
   }
 
   surrender() {
@@ -126,6 +284,14 @@ export class DuelClient {
   }
 
   close() {
+    this.manualClose = true;
+    this.intent = 'idle';
+    this.stopPing();
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    if (this.progressTimer) clearTimeout(this.progressTimer);
+    this.progressTimer = null;
+    this.pending.length = 0;
     this.send({ t: 'leave' });
     if (this.ws) this.ws.close();
     this.ws = null;

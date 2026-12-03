@@ -12,9 +12,18 @@ export const TARGET_ORDERS = 3;
 /** 允许的表情（白名单，避免被塞任意字符） */
 export const EMOTES = ['🔥', '👏', '😭', '🙌', '😤', '🍔'];
 
-const clients = new Map(); // ws -> { id, name, room, watching, served, score, finished, alive }
+/** 断线后保留房间的宽限时间：这段时间内重连可以接着打 */
+export const RESUME_GRACE_MS = 12000;
+/** 单连接每秒最多处理多少条上行消息（progress 正常每秒不到 2 条） */
+const RATE_LIMIT = 30;
+const RATE_WINDOW_MS = 1000;
+/** 单条上行消息上限，防止有人塞几百 KB 的 JSON */
+export const MAX_PAYLOAD = 4096;
+
+const clients = new Map(); // ws -> { id, name, room, watching, served, score, finished, alive, token }
 const queue = []; // 等待匹配的 ws
 const rooms = new Map(); // roomId -> { id, players:[ws], spectators:[ws], seed, orders, startedAt, ended }
+const sessions = new Map(); // token -> { token, name, ws, room, watching, served, score, timer }
 let onlinePeak = 0;
 let roomSeq = 0;
 
@@ -88,6 +97,105 @@ function removeFromQueue(ws) {
   if (i >= 0) queue.splice(i, 1);
 }
 
+/** 只保留可打印字符，长度收敛到 48，避免 token 被拿来塞垃圾 */
+function cleanToken(raw) {
+  return String(raw || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+}
+
+function sessionOf(ws) {
+  const me = clients.get(ws);
+  return me?.token ? sessions.get(me.token) : null;
+}
+
+/**
+ * 断线重连：同一个 token 回来时，把新连接接回原房间。
+ * 返回 true 表示已经处理完（已经发过 resumed），调用方不用再发 hello_ok。
+ */
+function resumeSession(ws, info, token) {
+  info.token = token;
+  const s = sessions.get(token);
+  if (!s) {
+    sessions.set(token, {
+      token,
+      name: info.name,
+      ws,
+      room: null,
+      watching: null,
+      served: 0,
+      score: 0,
+      timer: null,
+    });
+    return false;
+  }
+
+  const oldWs = s.ws;
+  if (oldWs && oldWs !== ws) {
+    clients.delete(oldWs);
+    try {
+      if (oldWs.readyState === 1) oldWs.close(4000, 'replaced');
+    } catch {
+      /* ignore */
+    }
+  }
+  s.ws = ws;
+  info.name = s.name || info.name;
+  if (s.timer) {
+    clearTimeout(s.timer);
+    s.timer = null;
+  }
+
+  const room = s.room && rooms.get(s.room);
+  if (room && !room.ended) {
+    const idx = room.players.indexOf(oldWs);
+    if (idx >= 0) room.players[idx] = ws;
+    info.room = room.id;
+    info.served = s.served || 0;
+    info.score = s.score || 0;
+    send(ws, {
+      t: 'resumed',
+      room: room.id,
+      target: TARGET_ORDERS,
+      seed: room.seed,
+      orders: room.orders,
+      players: roomSnapshot(room).players,
+      you: { name: info.name, served: info.served, score: info.score },
+      youIdx: Math.max(0, room.players.indexOf(ws)),
+      graceMs: RESUME_GRACE_MS,
+    });
+    const rival = room.players.find((p) => p !== ws);
+    if (rival) send(rival, { t: 'opp_back', name: info.name });
+    broadcastOnline();
+    return true;
+  }
+
+  // 不在对局里：只恢复昵称，顺手把过期的房间引用清掉
+  s.room = null;
+  s.served = 0;
+  s.score = 0;
+  send(ws, { t: 'resumed', room: null, name: info.name, players: [] });
+  broadcastOnline();
+  return true;
+}
+
+/** 记下这局属于哪个 session，掉线时好找回 */
+function bindSession(ws, roomId) {
+  const s = sessionOf(ws);
+  if (!s) return;
+  s.room = roomId;
+  s.watching = null;
+  if (s.timer) clearTimeout(s.timer);
+  s.timer = null;
+}
+
+function releaseSession(ws) {
+  const s = sessionOf(ws);
+  if (!s) return;
+  s.room = null;
+  s.watching = null;
+  if (s.timer) clearTimeout(s.timer);
+  s.timer = null;
+}
+
 /** 观战者退出（只从 spectators 里摘掉，不动房间） */
 function leaveSpectate(ws) {
   const me = clients.get(ws);
@@ -106,10 +214,21 @@ function sendCounts(room) {
   broadcast(room, { t: 'spec_count', n });
 }
 
-function leaveRoom(ws, reason = 'left') {
-  const me = clients.get(ws);
-  if (me?.watching) leaveSpectate(ws);
-  const room = me?.room && rooms.get(me.room);
+function leaveRoom(ws, reason = 'left', meOverride) {
+  // 掉线的连接已经从 clients 里摘掉了，这里允许传入断线当时的快照
+  const me = clients.get(ws) || meOverride;
+  if (!me) return;
+  if (me.watching) {
+    const room = rooms.get(me.watching);
+    me.watching = null;
+    if (room) {
+      const i = room.spectators.indexOf(ws);
+      if (i >= 0) room.spectators.splice(i, 1);
+      sendCounts(room);
+    }
+  }
+  const room = me.room && rooms.get(me.room);
+  releaseSession(ws);
   if (!room) return;
   const other = room.players.find((p) => p !== ws);
   if (other) send(other, { t: 'opp_left', reason });
@@ -149,6 +268,7 @@ function tryMatch() {
       me.served = 0;
       me.score = 0;
       me.finished = false;
+      bindSession(ws, id);
       send(ws, {
         t: 'matched',
         room: id,
@@ -215,6 +335,7 @@ function finishRoom(room, winnerWs, reason) {
 
   rooms.delete(room.id);
   for (const ws of room.players) {
+    releaseSession(ws);
     const me = clients.get(ws);
     if (me) {
       me.room = null;
@@ -225,10 +346,17 @@ function finishRoom(room, winnerWs, reason) {
 }
 
 export function attachRooms(server) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // 上行只收小消息；下行不受影响
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_PAYLOAD });
   let seq = 0;
 
   wss.on('connection', (ws, req) => {
+    let queryToken = '';
+    try {
+      queryToken = cleanToken(new URL(req.url, 'http://localhost').searchParams.get('token'));
+    } catch {
+      /* ignore */
+    }
     const info = {
       id: `P${Date.now().toString(36)}${(seq += 1).toString(36)}`,
       name: '匿名厨师',
@@ -238,10 +366,20 @@ export function attachRooms(server) {
       score: 0,
       finished: false,
       alive: true,
+      token: queryToken || null,
       ip: req.socket.remoteAddress,
+      rate: { count: 0, reset: Date.now() + RATE_WINDOW_MS, warned: false },
     };
     clients.set(ws, info);
-    send(ws, { t: 'welcome', id: info.id, target: TARGET_ORDERS, online: onlineCount() });
+    send(ws, {
+      t: 'welcome',
+      id: info.id,
+      target: TARGET_ORDERS,
+      online: onlineCount(),
+      graceMs: RESUME_GRACE_MS,
+      tickMs: 1000,
+      ts: Date.now(),
+    });
     broadcastOnline();
 
     ws.on('pong', () => {
@@ -249,6 +387,22 @@ export function attachRooms(server) {
     });
 
     ws.on('message', (raw) => {
+      // 令牌桶：每秒超过 30 条就直接丢弃，只提醒一次
+      const now = Date.now();
+      if (now > info.rate.reset) {
+        info.rate.count = 0;
+        info.rate.reset = now + RATE_WINDOW_MS;
+        info.rate.warned = false;
+      }
+      info.rate.count += 1;
+      if (info.rate.count > RATE_LIMIT) {
+        if (!info.rate.warned) {
+          info.rate.warned = true;
+          send(ws, { t: 'error', code: 'rate_limited', msg: '操作太快了，慢一点' });
+        }
+        return;
+      }
+
       let msg;
       try {
         msg = JSON.parse(raw.toString());
@@ -261,7 +415,12 @@ export function attachRooms(server) {
       switch (msg.t) {
         case 'hello': {
           info.name = String(msg.name || '匿名厨师').replace(/[<>&"']/g, '').slice(0, 16) || '匿名厨师';
-          send(ws, { t: 'hello_ok', name: info.name, id: info.id });
+          const token = cleanToken(msg.token);
+          if (token) {
+            const resumed = resumeSession(ws, info, token);
+            if (resumed) break;
+          }
+          send(ws, { t: 'hello_ok', name: info.name, id: info.id, token: info.token || null });
           break;
         }
         case 'queue': {
@@ -358,14 +517,69 @@ export function attachRooms(server) {
 
     ws.on('close', () => {
       const me = clients.get(ws);
-      if (me) me.alive = false;
+      if (!me) return;
+      me.alive = false;
+      me.disconnected = true;
       removeFromQueue(ws);
-      leaveRoom(ws, 'disconnected');
+
+      const room = me.room && rooms.get(me.room);
+      const session = me.token && sessions.get(me.token);
+
+      // 对局中掉线：先留一个 12 秒的宽限窗口等重连，不急着判负
+      if (session && room && !room.ended && room.players.includes(ws)) {
+        session.room = room.id;
+        session.served = me.served;
+        session.score = me.score;
+        session.ws = ws;
+        if (session.timer) clearTimeout(session.timer);
+        session.timer = setTimeout(() => {
+          session.timer = null;
+          sessions.delete(session.token);
+          clients.delete(ws);
+          leaveRoom(ws, 'disconnected', me);
+          broadcastOnline();
+        }, RESUME_GRACE_MS);
+        const rival = room.players.find((p) => p !== ws);
+        if (rival) send(rival, { t: 'opp_away', graceMs: RESUME_GRACE_MS, name: me.name });
+        broadcastOnline();
+        return;
+      }
+
       clients.delete(ws);
+      if (session) {
+        if (session.timer) clearTimeout(session.timer);
+        sessions.delete(session.token);
+      }
+      leaveRoom(ws, 'disconnected', me);
       broadcastOnline();
     });
     ws.on('error', () => ws.terminate());
   });
+
+  // 服务端每秒给所有进行中的房间推一次权威快照：
+  // 客户端即使漏掉一条 opp / spec，也能在一个 tick 内对齐
+  const tick = setInterval(() => {
+    for (const room of rooms.values()) {
+      if (room.ended) continue;
+      const snapshot = roomSnapshot(room);
+      const players = snapshot.players.map((p, i) => ({
+        ...p,
+        away: !clients.get(room.players[i])?.alive,
+      }));
+      const payload = {
+        t: 'tick',
+        room: room.id,
+        elapsedMs: Math.max(0, Date.now() - room.startedAt),
+        target: TARGET_ORDERS,
+        players,
+        spectators: room.spectators.length,
+        ts: Date.now(),
+      };
+      // 每个选手单独发一份，带 you 索引，同名也不会认错对手
+      room.players.forEach((playerWs, idx) => send(playerWs, { ...payload, you: idx }));
+      broadcastSpec(room, { t: 'spec', ...snapshot });
+    }
+  }, 1000);
 
   const heartbeat = setInterval(() => {
     for (const [ws, info] of clients) {
@@ -381,7 +595,10 @@ export function attachRooms(server) {
       }
     }
   }, 25000);
-  wss.on('close', () => clearInterval(heartbeat));
+  wss.on('close', () => {
+    clearInterval(heartbeat);
+    clearInterval(tick);
+  });
 
   console.log('  ⚡ WebSocket 对战房间已挂载  →  ws://localhost/ws');
   return wss;

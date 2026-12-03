@@ -44,7 +44,7 @@
 | **必做项：完整可交互系统** | **前厅空间**（顾客走动 / 双动线排队 / 点单 / 就座用餐 / 外带窗口 / 脏桌翻台）+ 厨房（双面煎烤与熟度判定 / 顺序装配 / 评分）+ **装修商店**（10 件家具 + 3 套风格套系加成）+ 天数难度曲线 / 顾客类型与食材解锁 / **等级经验** / 排行榜与赛季 | `public/js/restaurant.js`、`public/js/game.js`、`public/js/decor.js`、`public/js/shared/progress.js` |
 | **加分项：Git 提交** | 按 `feat/fix/style/test/docs` 规范分模块提交，单文件单职责逐步演进 | `git log --oneline` |
 | **特别加分项：数据存储** | Node.js 后端 + 关系库：`runs` / `players` / `matches` 三张表，REST 接口读写；**默认 SQLite（`node:sqlite`，零配置），设 `DATABASE_URL` 可切 PostgreSQL / MySQL，业务代码零改动** | `server/db.js`、`server/sql.js`、`server/drivers/*`、`server/index.js` |
-| **终极加分项：联机对战** | WebSocket 匹配房间，双方拿到同一份种子订单实时竞速，服务端裁决胜负并落库；带**观战**（第三方实时看比分）、**表情**（白名单校验的双向广播）、**赛季**排行榜 | `server/rooms.js`、`public/js/net.js`、`public/js/shared/season.js` |
+| **终极加分项：联机对战** | WebSocket 匹配房间，双方拿到同一份种子订单实时竞速，服务端裁决胜负并落库；带**观战**（第三方实时看比分）、**表情**（白名单校验的双向广播）、**赛季**排行榜。传输层另有**心跳 RTT**、**12 秒断线重连**、**每秒服务端权威 tick** 与**上行限流** | `server/rooms.js`、`public/js/net.js`、`public/js/shared/season.js` |
 
 ---
 
@@ -293,7 +293,7 @@ burgeria/
 │        └─ season.js   赛季切分（自然季度，前后端共用）
 ├─ public/vendor/three.module.js   three.js r170（MIT，本地化，离线可用）
 ├─ public/preview3d.html           3D 场景单独预览页（调模型 / 看光照用）
-├─ scripts/         Playwright 冒烟 / 联机 / 前厅 / 观战回归测试
+├─ scripts/         Playwright 冒烟 / 前厅 / 观战回归 + 纯 WebSocket 协议测试（duel.mjs）
 └─ docs/            素材许可说明（ASSETS.md）与 README 截图
 ```
 
@@ -360,11 +360,17 @@ matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at, 
 
 | 方向 | 消息 | 说明 |
 | --- | --- | --- |
-| C→S | `{t:'hello', name}` | 报名 |
+| S→C | `{t:'welcome', id, tickMs, graceMs, online}` | 握手成功；告诉客户端状态 tick 周期（1s）与重连宽限（12s） |
+| C→S | `{t:'hello', name, token}` | 报名；`token` 是标签页会话号，重连靠它找回房间 |
 | C→S | `{t:'queue', name}` | 加入匹配队列 |
 | S→C | `{t:'matched', seed, orders, target, opponent}` | 匹配成功，下发同一份订单 |
-| C→S | `{t:'progress', served, score, lastScore}` | 上菜进度 |
+| C→S | `{t:'progress', served, score, lastScore}` | 上菜进度（客户端 120ms 合并一次） |
 | S→C | `{t:'opp', served, score}` | 对手进度（实时同步） |
+| S→C | `{t:'tick', you, players, elapsedMs, target, spectators}` | 每秒一份**服务端权威快照**，漏包也能在一个 tick 内对齐；`you` 是自己在 `players` 里的下标 |
+| S→C | `{t:'resumed', room, orders, you, youIdx, players}` | 断线后带同 token 重连成功，接回原房间并恢复已出餐数 |
+| S→C | `{t:'opp_away', graceMs}` / `{t:'opp_back', name}` | 对手掉线进入宽限期 / 对手回来了 |
+| C→S | `{t:'ping', ts}` / S→C `{t:'pong', ts}` | 心跳与 RTT 测量（客户端每 2.5s 一次，界面显示 ms） |
+| S→C | `{t:'error', code:'rate_limited'}` | 超过 30 条/秒的上行被丢弃，只提示一次 |
 | S→C | `{t:'result', youWon, you, opponent, reason}` | 服务端裁决结果 |
 | C→S | `{t:'surrender'}` / `{t:'cancel'}` / `{t:'leave'}` | 认输 / 取消匹配 / 离开 |
 | C→S | `{t:'rooms'}` / S→C `{t:'rooms', rows}` | 拉一次进行中的房间列表 |
@@ -375,7 +381,15 @@ matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at, 
 | C→S | `{t:'emote', e}` / S→C `{t:'emote', from, e}` | 表情（服务端白名单 `['🔥','👏','😭','🙌','😤','🍔']`，原样转发给同房间的选手与观众） |
 
 判定规则：先上完 3 单者胜；若双方都完成，则总分高者胜。房间结果写入 `matches` 表。
-服务端带 25s 心跳，掉线一方会被判定离线并通知对手。
+
+**传输层做了四件事，不只是「能连上」：**
+
+1. **心跳与延迟**：客户端每 2.5s 发 `ping`，服务端原样回 `ts`，算出 RTT 后用指数平滑显示在大厅与对局 HUD（`32ms`）。连接状态点绿/黄/红对应 live / 重连中 / 失败。
+2. **断线重连**：每个标签页生成一个 `token`（`sessionStorage`），握手时带上。对局中掉线不会立刻判负，服务端保留房间 **12 秒**并通知对手 `opp_away`；同一 `token` 回来会顶替旧连接、接回 `players` 数组、恢复比分，双方继续。客户端按 0.8/1.6/3.2/6.4/8s 指数退避重试 5 次。
+3. **服务端权威 tick**：房间每秒向每个选手单独推一份快照（带 `you` 下标），观战者收到 `spec`。即便某条 `opp` 丢包或乱序，最多 1 秒就会回到服务端记录的真实比分；`away` 字段也会随 tick 下发。
+4. **上行保护**：单连接令牌桶 30 条/秒、单条消息 4KB 上限；客户端把 120ms 内的多次上菜合并成一条，连接未 OPEN 时消息进队列（最多 20 条），握手后按序补发。
+
+服务端另有 25s WebSocket 层心跳（ping/pong 帧），彻底失联的连接会被 terminate，避免半开连接占着房间。
 
 **观战是只读的**：观战者收不到订单数据，也改不了比分，只接收 `spec` 快照；一局结束时服务端会给所有观战者单独推一条 `result`（带 `spectated: true` 和双方最终比分），前端据此走「结局播报」而不是选手的胜负页。单个房间最多 40 名观战者。
 
@@ -390,6 +404,7 @@ npm run check             # 语法检查：server + public/js 全部文件过一
 npm start                 # 另开一个终端先起服务
 node scripts/smoke.mjs    # 冒烟：菜单→营业→烤饼→装配→出餐，截图 + 控制台报错检查
 node scripts/flow.mjs     # 回归：单机一天结算+升级 / 双端联机对战 / 结果页
+node scripts/duel.mjs     # 回归：WebSocket 传输层（匹配/进度/tick/观战/表情/断线重连/限流，23 项断言）
 node scripts/room.mjs     # 回归：前厅全流程（进店→排队→点单→出餐→就座→离开）+ 买家具
 node scripts/watch.mjs    # 回归：三方观战（大厅→进入→实时比分→双向表情→结局播报）+ 排行榜赛季切换
 node scripts/botplay.mjs 3  # 机器人整局试玩：自动烤饼/炸薯条/装配/端给客人，输出每单耗时与分数

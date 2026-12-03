@@ -380,6 +380,7 @@ function bindUI() {
   duel.on('emote', (m) => pushEmote(m.from || '对手', m.e));
   duel.on('queued', (m) => {
     $('#lobby-online').textContent = m.online ?? 0;
+    syncLobbyNet('live', '匹配中…');
     setTimeout(() => {
       if (duel.status === 'queued') $('#btn-bot').hidden = false;
     }, 6000);
@@ -401,6 +402,77 @@ function bindUI() {
     game.duel.opponent.score = m.score;
     if (m.lastScore) game.duel.opponentLastScore = m.lastScore;
   });
+  // 服务端每秒一份权威快照：漏掉 opp 也能在一个 tick 内对齐
+  duel.on('tick', (m) => {
+    game.latency = duel.latency;
+    if (!game.duel || m.you == null) return;
+    const opp = m.players?.[m.you === 0 ? 1 : 0];
+    if (!opp) return;
+    game.duel.opponent.served = opp.served ?? game.duel.opponent.served;
+    game.duel.opponent.score = opp.score ?? game.duel.opponent.score;
+    game.duel.opponent.away = !!opp.away;
+    game.duel.elapsedMs = m.elapsedMs || 0;
+  });
+  duel.on('latency', (ms) => {
+    game.latency = ms;
+    const el = $('#lobby-ping');
+    if (el) el.textContent = `${ms} ms`;
+    syncLobbyNet('live', '已连接');
+  });
+  duel.on('resumed', (m) => {
+    $('#lobby-tip').textContent = m.room ? `已重连 · 接着打第 ${(m.you?.served || 0) + 1} 单` : '已重新连接';
+    if (!m.room) return;
+    if (currentMode === 'duel' && game.running) {
+      // 断线期间本地可能又出了几单，取双方较大的那个，别把进度倒回去
+      const served = Math.max(game.served, m.you?.served || 0);
+      game.served = served;
+      game.duel.you.served = served;
+      game.duel.you.score = Math.max(game.duel.you.score, m.you?.score || 0);
+      return;
+    }
+    const orders = m.orders || [];
+    if (!orders.length) return;
+    const idx = m.youIdx ?? 0;
+    const rival = m.players?.[idx === 0 ? 1 : 0];
+    currentMode = 'duel';
+    matchOrders = orders;
+    showScreen(null);
+    audio.start();
+    setEmoteDock(true);
+    game.room = m.room;
+    game.startDuel({ orders, target: m.target, opponent: rival || { name: '对手' } });
+    const done = Math.min(orders.length - 1, m.you?.served || 0);
+    game.served = done;
+    game.duel.you.served = done;
+    game.duel.you.score = m.you?.score || 0;
+    game.pending = orders.slice(done).map((o) => ({ ...o, patience: Math.max(30000, o.patience) }));
+    toast('断线重连成功，接着打');
+  });
+  duel.on('reconnecting', (m) => {
+    syncLobbyNet('wait', `重连中 ${m.attempt}/5`);
+    if (currentMode === 'duel' && m.attempt === 1) {
+      toast(`连接不稳，${Math.round(m.delay / 100) / 10}s 后重连…`);
+    }
+  });
+  duel.on('reconnected', () => {
+    syncLobbyNet('live', '已连接');
+    if (currentMode !== 'duel') return;
+    toast('连接已恢复');
+  });
+  duel.on('offline', () => {
+    syncLobbyNet('bad', '连接失败');
+    if (currentMode === 'duel') toast('多次重连失败，本局已断开');
+  });
+  duel.on('opp_away', (m) => {
+    if (!game.duel) return;
+    game.duel.opponent.away = true;
+    toast(`${m.name || '对手'} 掉线了，等待重连…`);
+  });
+  duel.on('opp_back', (m) => {
+    if (!game.duel) return;
+    game.duel.opponent.away = false;
+    toast(`${m.name || '对手'} 回来了`);
+  });
   duel.on('result', onDuelResult);
   duel.on('opp_left', () => {
     if (!game.running) return;
@@ -414,9 +486,13 @@ function bindUI() {
     });
   });
   duel.on('error', (m) => toast(m.msg || '联机出错'));
-  duel.on('closed', () => {
+  duel.on('closed', (m) => {
     setEmoteDock(false);
-    if (duel.status === 'matched') toast('与服务器断开连接');
+    if (m?.manual) return;
+    if (currentMode === 'duel') {
+      toast('与服务器断开连接');
+      syncLobbyNet('wait', '连接断开');
+    }
   });
 }
 
@@ -650,11 +726,24 @@ function nextDay() {
 
 /* ------------------------------------------------------------------ 联机流程 */
 
+/** 大厅底部的连接状态：live 绿 / wait 黄 / bad 红 */
+function syncLobbyNet(state, text) {
+  const net = $('.lobby__net');
+  if (!net) return;
+  net.classList.toggle('is-live', state === 'live');
+  net.classList.toggle('is-bad', state === 'bad');
+  const link = $('#lobby-link');
+  if (link && text) link.textContent = text;
+}
+
 async function startDuelMatch() {
   audio.unlock();
   const name = ($('#player-name').value || '').trim() || randomName();
   store.name = name;
   $('#btn-bot').hidden = true;
+  const ping = $('#lobby-ping');
+  if (ping) ping.textContent = '-- ms';
+  syncLobbyNet('wait', '连接中…');
   showScreen('screen-lobby');
   $('#lobby-tip').textContent = '同一份订单，谁先上菜谁赢。';
   try {

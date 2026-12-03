@@ -142,6 +142,7 @@ export class Game {
     this.elapsed = 0;
     this.upgrades = { fastGrill: false, warmLamp: false, secretSauce: false };
     this.duel = null;
+    this.latency = 0;           // 联机 RTT（ms），由 net.js 心跳更新
     this.use3d = localStorage.getItem('burgeria.3d') !== 'off';
     this.scene3d = null;
     this.spectators = 0;
@@ -1099,8 +1100,10 @@ export class Game {
       // 两个进度条 + 紧凑的分数标签，名字放在标题行里，避免和右侧钱包面板相撞
       const bw = 88;
       const oppName = (this.duel.opponent.name || '对手').slice(0, 4);
+      const away = this.duel.opponent.away ? '（掉线）' : '';
+      const ping = this.latency ? ` · ${this.latency}ms` : '';
       const watch = this.spectators > 0 ? ` · ${this.spectators} 人围观` : '';
-      text(ctx, `对战${this.room ? ` · 房间 ${this.room}` : ''} · ${oppName} · 先出餐 ${this.duel.target} 单${watch}`, 300, 15, {
+      text(ctx, `对战${this.room ? ` · ${this.room}` : ''} · ${oppName}${away} · 先出餐 ${this.duel.target} 单${ping}${watch}`, 300, 15, {
         size: 11, color: PALETTE.muted,
       });
       this.progressBar(ctx, 300, 30, bw, 8, this.served / this.duel.target, PALETTE.accent);
