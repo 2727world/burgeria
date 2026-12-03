@@ -482,17 +482,28 @@ function syncMenuButtons() {
   const cont = $('#btn-continue');
   const solo = $('#btn-solo');
   if (!cont || !solo) return;
+  // 封面主按钮内部是「大字 + 小提示」两行，改文案不能直接抹 textContent，
+  // 否则 span 会被整体冲掉，按钮就变成一块没有字的橙色
+  const setHeroLabel = (text, hint) => {
+    const label = solo.querySelector('.btn--hero__label');
+    const hintEl = solo.querySelector('.btn--hero__hint');
+    if (label) {
+      label.textContent = text;
+      if (hintEl && hint) hintEl.textContent = hint;
+    } else {
+      solo.textContent = text;
+    }
+  };
+
   if (sv && sv.day > 1) {
     cont.hidden = false;
     cont.textContent = `继续第 ${sv.day} 天`;
-    solo.textContent = '重新开业';
-    solo.classList.remove('btn--primary');
-    solo.classList.add('btn--ghost');
+    setHeroLabel('重新开业', '从第 1 天重头再来');
+    solo.classList.add('is-muted');
   } else {
     cont.hidden = true;
-    solo.textContent = '开始营业';
-    solo.classList.add('btn--primary');
-    solo.classList.remove('btn--ghost');
+    setHeroLabel('开始营业', '点单 → 烤 → 炸 → 叠 → 上菜');
+    solo.classList.remove('is-muted');
   }
 
   // 等级条（跨局保留）

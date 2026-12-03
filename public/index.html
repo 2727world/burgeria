@@ -16,31 +16,36 @@
     <div class="ui" id="ui">
       <!-- ---------- 主菜单 ---------- -->
       <section class="screen screen--menu is-active" id="screen-menu">
-        <div class="menu">
-          <div class="menu__hero">
-            <div class="brand">
-              <span class="brand__mark">🍔</span>
-              <div>
-                <h1>BURGERIA<span>汉堡工坊</span></h1>
-                <p>烤到刚好，叠得刚刚好</p>
-              </div>
-            </div>
-            <ul class="features">
-              <li><b>WebGL2 着色器</b><span>热浪扰动 / Bloom / 色散</span></li>
-              <li><b>SQLite 后端</b><span>战绩与排行榜持久化</span></li>
-              <li><b>WebSocket 联机</b><span>实时对战，先出餐者胜</span></li>
+        <div class="hero">
+          <div class="hero__copy">
+            <p class="hero__eyebrow"><span></span>EST. 1987 · 街角汉堡工坊</p>
+            <h1 class="hero__title">BURGERIA</h1>
+            <p class="hero__sub">汉 堡 工 坊</p>
+            <p class="hero__tagline">烤到刚好，叠得刚刚好。</p>
+            <p class="hero__desc">
+              接单、烤肉饼、炸薯条、按单叠料，端着盘子穿过前厅送到对的人手上。
+              一家小店、六个工位，全在这一双手上。
+            </p>
+
+            <ul class="hero__badges">
+              <li><b>🔥</b><span>火候手感</span></li>
+              <li><b>🍟</b><span>六环流水线</span></li>
+              <li><b>🌐</b><span>联机对战</span></li>
+              <li><b>🏆</b><span>赛季排行</span></li>
             </ul>
-            <div class="menu__actions">
+
+            <div class="hero__actions">
               <label class="field">
                 <span>厨师名字</span>
                 <input id="player-name" maxlength="12" placeholder="匿名厨师" autocomplete="off" />
               </label>
               <p class="level-line" id="menu-level" hidden></p>
-              <div class="btns">
-                <button class="btn btn--primary" id="btn-continue" hidden>继续营业</button>
-                <button class="btn btn--primary" id="btn-solo">开始营业</button>
-                <button class="btn" id="btn-duel">联机对战</button>
-              </div>
+              <button class="btn btn--hero" id="btn-solo">
+                <span class="btn--hero__label">开始营业</span>
+                <span class="btn--hero__hint">点单 → 烤 → 炸 → 叠 → 上菜</span>
+              </button>
+              <button class="btn btn--primary btn--duel" id="btn-duel">联机对战</button>
+              <button class="btn btn--primary btn--continue" id="btn-continue" hidden>继续营业</button>
               <div class="btns btns--sub">
                 <button class="btn btn--ghost" id="btn-board">排行榜</button>
                 <button class="btn btn--ghost" id="btn-watch">观战</button>
@@ -48,23 +53,172 @@
                 <button class="btn btn--ghost" id="btn-audio">音效：开</button>
               </div>
             </div>
-            <p class="tip-line">提示：肉饼要翻一次面才算熟，点一下饼翻面，再点一下取下来。</p>
           </div>
 
-          <aside class="menu__side">
-            <div class="card">
+          <div class="hero__art">
+            <div class="hero__glow"></div>
+
+            <svg class="burger" viewBox="0 0 440 440" aria-hidden="true">
+              <defs>
+                <radialGradient id="bunTop" cx="36%" cy="22%" r="82%">
+                  <stop offset="0" stop-color="#fff2cd"/>
+                  <stop offset="34%" stop-color="#fbd38b"/>
+                  <stop offset="70%" stop-color="#e5a758"/>
+                  <stop offset="100%" stop-color="#b47433"/>
+                </radialGradient>
+                <linearGradient id="bunBottom" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#f8d29b"/>
+                  <stop offset="52%" stop-color="#dfa668"/>
+                  <stop offset="100%" stop-color="#a06730"/>
+                </linearGradient>
+                <linearGradient id="patty" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#8a4d2b"/>
+                  <stop offset="38%" stop-color="#5b2f1b"/>
+                  <stop offset="100%" stop-color="#2a1208"/>
+                </linearGradient>
+                <linearGradient id="cheese" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#ffe483"/>
+                  <stop offset="52%" stop-color="#ffc542"/>
+                  <stop offset="100%" stop-color="#e8951c"/>
+                </linearGradient>
+                <linearGradient id="lettuce" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#9ee36c"/>
+                  <stop offset="52%" stop-color="#5cb03f"/>
+                  <stop offset="100%" stop-color="#2f7326"/>
+                </linearGradient>
+                <linearGradient id="tomato" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#ff8a72"/>
+                  <stop offset="45%" stop-color="#e8442a"/>
+                  <stop offset="100%" stop-color="#a41f12"/>
+                </linearGradient>
+                <radialGradient id="plate" cx="46%" cy="28%" r="78%">
+                  <stop offset="0" stop-color="#a97a4e"/>
+                  <stop offset="62%" stop-color="#7d5535"/>
+                  <stop offset="100%" stop-color="#4b3020"/>
+                </radialGradient>
+                <radialGradient id="shine" cx="50%" cy="50%" r="50%">
+                  <stop offset="0" stop-color="#fffdf2" stop-opacity="0.92"/>
+                  <stop offset="100%" stop-color="#fffdf2" stop-opacity="0"/>
+                </radialGradient>
+                <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="10"/>
+                </filter>
+                <filter id="dropSoft" x="-40%" y="-40%" width="180%" height="180%">
+                  <feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#000" flood-opacity="0.42"/>
+                </filter>
+              </defs>
+
+              <!-- 托盘 -->
+              <ellipse cx="220" cy="382" rx="184" ry="40" fill="#000" opacity="0.34" filter="url(#soft)"/>
+              <ellipse cx="220" cy="378" rx="176" ry="36" fill="url(#plate)"/>
+              <ellipse cx="220" cy="375" rx="158" ry="27" fill="#8a5f3c" opacity="0.6"/>
+              <ellipse cx="220" cy="372" rx="140" ry="22" fill="#000" opacity="0.12"/>
+              <ellipse cx="220" cy="371" rx="148" ry="25" fill="#000" opacity="0.14" filter="url(#soft)"/>
+
+              <!-- 底层面包 -->
+              <path d="M102 336 q0 22 26 22 h184 q26 0 26 -22 q0 -12 -22 -14 H124 q-22 2 -22 14 Z"
+                    fill="url(#bunBottom)" filter="url(#dropSoft)"/>
+              <path d="M112 340 q12 11 26 11 h164 q14 0 22 -11 q-8 -10 -24 -10 H136 q-16 0 -24 10 Z"
+                    fill="#9c6029" opacity="0.22"/>
+
+              <!-- 番茄片 -->
+              <g>
+                <ellipse cx="150" cy="319" rx="36" ry="9" fill="url(#tomato)"/>
+                <ellipse cx="222" cy="324" rx="40" ry="9.5" fill="url(#tomato)"/>
+                <ellipse cx="298" cy="319" rx="34" ry="8.5" fill="url(#tomato)"/>
+                <ellipse cx="150" cy="317" rx="26" ry="4" fill="#ffab93" opacity="0.45"/>
+                <ellipse cx="222" cy="322" rx="29" ry="4.4" fill="#ffab93" opacity="0.45"/>
+                <ellipse cx="298" cy="317" rx="24" ry="3.8" fill="#ffab93" opacity="0.4"/>
+              </g>
+
+              <!-- 肉饼：厚、带烤痕与油光 -->
+              <path d="M92 294 q0 -21 28 -23 h200 q28 2 28 23 q0 20 -30 20 H122 q-30 0 -30 -20 Z"
+                    fill="url(#patty)"/>
+              <path d="M112 283 q48 -9 110 -9 q62 0 108 9" stroke="#b07a4c" stroke-width="4.5"
+                    fill="none" opacity="0.45" stroke-linecap="round"/>
+              <path d="M128 268 h184" stroke="#a06a3f" stroke-width="3" opacity="0.3" stroke-linecap="round"/>
+              <ellipse cx="166" cy="284" rx="24" ry="4.4" fill="#c08a56" opacity="0.32"/>
+              <ellipse cx="268" cy="290" rx="28" ry="4.4" fill="#c08a56" opacity="0.26"/>
+              <path d="M120 306 h200" stroke="#180a05" stroke-width="3.4" opacity="0.36" stroke-linecap="round"/>
+
+              <!-- 融化的芝士 -->
+              <path d="M94 254 q22 -15 44 -4 q18 9 36 -3 q22 -13 44 -2 q20 9 38 0 q20 -11 40 3 q18 9 34 -2
+                       v15 q-12 26 -30 14 q-16 -12 -32 4 q-18 16 -36 2 q-18 -14 -34 2 q-16 14 -34 0 q-16 -13 -32 -4 Z"
+                    fill="url(#cheese)" filter="url(#dropSoft)"/>
+              <path d="M100 262 q22 17 44 6 q22 -11 44 4 q22 15 44 -2 q22 -15 44 2 q20 15 38 0"
+                    stroke="#c98413" stroke-width="1.6" fill="none" opacity="0.4"/>
+
+              <!-- 生菜：上缘贴着面包的大弧，下缘是外翻的碎叶边 -->
+              <path d="M72 236 C 104 210 142 206 176 226 C 206 244 236 244 266 226
+                       C 300 206 338 210 368 236 L 368 250
+                       q -11 13 -23 2 q -12 -11 -23 2 q -11 13 -23 1 q -12 -12 -23 1
+                       q -11 13 -23 1 q -12 -12 -23 1 q -11 13 -23 2 q -12 -11 -23 2
+                       q -11 12 -21 0 Z"
+                    fill="#2c6b22"/>
+              <path d="M78 234 C 108 214 144 210 176 228 C 206 244 236 244 266 228
+                       C 298 210 336 214 364 234 L 364 246
+                       q -11 11 -23 1 q -12 -10 -23 1 q -11 11 -23 0 q -12 -11 -23 1
+                       q -11 11 -23 1 q -12 -11 -23 0 q -11 11 -23 1 q -12 -10 -23 1
+                       q -11 10 -21 0 Z"
+                    fill="url(#lettuce)" filter="url(#dropSoft)"/>
+              <path d="M104 230 C 128 218 152 220 172 232 M206 236 C 226 244 248 244 266 234
+                       M300 220 C 320 218 342 222 356 232"
+                    stroke="#215a19" stroke-width="2.4" fill="none" opacity="0.26" stroke-linecap="round"/>
+              <!-- 叶尖高光 -->
+              <path d="M96 232 C 116 220 138 218 156 226" stroke="#c6f39a" stroke-width="2"
+                    fill="none" opacity="0.35" stroke-linecap="round"/>
+
+              <!-- 上层面包 -->
+              <path d="M76 224 C 76 132 140 78 220 78 C 300 78 364 132 364 224 Z"
+                    fill="url(#bunTop)" filter="url(#dropSoft)"/>
+              <path d="M76 224 q0 13 18 13 h252 q18 0 18 -13" fill="#a96c31" opacity="0.36"/>
+              <!-- 烤色边 -->
+              <path d="M84 212 C 92 138 148 96 220 96 C 292 96 348 138 356 212"
+                    stroke="#b97a37" stroke-width="3" fill="none" opacity="0.24"/>
+              <ellipse cx="172" cy="136" rx="66" ry="46" fill="url(#shine)" opacity="0.7"/>
+
+              <!-- 芝麻 -->
+              <g fill="#fffae8">
+                <ellipse cx="136" cy="156" rx="9.4" ry="5.6" transform="rotate(-18 136 156)"/>
+                <ellipse cx="186" cy="134" rx="9.4" ry="5.6" transform="rotate(8 186 134)"/>
+                <ellipse cx="242" cy="138" rx="9.4" ry="5.6" transform="rotate(-6 242 138)"/>
+                <ellipse cx="292" cy="162" rx="9.4" ry="5.6" transform="rotate(16 292 162)"/>
+                <ellipse cx="166" cy="184" rx="9.4" ry="5.6" transform="rotate(-26 166 184)"/>
+                <ellipse cx="220" cy="170" rx="9.4" ry="5.6" transform="rotate(4 220 170)"/>
+                <ellipse cx="270" cy="184" rx="9.4" ry="5.6" transform="rotate(-12 270 184)"/>
+                <ellipse cx="316" cy="196" rx="9.4" ry="5.6" transform="rotate(22 316 196)"/>
+                <ellipse cx="118" cy="196" rx="9.4" ry="5.6" transform="rotate(10 118 196)"/>
+                <ellipse cx="196" cy="206" rx="9.4" ry="5.6" transform="rotate(-8 196 206)"/>
+                <ellipse cx="248" cy="208" rx="9.4" ry="5.6" transform="rotate(14 248 208)"/>
+              </g>
+              <g fill="#8d5a26" opacity="0.24">
+                <ellipse cx="137" cy="159" rx="9.4" ry="5.6" transform="rotate(-18 137 159)"/>
+                <ellipse cx="187" cy="137" rx="9.4" ry="5.6" transform="rotate(8 187 137)"/>
+                <ellipse cx="243" cy="141" rx="9.4" ry="5.6" transform="rotate(-6 243 141)"/>
+              </g>
+
+              <!-- 竹签小旗 -->
+              <g>
+                <rect x="214" y="30" width="5" height="70" rx="2.5" fill="#c9a06a"/>
+                <path d="M219 34 L 272 48 L 219 62 Z" fill="#ff7a3d"/>
+                <circle cx="219" cy="30" r="4.5" fill="#ffcf6b"/>
+              </g>
+            </svg>
+
+            <div class="steam">
+              <span></span><span></span><span></span>
+            </div>
+
+            <div class="card menu__board">
               <h3>今日排行榜</h3>
               <ol class="board" id="board-preview"><li class="empty">加载中…</li></ol>
-            </div>
-            <div class="card card--stats">
-              <h3>服务器数据</h3>
-              <div class="stats" id="server-stats">
+              <div class="stats stats--inline" id="server-stats">
                 <div><b>—</b><span>总局数</span></div>
                 <div><b>—</b><span>玩家</span></div>
                 <div><b>—</b><span>汉堡</span></div>
               </div>
             </div>
-          </aside>
+          </div>
         </div>
       </section>
 
