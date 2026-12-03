@@ -30,11 +30,12 @@ export const ROOM = {
 };
 
 // 堂食排队位：默认最多 3 人在队里（MAX_QUEUE），买了「卡座沙发」+1 才会用上第 4 个位置
+// 斜着往后退（x 增、y 也增），后来的客人从门口走进来才不用从前面那位的身体里穿过去
 const QUEUE_SLOTS = [
-  { x: 596, y: 616 },
-  { x: 682, y: 616 },
-  { x: 768, y: 616 },
-  { x: 854, y: 616 },
+  { x: 612, y: 608 },
+  { x: 696, y: 642 },
+  { x: 780, y: 676 },
+  { x: 864, y: 710 },
 ];
 
 // 外带排队位（站在外带窗口前的小台面前，拿到汉堡直接走）
@@ -370,7 +371,59 @@ export class Restaurant {
       if (w.bubble > 0) w.bubble -= dt;
     }
 
+    // 谁也别踩到谁身上：站定的人不动，赶路的人让开（这一步必须在位置更新之后）
+    this.separate();
+
     this.walkers = this.walkers.filter((w) => w.stage !== 'done');
+  }
+
+  /**
+   * 顾客之间不许重叠（截图里「一个人从另一个人身体里穿过去」的根因）。
+   * 判定用椭圆：2.5D 斜俯视下，横向肩宽比纵向进深更占地方，
+   * 所以 x 半径 30、y 半径 22；站定的人（点单中 / 等出餐 / 坐着）不推，
+   * 只推正在走的那位 —— 这样队头不会被挤得离开自己的位置。
+   */
+  separate() {
+    const ws = this.walkers;
+    if (ws.length < 2) return;
+    const NX = 30;
+    const NY = 22;
+    const fixed = (w) => w.stage === 'eat' || w.stage === 'ordering' || w.stage === 'order_chat'
+      || (w.stage === 'queue' && dist(w.x, w.y, w.tx, w.ty) < 3);
+
+    for (let i = 0; i < ws.length; i += 1) {
+      for (let j = i + 1; j < ws.length; j += 1) {
+        const a = ws[i];
+        const b = ws[j];
+        if (a.stage === 'done' || b.stage === 'done') continue;
+        const fa = fixed(a);
+        const fb = fixed(b);
+        if (fa && fb) continue;
+
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let d = Math.hypot(dx / NX, dy / NY);
+        if (d < 0.0001) {
+          // 完全重合：给一个确定的分离方向，别让它们原地抽搐
+          dx = i % 2 ? NX : -NX;
+          dy = 6;
+          d = Math.hypot(dx / NX, dy / NY);
+        }
+        if (d >= 1) continue;
+
+        const ux = dx / NX / d;
+        const uy = dy / NY / d;
+        const ovX = (1 - d) * NX;
+        const ovY = (1 - d) * NY;
+        // 站定的那位不承担位移，全推给赶路的
+        const shareA = fa ? 0 : fb ? 1 : 0.5;
+        const shareB = 1 - shareA;
+        a.x -= ux * ovX * shareA;
+        a.y -= uy * ovY * shareA;
+        b.x += ux * ovX * shareB;
+        b.y += uy * ovY * shareB;
+      }
+    }
   }
 
   /* ------------------------------------------------------------ 交互 */
