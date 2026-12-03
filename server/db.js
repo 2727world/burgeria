@@ -12,6 +12,7 @@
  */
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { currentSeason, isSeason } from '../public/js/shared/season.js';
 import { MAX_LEVEL } from '../public/js/shared/progress.js';
 import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql } from './sql.js';
@@ -39,11 +40,25 @@ const { createSqliteStore } = await import('./drivers/sqlite.js');
 const { createPostgresStore } = await import('./drivers/postgres.js');
 const { createMysqlStore } = await import('./drivers/mysql.js');
 
+/**
+ * 打开 SQLite：项目目录万一不可写（只读的容器 / 云沙箱），退到系统临时目录，
+ * 让服务先跑起来 —— 数据落在临时盘上，重启会回到空库，但不至于开不了机。
+ */
+async function openSqlite(t) {
+  try {
+    return await createSqliteStore(t);
+  } catch (err) {
+    const fallback = resolve(tmpdir(), 'burgeria-data', 'burgeria.db');
+    console.warn(`[db] ${t.path} 不可写（${err.code || err.message}），改用 ${fallback}`);
+    return createSqliteStore({ ...t, path: fallback });
+  }
+}
+
 export const store = target.kind === 'postgres'
   ? await createPostgresStore(target)
   : target.kind === 'mysql'
     ? await createMysqlStore(target)
-    : await createSqliteStore(target);
+    : await openSqlite(target);
 
 export const dbKind = store.kind;
 export const dbLabel = store.label;

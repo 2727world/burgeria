@@ -89,6 +89,19 @@ BURGERIA_DB_PATH=/tmp/demo.db npm start
 | `server/drivers/mysql.js` | `mysql2` 连接池 |
 | `server/db.js` | 门面：按环境变量选驱动、建表迁移、对外导出 async 业务函数 |
 
+> `pg` / `mysql2` 故意**没有**写进 `dependencies`：默认方案（SQLite）不需要它们，装上只会让 `npm install` 变慢、也让「单端口部署到云」多一个被拦的理由。要切库时先装驱动（`npm install pg`、`npm install mysql2`，或一次 `npm run db:drivers`），驱动没装时程序会给出明确提示而不是崩在启动阶段。
+
+### 部署到云（单端口）
+
+服务只监听 `PORT`（默认 5173）一个端口，HTTP 与 WebSocket 共用，SQLite 文件随项目走，所以可以直接跑在任何「给一个端口」的托管环境上：
+
+```bash
+PORT=8080 npm start        # 平台注入 PORT 即可
+```
+
+- 只读文件系统会自动兜底：`data/` 写不进去就落到系统临时目录，服务先起得来（代价是重启后数据清空）。
+- 换 PostgreSQL / MySQL 时**不要**在容器里自建库 —— 这类托管只给一个端口；要么用 Supabase 之类的公网库连接串，要么就用默认的 SQLite。
+
 > 联机对战需要两个浏览器窗口（或两台设备）都访问同一个地址，分别在菜单点「联机对战」。
 
 ---

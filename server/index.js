@@ -187,7 +187,8 @@ if (isMain) {
   } catch (err) {
     console.warn('[ws] 对战房间未加载：', err.message);
   }
-  server.listen(PORT, () => {
+  // 绑定 0.0.0.0：本地是 localhost，部署到云上要走反代就得听所有网卡
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`\n  🍔 Burgeria 已启动  →  http://localhost:${PORT}\n`);
   });
 }
