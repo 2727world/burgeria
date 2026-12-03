@@ -8,6 +8,8 @@
 >
 > 对战除了实时竞速，还能**观战**别人的对局、给场上选手**发表情**，排行榜按**赛季**（自然季度）结算。
 
+**🔗 在线试玩**：<https://burgeria.app.workbuddy.host/?sharecode=KJBW7CT47Y> —— 云端跑的就是这一份代码（Node 22 + SQLite，单端口，HTTP 与 WebSocket 同域），打开即玩，联机对战记得开两个窗口。
+
 画面全部由代码程序化绘制（Canvas2D + GLSL + three.js 网格），唯一的二进制资源是一款开源字体（见 [docs/ASSETS.md](docs/ASSETS.md)）。
 
 | 主菜单 | 前厅：客人进店、排队、到点单台点单 |
@@ -101,6 +103,8 @@ PORT=8080 npm start        # 平台注入 PORT 即可
 
 - 只读文件系统会自动兜底：`data/` 写不进去就落到系统临时目录，服务先起得来（代价是重启后数据清空）。
 - 换 PostgreSQL / MySQL 时**不要**在容器里自建库 —— 这类托管只给一个端口；要么用 Supabase 之类的公网库连接串，要么就用默认的 SQLite。
+
+线上这份的实测结论：沙箱是 Node **22.13**、`node:sqlite` 可用，`/api/health` 回 `{"ok":true,"db":"sqlite"}`，`wss://…/ws` 握手后能收到 `welcome → online → hello_ok → queued`，也就是联机对战、观战、赛季榜在云端都是通的。
 
 > 联机对战需要两个浏览器窗口（或两台设备）都访问同一个地址，分别在菜单点「联机对战」。
 
