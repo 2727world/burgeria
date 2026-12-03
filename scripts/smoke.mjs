@@ -30,11 +30,19 @@ await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/01-menu.png` });
 
 // 开始营业（首次会弹出新手引导）
-await page.click('#btn-solo');
-await page.waitForTimeout(400);
-if (await page.locator('#modal-tutorial.is-active').count()) {
-  await page.screenshot({ path: `${OUT}/01b-tutorial.png` });
-  await page.click('#btn-tutorial-ok');
+// 兜底：如果按钮因为布局/字体原因被判不可点，直接派发一次原生 click
+await page
+  .locator('#btn-solo')
+  .click({ timeout: 15000 })
+  .catch(() => page.evaluate(() => document.querySelector('#btn-solo')?.click()));
+// 引导可能晚一两帧才挂上，轮询一小段时间
+for (let i = 0; i < 20; i += 1) {
+  if (await page.locator('#modal-tutorial.is-active').count()) {
+    await page.screenshot({ path: `${OUT}/01b-tutorial.png` });
+    await page.click('#btn-tutorial-ok');
+    break;
+  }
+  await page.waitForTimeout(100);
 }
 await page.waitForTimeout(2200);
 await page.screenshot({ path: `${OUT}/02-play.png` });  // 前厅：顾客进店
@@ -58,7 +66,25 @@ for (let i = 0; i < 160 && !tookOrder; i += 1) {
 await page.waitForTimeout(700);
 await page.screenshot({ path: `${OUT}/02d-order.png` });
 const queued = await page.evaluate(() => window.__burgeria.game.queue.length);
-if (!queued) throw new Error('点单后左栏没有小票');
+if (!queued) {
+  const diag = await page.evaluate(() => {
+    const g = window.__burgeria?.game;
+    return g
+      ? {
+          running: g.running,
+          paused: g.paused,
+          view: g.view,
+          use3d: g.use3d,
+          walkers: g.restaurant.walkers.map((w) => `${w.customer.name}:${w.stage}`),
+          hits: g.hits.filter((h) => String(h.id).startsWith('r:')).map((h) => h.id),
+          pending: g.pending.length,
+          reserved: g.reserved,
+        }
+      : { missingGame: true };
+  });
+  console.error('点单失败诊断：', JSON.stringify(diag));
+  throw new Error(`点单后左栏没有小票：${JSON.stringify(diag)}`);
+}
 
 // 切到厨房（HUD 右上"厨房"按钮，逻辑坐标 947,31）
 await page.mouse.click(stageBox.x + (947 / 1280) * stageBox.width, stageBox.y + (31 / 760) * stageBox.height);

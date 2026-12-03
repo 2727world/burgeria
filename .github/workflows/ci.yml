@@ -5,6 +5,10 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+  statuses: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -38,7 +42,24 @@ jobs:
           curl -sf http://localhost:5173/api/health
 
       - name: 冒烟测试
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee smoke.log
+
+      # 跑挂了把最后一句错误写到 commit status，公开可读，方便定位（description 上限 140 字）
+      - name: 回写冒烟诊断
+        if: failure()
+        run: |
+          test -f smoke.log || exit 0
+          msg=$(grep -E "点单失败诊断|Error:|error:" smoke.log | tail -n 1 | tr '\n' ' ' | cut -c1-140)
+          if [ -z "$msg" ]; then msg=$(tail -n 2 smoke.log | tr '\n' ' ' | cut -c1-140); fi
+          jq -n --arg d "$msg" '{state:"failure",context:"smoke-debug",description:$d}' > status.json
+          curl -s -X POST \
+            -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            --data @status.json > /dev/null
 
       - name: 联机与结算回归
         run: npm run test:flow
