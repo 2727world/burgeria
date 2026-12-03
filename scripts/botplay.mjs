@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const DAY = Number(process.argv[2] || 1);
 const BASE = process.argv[3] || 'http://localhost:5173';
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const ctx = await browser.newContext({ viewport: { width: 1000, height: 640 } });
 const page = await ctx.newPage();
 const errors = [];

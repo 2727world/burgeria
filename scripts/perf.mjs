@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));

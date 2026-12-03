@@ -9,7 +9,7 @@ const BASE = process.argv[2] || 'http://localhost:5173';
 const OUT = 'shots';
 mkdirSync(OUT, { recursive: true });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const errors = [];
 
 function watch(page, tag) {

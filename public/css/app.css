@@ -80,6 +80,25 @@ body {
   height: 100%;
 }
 
+/* 没有 WebGL2 的机器：画布留空，用一层暖色渐变兜住背景，玩法不受影响 */
+body.no-gl .stage {
+  background:
+    radial-gradient(120% 90% at 50% 0%, #2b1a15 0%, #150e0c 55%, #0b0707 100%);
+}
+body.no-gl::after {
+  content: '当前环境不支持 WebGL2，已切换到无着色器模式';
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: rgba(255, 214, 170, 0.7);
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
 .offscreen {
   position: fixed;
   left: -20000px;

@@ -9,7 +9,7 @@ const BASE = process.argv[2] || 'http://localhost:5173';
 const OUT = 'shots';
 mkdirSync(OUT, { recursive: true });
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 
 const errors = [];
@@ -19,6 +19,13 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
 await page.goto(BASE, { waitUntil: 'networkidle' });
+// 冒烟只验证流程，固定走 Canvas2D：CI 的软件渲染跑 three.js 太慢，
+// 低帧率下 dt 被钳制，顾客进店会慢到超时。3D 由 shots / preview 单独覆盖。
+await page.evaluate(() => {
+  localStorage.setItem('burgeria.3d', 'off');
+  localStorage.setItem('burgeria.quality', 'low');
+});
+await page.reload({ waitUntil: 'networkidle' });
 await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/01-menu.png` });
 

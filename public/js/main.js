@@ -87,9 +87,11 @@ async function boot() {
   try {
     stage = new ShaderStage(glCanvas);
   } catch (err) {
-    $('#boot').innerHTML = `<p class="error">你的浏览器不支持 WebGL2，无法启动着色器渲染。<br/>请使用新版 Chrome / Edge / Firefox。</p>`;
-    console.error(err);
-    return;
+    // 环境不支持 WebGL2（老浏览器 / 无 GPU 的服务器）时降级：
+    // 着色器背景不画，但 2D 画面和整套玩法照常，别让整站打不开
+    stage = null;
+    document.body.classList.add('no-gl');
+    console.warn('WebGL2 不可用，已降级为无着色器渲染：', err.message);
   }
 
   // 画布也要用到 Baloo 2，先主动触发字体加载
@@ -100,7 +102,7 @@ async function boot() {
 
   $('#player-name').value = store.name || randomName();
   game.quality = localStorage.getItem('burgeria.quality') === 'low' ? 0.5 : 1;
-  stage.quality = game.quality;
+  if (stage) stage.quality = game.quality;
   bindUI();
   resize();
   window.addEventListener('resize', resize);
@@ -126,7 +128,7 @@ function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = Math.max(2, Math.round(VIEW.W * s * dpr));
   const ch = Math.max(2, Math.round(VIEW.H * s * dpr));
-  stage.resize(cw, ch);
+  if (stage) stage.resize(cw, ch);
   sceneCanvas.width = cw;
   sceneCanvas.height = ch;
   sceneCtx.setTransform(cw / VIEW.W, 0, 0, ch / VIEW.H, 0, 0);
@@ -140,7 +142,7 @@ function frame(now) {
   watchPerf(dt);
 
   game.update(dt);
-  if (stage.quality !== game.quality) {
+  if (stage && stage.quality !== game.quality) {
     stage.quality = game.quality;
     localStorage.setItem('burgeria.quality', game.quality > 0.5 ? 'high' : 'low');
   }
@@ -148,6 +150,10 @@ function frame(now) {
   if (game.running) game.render(sceneCtx);
 
   const pl = { x: 346, y: 108, w: 540, h: 214 };
+  if (!stage) {
+    requestAnimationFrame(frame);
+    return;
+  }
   stage.render(sceneCanvas, {
     time: game.time,
     heat: game.fx.heat,

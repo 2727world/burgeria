@@ -38,6 +38,21 @@ const FRY_SLOTS = 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
+/** 先探一下 WebGL2，别让 three.js 自己抛错刷一屏 console */
+let glProbe;
+function canUseWebGL2() {
+  if (glProbe !== undefined) return glProbe;
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2');
+    glProbe = !!gl;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch {
+    glProbe = false;
+  }
+  return glProbe;
+}
+
 /** 单面熟度 → 0~1 质量 */
 function sideQuality(p) {
   if (p < 0.5) return (p / 0.5) * 0.4;
@@ -1449,6 +1464,11 @@ export class Game {
   is3d() {
     if (!this.use3d) return false;
     if (this.scene3d) return true;
+    if (!canUseWebGL2()) {
+      console.warn('[3d] 当前环境没有 WebGL2，走 Canvas2D 渲染');
+      this.use3d = false;
+      return false;
+    }
     try {
       this.scene3d = new Scene3d(this);
       return true;
