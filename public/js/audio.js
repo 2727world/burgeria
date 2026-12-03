@@ -81,6 +81,12 @@ export class Sfx {
     this._tone(1320, 0.16, { type: 'sine', gain: 0.14, delay: 0.07 });
   }
 
+  /** 炸篮到点：比肉饼的 ready() 更短更高，两个工位同时响也分得清 */
+  fryReady() {
+    this._tone(1175, 0.07, { type: 'sine', gain: 0.17 });
+    this._tone(1568, 0.1, { type: 'sine', gain: 0.1, delay: 0.055 });
+  }
+
   /** 点单台的呼叫铃 */
   bell() {
     this._tone(1568, 0.28, { type: 'sine', gain: 0.16 });

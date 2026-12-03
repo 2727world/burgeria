@@ -809,6 +809,28 @@ export class Game {
       const b = this.fryers[i];
       if (!b) continue;
       b.t += dt / FRY_TIME;
+
+      // 进完美区响一声「叮」，只响一次 —— 两个炸篮同时到点也不会漏
+      if (!b.rang && b.t >= 0.85) {
+        b.rang = true;
+        this.audio.fryReady();
+        this.popText(`#${b.index + 1} 起锅`, L.fry.x + 70 + i * 130, L.fry.y + 46, PALETTE.good, 14, 0.95);
+      }
+
+      // 过了完美区就开始冒烟，提醒「再不管就废了」
+      if (b.t > 1.2 && Math.random() < dt * 5) {
+        this.particles.push({
+          x: L.fry.x + 40 + i * 136 + Math.random() * 100,
+          y: L.fry.y + 100,
+          vx: (Math.random() - 0.5) * 10,
+          vy: -18 - Math.random() * 16,
+          life: 0.9, max: 0.9,
+          color: 'rgba(130,118,110,0.3)',
+          size: 8 + Math.random() * 8,
+          smoke: true,
+        });
+      }
+
       if (b.t >= 1.7) {
         this.fryers[i] = null;
         this.audio.burn();
@@ -1289,8 +1311,21 @@ export class Game {
         ctx.fillStyle = bg;
       }
       ctx.fill();
-      ctx.strokeStyle = hover ? 'rgba(255,190,110,0.55)' : 'rgba(255,255,255,0.1)';
-      ctx.lineWidth = hover ? 2 : 1;
+      // 框色：完美区绿色脉冲（喊你起锅）→ 过火红色（喊你要废了）
+      const golden = b && b.t >= 0.85 && b.t <= 1.08;
+      const past = b && b.t > 1.08;
+      if (golden) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 8.5);
+        ctx.strokeStyle = `rgba(110,231,168,${0.45 + pulse * 0.5})`;
+        ctx.lineWidth = 2.5;
+      } else if (past) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 12);
+        ctx.strokeStyle = `rgba(255,120,110,${0.35 + pulse * 0.4})`;
+        ctx.lineWidth = 2;
+      } else {
+        ctx.strokeStyle = hover ? 'rgba(255,190,110,0.55)' : 'rgba(255,255,255,0.1)';
+        ctx.lineWidth = hover ? 2 : 1;
+      }
       ctx.stroke();
       ctx.lineWidth = 1;
 
