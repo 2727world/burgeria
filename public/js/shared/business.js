@@ -275,7 +275,7 @@ export function rentOf(day = 1) {
  * consumed 只是「用掉了多少货」的备忘，不重复计入现金。
  */
 export function dayCosts({
-  revenue = 0, purchases = 0, wages = 0, rent = 0, emergency = 0, waste = 0, hiring = 0,
+  revenue = 0, purchases = 0, wages = 0, rent = 0, emergency = 0, waste = 0, hiring = 0, bonus = 0,
 } = {}) {
   const out = Math.round(purchases + wages + rent + emergency + hiring);
   return {
@@ -286,8 +286,10 @@ export function dayCosts({
     emergency: Math.round(emergency),
     hiring: Math.round(hiring),
     waste: Math.round(waste),
+    /** 每日目标奖金：算收入，不是营业流水，所以单列一行 */
+    bonus: Math.round(bonus),
     out,
-    net: Math.round(revenue) - out,
+    net: Math.round(revenue) + Math.round(bonus) - out,
   };
 }
 

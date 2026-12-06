@@ -33,6 +33,7 @@ const game = new Game({
   onQuit: handleQuit,
   onToast: (msg) => toast(msg),
   onManage: () => openManage('stock'),
+  onBankrupt: handleBankrupt,
 });
 const duel = new DuelClient();
 
@@ -364,6 +365,14 @@ function bindUI() {
     refreshMenuData();
   });
 
+  // 倒闭页：换一家重开（等级保留），或者回菜单冷静一下
+  $('#btn-reborn').addEventListener('click', () => startSoloRun());
+  $('#btn-bankrupt-menu').addEventListener('click', () => {
+    showScreen('screen-menu');
+    syncMenuButtons();
+    refreshMenuData();
+  });
+
   $('#btn-again').addEventListener('click', () => {
     showScreen(null);
     if (currentMode === 'bot') startBotDuel();
@@ -658,12 +667,16 @@ function handleDayEnd(summary) {
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
     .join('');
 
+  // ---- 今日目标：逐条打勾/打叉，而不是只给一句「完成 1/2」----
+  renderGoalPanel($('#dayend-goals'), summary.goals, summary.goalPayout);
+
   // ---- 当日盈亏：营业收入 -（采购 + 人工 + 房租 + 加急 + 招聘费）----
   const fin = summary.finance || {};
   const finEl = $('#dayend-finance');
   if (finEl) {
     const rows = [
       ['营业收入', fin.revenue || 0, 'in'],
+      ['目标奖金', fin.bonus || 0, 'in'],
       ['食材采购', -(fin.purchases || 0), 'out'],
       ['人工工资', -(fin.wages || 0), 'out'],
       ['房租', -(fin.rent || 0), 'out'],
@@ -680,7 +693,7 @@ function handleDayEnd(summary) {
       </div>
       <div class="finance__net ${net >= 0 ? 'is-good' : 'is-bad'}">
         <em>今日净额</em><b>${net >= 0 ? '+' : '-'}¥${Math.abs(net)}</b>
-        <span>现金结余 ¥${Math.round(summary.money)}</span>
+        <span>现金结余 ${cashText(summary.money)}</span>
       </div>
       ${inf ? `<p class="finance__inf ${inf.verdict === 'bad' || inf.verdict === 'walkout' ? 'is-bad' : 'is-good'}">
         📹 ${inf.text}</p>` : ''}`;
@@ -744,6 +757,114 @@ function handleDayEnd(summary) {
     store.best = summary.score;
   }
   audio.win();
+}
+
+/**
+ * 今日目标面板：结算页与倒闭页共用同一份渲染。
+ * 逐条打勾，不笼统地说「完成 1/2」——玩家要看到自己栽在哪一条上。
+ */
+function renderGoalPanel(el, goals = [], payout = null) {
+  if (!el) return;
+  if (!goals?.length) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  el.hidden = false;
+  const hit = goals.filter((g) => g.done).length;
+  const repText = payout ? (payout.rep >= 0 ? `声望 +${payout.rep}` : `声望 ${payout.rep}`) : '';
+  // 左边已经写了「2/2」，右边只报奖励，不再重复一句「今日目标全达成」
+  const rewardText = payout
+    ? [payout.allDone ? '全达成' : '', payout.cash ? `+¥${payout.cash}` : '', repText]
+      .filter(Boolean).join(' · ')
+    : '';
+  const tone = payout?.allDone ? 'is-good' : hit ? 'is-warn' : 'is-bad';
+  el.classList.toggle('is-all', !!payout?.allDone);
+  el.innerHTML = `
+    <div class="goals__head">
+      <span>今日目标 <b>${hit}/${goals.length}</b></span>
+      <em class="${tone}">${rewardText}</em>
+    </div>
+    <ul class="goals__list">
+      ${goals.map((g) => `
+        <li class="goals__row ${g.done ? 'is-done' : 'is-miss'}">
+          <i>${g.done ? '✓' : '✗'}</i>
+          <span>${g.icon || ''} ${g.name}</span>
+          <em>${g.text || ''}</em>
+          <b>${g.done ? '达成' : '未达成'}</b>
+        </li>`).join('')}
+    </ul>`;
+}
+
+/** 金额文案：负数写成 -¥14 而不是 ¥-14 */
+function cashText(v) {
+  const n = Math.round(Number(v) || 0);
+  return n < 0 ? `-¥${Math.abs(n)}` : `¥${n}`;
+}
+
+/** 收支表：结算页与倒闭页共用 */
+function financeHtml(fin = {}) {
+  const rows = [
+    ['营业收入', fin.revenue || 0, 'in'],
+    ['目标奖金', fin.bonus || 0, 'in'],
+    ['食材采购', -(fin.purchases || 0), 'out'],
+    ['人工工资', -(fin.wages || 0), 'out'],
+    ['房租', -(fin.rent || 0), 'out'],
+    ['加急调货', -(fin.emergency || 0), 'out'],
+    ['招聘服务费', -(fin.hiring || 0), 'out'],
+    ['过期报废', -(fin.waste || 0), 'note'],
+  ].filter(([, v]) => v !== 0);
+  const net = fin.net || 0;
+  return `
+    <div class="finance__rows">
+      ${rows.map(([k, v, kind]) => `<span class="finance__row finance__row--${kind}">
+        <em>${k}</em><b>${v > 0 ? `+¥${v}` : `-¥${-v}`}</b></span>`).join('')}
+    </div>
+    <div class="finance__net ${net >= 0 ? 'is-good' : 'is-bad'}">
+      <em>今日净额</em><b>${net >= 0 ? '+' : '-'}¥${Math.abs(net)}</b>
+    </div>`;
+}
+
+/**
+ * 真倒闭：现金付不出房租工资，或者声望归零。
+ * 和「打烊」是两件事——这里没有「继续营业」，只有重开一家。
+ */
+function handleBankrupt(summary) {
+  game.running = false;
+  showScreen('screen-bankrupt');
+  audio.lose();
+
+  const bk = summary.bankrupt || {};
+  $('#bankrupt-title').textContent = bk.title || '经营结束';
+  $('#bankrupt-detail').textContent = bk.detail || '';
+
+  const items = [
+    ['撑了', `${summary.day} 天`],
+    ['出餐', `${summary.served} 单`],
+    ['平均分', `${Math.round((summary.accuracy || 0) * 100)}`],
+    ['最高连击', `x${summary.bestCombo}`],
+    ['最终声望', `${summary.rep}`],
+    ['账上', cashText(summary.money)],
+  ];
+  $('#bankrupt-stats').innerHTML = items
+    .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
+    .join('');
+
+  $('#bankrupt-finance').innerHTML = financeHtml(summary.finance);
+  renderGoalPanel($('#bankrupt-goals'), summary.goals, summary.goalPayout);
+
+  // 最远撑到第几天：店铺没了，这个记录留着
+  const bestDay = Math.max(summary.day, Number(localStorage.getItem('burgeria.bestDay') || 0));
+  localStorage.setItem('burgeria.bestDay', String(bestDay));
+
+  // 店铺清盘，但人还在：等级与经验跟着你去下一家店
+  store.save = null;
+  store.save = { level: summary.level, xp: summary.xp };
+  $('#bankrupt-note').textContent =
+    `最远撑到第 ${bestDay} 天 · Lv.${summary.level} ${summary.title} 的手艺留下来了，下一家店还认你这个人。`;
+
+  syncMenuButtons();
+  refreshMenuData();
 }
 
 function renderUpgrades() {
@@ -938,6 +1059,12 @@ function financeTabHtml() {
   const revenue = game.dayRevenue;
   const out = s.purchases + wages + rent + s.emergency + (s.hiring || 0);
   const net = revenue - out;
+  // 今日目标进度 + 现金预警：玩家来「经营」多半就是为了看这两件事
+  const goalSnap = game.goalSnapshot();
+  const warn = game.cashWarn;
+  const warnText = warn === 'danger'
+    ? `现金快见底了 · 今天还要扣房租 ${money(rent)}${wages ? ` + 工资 ${money(wages)}` : ''}，扣完可能是负数，那就是倒闭`
+    : `现金偏紧 · 明天房租 ${money(rentOf(game.day + 1))}，记得留出这笔钱`;
   const rows = [
     ['营业收入', revenue, 'in'],
     ['食材采购', -s.purchases, 'out'],
@@ -949,6 +1076,16 @@ function financeTabHtml() {
   ];
   return `
     <div class="manage__scroll">
+      ${warn !== 'safe' ? `<p class="manage__warn is-${warn}">${warnText}</p>` : ''}
+      <div class="ledger">
+        <div class="ledger__row ledger__row--head">
+          <span>今日目标</span><b>${goalSnap.filter((g) => g.done).length}/${goalSnap.length}</b>
+        </div>
+        ${goalSnap.map((g) => `
+          <div class="ledger__row ledger__row--${g.done ? 'in' : 'note'}">
+            <span>${g.icon} ${g.name}</span><b>${g.text}</b>
+          </div>`).join('')}
+      </div>
       <div class="ledger">
         ${rows.map(([k, v, kind]) => `
           <div class="ledger__row ledger__row--${kind}">

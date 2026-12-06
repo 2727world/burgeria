@@ -2,13 +2,14 @@
  * 游戏核心：订单队列 / 烤制 / 装配 / 评分 / 天数循环 / 对战模式
  * 坐标系统一为 1280×760 的逻辑分辨率。
  */
-import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF, unlockedShelf } from './shared/recipes.js';
+import { stackOf, lcsLength, makeOrderSeries, LAYERS, SHELF, unlockedShelf, mulberry32 } from './shared/recipes.js';
 import {
   INGREDIENTS, DRINKS, DRINK_IDS, ROLES, starterStock, infiniteStock, stockOf, freshnessOf,
   takeStock, ageInventory, inventoryValue, orderIngredients, staffEffects as computeStaff,
   dailyWages, dayCosts, rentOf, addStock, ingredientOfLayer,
 } from './shared/business.js';
 import { dayXp, gainXp, levelPerks, levelProgress, serveXp, titleOf, xpNeed } from './shared/progress.js';
+import { makeDayGoals, checkGoals, goalStats, goalPayout, assessBusiness, warnLevel } from './shared/goals.js';
 import {
   PALETTE, roundRect, panel, text, drawLayer, drawMiniBurger, drawIcon,
   drawIngredientChip, drawPatty, drawCustomer, layerName,
@@ -119,7 +120,7 @@ function friesColor(t) {
 }
 
 export class Game {
-  constructor({ audio, onDayEnd, onServe, onFinish, onQuit, onToast, onManage } = {}) {
+  constructor({ audio, onDayEnd, onServe, onFinish, onQuit, onToast, onManage, onBankrupt } = {}) {
     this.audio = audio;
     this.onDayEnd = onDayEnd || (() => {});
     this.onServe = onServe || (() => {});
@@ -127,6 +128,7 @@ export class Game {
     this.onQuit = onQuit || (() => {});
     this.onToast = onToast || (() => {});
     this.onManage = onManage || (() => {});
+    this.onBankrupt = onBankrupt || (() => {});
 
     this.reset();
     this.hits = [];
@@ -206,6 +208,11 @@ export class Game {
     this.spent = { purchases: 0, emergency: 0, wages: 0, rent: 0, waste: 0, hiring: 0 };
     this.consumed = {};         // 当天用掉的食材（备忘，不重复计费）
     this.lastFinance = null;
+    // ---- 每日目标与倒闭判定 ----
+    this.goals = [];            // 今日目标 [{ id, icon, name, target, done, actual }]
+    this.goalPayout = null;     // 结算后的目标奖金 { cash, rep, hit, missed, allDone }
+    this.goalFlash = 0;         // 达成瞬间的横幅倒计时
+    this.bankrupt = null;       // 非空即已倒闭 { reason, title, detail }
   }
 
   /** 员工队伍加成（按帧缓存，员工最多几人，开销可忽略） */
@@ -417,6 +424,10 @@ export class Game {
     // 第一天 4 单起手（每单多了炸薯条与「端给客人」两步，比老版本费时）
     this.target = clamp(3 + day, 4, 12);
     this.refreshQueueCap();
+    // 今日目标：门槛以「今天要出几单」为基准，同一天重开抽到的目标一致（种子固定）
+    this.goals = makeDayGoals(day, mulberry32((day * 104729 + 17) >>> 0), { orders: this.target });
+    this.goalPayout = null;
+    this.bankrupt = null;
     const seed = (Date.now() ^ (day * 7919)) >>> 0;
     const drinks = DRINK_IDS.filter((id) => this.stock(id) > 0);
     this.pending = makeOrderSeries(seed, this.target + 4, {
@@ -430,6 +441,10 @@ export class Game {
     this.newOrderPulse = 1;
     this.view = view;
     this.restaurant.reset();
+    // 开局在画布上播报今天的两个目标：HUD 那行字太小，不播一次等于没交代
+    if (this.goals.length) {
+      this.flashHint(`今日目标：${this.goals.map((g) => `${g.icon}${g.name}`).join(' · ')}`, true);
+    }
   }
 
   /**
@@ -1170,7 +1185,7 @@ export class Game {
   }
 
   /** 今天的成本 / 净利（打烊时算一次） */
-  finishFinance() {
+  finishFinance(bonus = 0) {
     const wages = dailyWages(this.staff);
     const rent = rentOf(this.day);
     this.money -= wages + rent;
@@ -1184,7 +1199,31 @@ export class Game {
       emergency: this.spent.emergency,
       hiring: this.spent.hiring,
       waste: this.spent.waste,
+      bonus,
     });
+  }
+
+  /**
+   * 每日目标结算：判定 → 发现金与声望。
+   * 奖金直接进账，财报里作为独立的收入行（不是营业流水）。
+   */
+  settleGoals() {
+    const stats = goalStats({
+      revenue: this.dayRevenue,
+      accuracy: this.served ? this.scoreSum / this.served / 100 : 0,
+      bestCombo: this.bestCombo,
+      turnovers: this.restaurant?.turnovers || 0,
+      lost: this.lost,
+      served: this.served,
+    });
+    this.goals = checkGoals(this.goals, stats);
+    const payout = goalPayout(this.goals, this.day);
+    this.goalPayout = payout;
+    this.money += payout.cash;
+    this.rep = clamp(this.rep + payout.rep, 0, 100);
+    if (payout.hit > 0) this.audio.perfect();
+    else this.audio.error();
+    return payout;
   }
 
   /* ------------------------------------------------------------ 更新 */
@@ -1334,11 +1373,23 @@ export class Game {
       this.dayOver = true;
       this.running = false;
       this.restaurant.clear();
-      // 打烊结算：食材过期报废 → 扣人工与房租 → 出财务报表
+      // 打烊结算：食材过期报废 → 目标奖金 → 扣人工与房租 → 出财务报表
       const aged = ageInventory(this.inv);
       this.spent.waste = aged.value;
-      this.lastFinance = this.finishFinance();
+      // 顺序有讲究：先结算目标（奖金进账、声望变化），再扣工资房租，
+      // 否则「差一点就够付房租」的目标奖金会被排到房租后面，判定破产时看不出来
+      const payout = this.settleGoals();
+      this.lastFinance = this.finishFinance(payout.cash);
       this.addXp(dayXp({ served: this.served, lost: this.lost, day: this.day }));
+
+      // 真倒闭：现金付不出、或声望归零。这时候不再给「继续营业」的机会
+      const verdict = assessBusiness({ money: this.money, rep: this.rep });
+      if (verdict.bankrupt) {
+        this.bankrupt = verdict;
+        this.onBankrupt(this.summary());
+        return;
+      }
+
       this.onDayEnd(this.summary());
     }
   }
@@ -1364,6 +1415,11 @@ export class Game {
         speed: Math.round((this.stat.speed / n) * 100),
       },
       finance: this.lastFinance || dayCosts({ revenue: this.dayRevenue }),
+      // 每日目标：达标情况与奖金，结算页直接用
+      goals: this.goals,
+      goalPayout: this.goalPayout,
+      bankrupt: this.bankrupt,
+      warn: warnLevel({ money: this.money, rep: this.rep, day: this.day }),
       influencer: this.influencerLog,
       hype: Math.round(this.hype * 100) / 100,
       staff: this.staff.map((e) => ({ name: e.name, role: e.role, wage: e.wage })),
@@ -1417,10 +1473,11 @@ export class Game {
     this.effects.push({ str, x, y, color, size, life, max: life, vy: -34 });
   }
 
-  flashHint(str) {
+  flashHint(str, silent = false) {
     this.hint = str;
     this.hintLife = 2.2;
-    this.onToast?.(str);
+    // silent：只画在画布上，不弹 DOM 小条（开局播报目标时用，免得和「第 N 天」的提示打架）
+    if (!silent) this.onToast?.(str);
   }
 
   slotX(i) {
@@ -1473,6 +1530,51 @@ export class Game {
     if (this.paused) this.drawPause(ctx);
   }
 
+  /** 当天目标的实时快照：HUD、经营面板、结算页共用同一套判定 */
+  goalSnapshot() {
+    if (!this.goals?.length) return [];
+    const stats = goalStats({
+      revenue: this.dayRevenue,
+      accuracy: this.served ? this.scoreSum / this.served / 100 : 0,
+      bestCombo: this.bestCombo,
+      turnovers: this.restaurant?.turnovers || 0,
+      lost: this.lost,
+      served: this.served,
+    });
+    return checkGoals(this.goals, stats);
+  }
+
+  /** 现金还撑不撑得住（HUD 变色 + 经营面板预警共用） */
+  get cashWarn() {
+    return warnLevel({ money: this.money, rep: this.rep, day: this.day });
+  }
+
+  /** HUD 里的目标行：只显示「最接近完成」的一条，避免顶栏被文字塞满 */
+  drawGoalLine(ctx, x, y, w) {
+    if (this.mode === 'duel' || !this.goals?.length) return;
+    const snap = this.goalSnapshot();
+    const hit = snap.filter((g) => g.done).length;
+    const pending = snap.filter((g) => !g.done).sort((a, b) => b.ratio - a.ratio);
+    const near = pending[0];
+    const all = snap.length > 0 && hit === snap.length;
+
+    if (all) {
+      text(ctx, `🎯 目标全达成 ${hit}/${snap.length} · 打烊发奖金`, x, y, {
+        size: 9.5, weight: 700, color: PALETTE.good,
+      });
+      return;
+    }
+    if (!near) return;
+    const tone = this.cashWarn === 'danger' ? '#ff8a8a' : this.cashWarn === 'tight' ? '#ffb15c' : 'rgba(255,255,255,0.62)';
+    // 一条目标进度条贴在文字右边，让「还差多少」是眼睛能直接量出来的
+    text(ctx, `🎯 ${hit}/${snap.length} · ${near.icon}${near.name} ${near.text}`, x, y, {
+      size: 9.5, weight: 600, color: tone,
+    });
+    const bw = 64;
+    const bx = x + w - bw;
+    this.progressBar(ctx, bx, y - 7, bw, 5, near.ratio, near.ratio > 0.8 ? PALETTE.good : tone);
+  }
+
   drawHud(ctx) {
     const { hud } = L;
     const g = ctx.createLinearGradient(0, 0, 0, hud.h);
@@ -1519,9 +1621,13 @@ export class Game {
         `顾客 ${this.served} / ${this.target}`);
     }
 
-    // 数值
-    this.chip(ctx, 640, 18, 168, 30, `¥ ${this.money}`, PALETTE.gold, `${Math.round(this.rep)} 声望`);
+    // 数值（现金见底就橙/红，别让玩家在不知不觉中破产）
+    const warn = this.cashWarn;
+    const cashTone = warn === 'danger' ? '#ff6b6b' : warn === 'tight' ? '#ffb15c' : PALETTE.gold;
+    this.chip(ctx, 640, 18, 168, 30, `¥ ${this.money}`, cashTone, `${Math.round(this.rep)} 声望`);
     if (this.combo > 1) this.chip(ctx, 816, 18, 70, 30, `x${this.combo}`, '#ff9c4a');
+    // 今日目标：贴在钱包下面一行（网红提示条在左边，互不打扰）
+    this.drawGoalLine(ctx, 640, 60, 246);
     // 网红在店 → 顶部一条醒目的提示，别让玩家把最贵的一单晾在那儿
     if (this.queue.some((o) => o.customer.kind === 'influencer')) {
       const pulse = 0.55 + 0.45 * Math.sin(this.time * 4.5);

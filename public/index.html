@@ -243,19 +243,42 @@
 
       <!-- ---------- 每日结算 ---------- -->
       <section class="screen screen--dayend" id="screen-dayend">
-        <div class="card card--wide dayend">
-          <h2 id="dayend-title">第 1 天 · 打烊</h2>
-          <div class="grid grid--6" id="dayend-stats"></div>
-          <div class="finance" id="dayend-finance"></div>
-          <p class="xp-line" id="dayend-xp"></p>
-          <p class="rank-line" id="dayend-rank"></p>
-          <p class="unlock-line" id="dayend-unlock" hidden></p>
-          <h3>升级厨房</h3>
-          <div class="upgrades" id="upgrade-list"></div>
-          <div class="btns">
+        <!-- 卡片自己滚，按钮单独占底部一行：内容再多也不会被按钮压住 -->
+        <div class="dock">
+          <div class="card card--wide dayend">
+            <h2 id="dayend-title">第 1 天 · 打烊</h2>
+            <div class="grid grid--6" id="dayend-stats"></div>
+            <div class="goals" id="dayend-goals"></div>
+            <div class="finance" id="dayend-finance"></div>
+            <p class="xp-line" id="dayend-xp"></p>
+            <p class="rank-line" id="dayend-rank"></p>
+            <p class="unlock-line" id="dayend-unlock" hidden></p>
+            <h3>升级厨房</h3>
+            <div class="upgrades" id="upgrade-list"></div>
+          </div>
+          <div class="btns btns--dock">
             <button class="btn btn--primary" id="btn-next-day">继续营业</button>
             <button class="btn btn--ghost" id="btn-dayend-manage">采购食材 / 招聘</button>
             <button class="btn btn--ghost" id="btn-back-menu">收工回家</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- 倒闭（现金付不出 / 声望归零） ---------- -->
+      <section class="screen screen--bankrupt" id="screen-bankrupt">
+        <div class="dock">
+          <div class="card card--wide bankrupt">
+            <p class="bankrupt__tag">经营结束</p>
+            <h2 id="bankrupt-title">资金链断裂</h2>
+            <p class="bankrupt__sub" id="bankrupt-detail"></p>
+            <div class="grid grid--6" id="bankrupt-stats"></div>
+            <div class="goals" id="bankrupt-goals"></div>
+            <div class="finance" id="bankrupt-finance"></div>
+            <p class="bankrupt__note" id="bankrupt-note"></p>
+          </div>
+          <div class="btns btns--dock">
+            <button class="btn btn--primary" id="btn-reborn">换个地方重新开店</button>
+            <button class="btn btn--ghost" id="btn-bankrupt-menu">返回菜单</button>
           </div>
         </div>
       </section>

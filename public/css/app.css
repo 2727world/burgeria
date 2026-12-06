@@ -631,6 +631,53 @@ body.no-gl::after {
 
 /* ---------------------------------------------------------------- 结算 */
 
+/* 结算页比一屏高（统计 + 目标 + 收支 + 经验 + 升级 + 按钮）。
+   布局用「卡片自己滚 + 按钮独立占底部一行」，而不是 sticky 浮动按钮 ——
+   浮动按钮会盖住升级卡片，滚到底才看得全 */
+.screen--dayend.is-active,
+.screen--bankrupt.is-active {
+  align-items: stretch;
+  padding-bottom: 26px;
+}
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 640px;
+  margin: 0 auto;
+  max-height: 100%;
+  min-height: 0;
+}
+.dock .card {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 180, 90, 0.28) transparent;
+}
+.dock .card::-webkit-scrollbar { width: 7px; }
+.dock .card::-webkit-scrollbar-thumb {
+  background: rgba(255, 180, 90, 0.24);
+  border-radius: 4px;
+}
+/* 卡片底部一条渐隐：内容被滚动边界切断时，看得出「下面还有，能滚」 */
+.dock .card::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 38px;
+  margin-top: -38px;
+  background: linear-gradient(180deg, rgba(22, 15, 16, 0), rgba(22, 15, 16, 0.92));
+  pointer-events: none;
+}
+.dock .btns {
+  flex: 0 0 auto;
+  margin: 0;
+  justify-content: center;
+}
+
 .dayend h2 { font-size: 28px; text-align: center; }
 .dayend h3 { text-align: center; margin: 18px 0 10px; }
 .dayend .rank-line {
@@ -1066,6 +1113,124 @@ body.no-gl::after {
   color: var(--gold);
 }
 .finance__inf.is-bad { color: var(--bad); }
+
+/* ---------------- 每日目标 ---------------- */
+.goals {
+  margin: 12px 0 0;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 200, 150, 0.12);
+  text-align: left;
+}
+/* 全部达成：整块泛绿，让「今天干得不错」是可以一眼看出来的 */
+.goals.is-all {
+  border-color: rgba(110, 231, 168, 0.34);
+  background: rgba(70, 180, 120, 0.09);
+}
+.goals__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.goals__head span b { color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.goals__head span { flex: 0 0 auto; }
+/* 右侧奖励文案可能随声望/奖金变长，允许它收缩并省略，别把卡片撑破 */
+.goals__head em {
+  font-style: normal;
+  font-size: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.goals__head .is-good { color: var(--good); }
+.goals__head .is-warn { color: var(--gold); }
+.goals__head .is-bad { color: var(--bad); }
+.goals__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.goals__row {
+  display: grid;
+  grid-template-columns: 18px 96px 1fr 46px;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.goals__row i { font-style: normal; font-weight: 800; text-align: center; }
+.goals__row em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.goals__row b { font-size: 11px; text-align: right; }
+.goals__row.is-done { background: rgba(90, 200, 120, 0.10); }
+.goals__row.is-done i,
+.goals__row.is-done b { color: var(--good); }
+.goals__row.is-miss { background: rgba(220, 80, 80, 0.09); }
+.goals__row.is-miss i,
+.goals__row.is-miss b { color: var(--bad); }
+
+/* ---------------- 倒闭结算 ---------------- */
+.bankrupt__tag {
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: var(--bad);
+  opacity: 0.85;
+}
+.bankrupt h2 {
+  font-size: 30px;
+  text-align: center;
+  color: #ff9b9b;
+  text-shadow: 0 0 26px rgba(255, 90, 90, 0.35);
+}
+.bankrupt__sub {
+  margin: 6px 0 16px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.bankrupt__note {
+  margin: 14px 0 2px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---------------- 经营面板：目标与预警 ---------------- */
+.manage__warn {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.manage__warn.is-tight {
+  background: rgba(255, 177, 92, 0.10);
+  border: 1px solid rgba(255, 177, 92, 0.30);
+  color: #ffc978;
+}
+.manage__warn.is-danger {
+  background: rgba(255, 90, 90, 0.12);
+  border: 1px solid rgba(255, 90, 90, 0.34);
+  color: #ff9b9b;
+}
+.ledger__row--head {
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px dashed rgba(255, 200, 150, 0.16);
+  color: var(--ink);
+  font-weight: 700;
+}
+.ledger__row--head b { color: var(--gold); }
 
 /* 经营面板 */
 .card--wide.manage { width: 720px; }
