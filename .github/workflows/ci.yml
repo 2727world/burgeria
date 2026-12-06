@@ -29,6 +29,9 @@ jobs:
       - name: 经营逻辑回归（纯 Node）
         run: npm run test:business
 
+      - name: 每日目标与倒闭判定（纯 Node）
+        run: npm run test:goals
+
       - name: WebSocket 协议回归
         run: npm run test:duel
 
@@ -73,6 +76,9 @@ jobs:
 
       - name: 经营面板与员工回归
         run: npm run test:manage
+
+      - name: 目标与倒闭流程回归
+        run: npm run test:bankrupt
 
       - name: 上传截图
         if: always()

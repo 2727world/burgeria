@@ -1,6 +1,6 @@
 /**
  * 生成 README 配图。
- * 2D 管线：菜单 / 前厅排队 / 厨房 / 水吧 / 装修商店 / 经营面板·招聘 / 打烊结算 / 联机对战 / 对战结果
+ * 2D 管线：菜单 / 前厅排队 / 厨房 / 水吧 / 装修商店 / 经营面板·招聘 / 打烊结算 / 倒闭结算 / 联机对战 / 对战结果
  * 3D 管线：three.js 前厅 / three.js 烤盘
  * 观战与赛季：观战大厅 / 观战界面 / 赛季排行榜
  * 用法：node scripts/shots.mjs [baseUrl]
@@ -245,8 +245,52 @@ for (let i = 0; i < 320; i += 1) {
   await wait(page, 600);
 }
 await wait(page, 1100);
+// 打烊页的标题会被开局那条 toast 正好压住，截图前先收掉
+await page.evaluate(() => document.querySelector('#toast')?.classList.remove('is-on'));
+await wait(page, 320);
 await shot(page, 'dayend.jpg');
 console.log('dayend.jpg ✓');
+
+/* ---------------------------- ⑧ 倒闭结算 ---------------------------- */
+// 结算页已经拍完，这里把这家店做死，补一张「经营结束」的图。
+// 数值按「真打过一天但没赚够」来造：营业额差一截、连击达标、还有一份报废，
+// 比直接写死 target=99999 更像真实牌局
+await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  // 起始 -275：今天赚的 240 在服务过程中已经逐单进账，账面净额 +143 正好收窄到 -14，
+  // 免得配图出现「净额是正的却倒闭」这种自相矛盾的数
+  g.startSolo({ day: 6, money: -275, rep: 58, level: 7, xp: 1240, inv: g.inv, staff: [], hype: 0 });
+  g.goals = [
+    { id: 'revenue', icon: '💰', name: '营业额', target: 300 },
+    { id: 'combo', icon: '🔥', name: '连击', target: 5 },
+  ];
+  g.lost = 1;
+  g.queue = [];
+  g.pending = [];
+  g.reserved = 0;
+  g.restaurant.clear();
+  // 出餐数凑满，成绩单按一天的手感填：平均 70 分、最高连击 x5、翻台 2 次
+  g.served = g.target;
+  g.scoreSum = g.target * 70;
+  g.bestCombo = 5;
+  g.dayRevenue = 240;
+  g.money += 240;   // 这一天赚的 240 已经在服务过程中逐单进账了
+  g.restaurant.turnovers = 2;
+  g.stat = { seq: 7.0, patty: 7.56, fries: 6.48, drink: 5.85, speed: 5.4, n: g.target };
+  g.spent.purchases = 118;
+  g.money -= 118;   // 采购是开门前付的钱，账目和现金得对上
+  g.spent.waste = 9;
+});
+for (let i = 0; i < 60; i += 1) {
+  const done = await page.evaluate(() => !!document.querySelector('#screen-bankrupt.is-active'));
+  if (done) break;
+  await wait(page, 220);
+}
+await wait(page, 1000);
+await page.evaluate(() => document.querySelector('#toast')?.classList.remove('is-on'));
+await wait(page, 320);
+await shot(page, 'bankrupt.jpg');
+console.log('bankrupt.jpg ✓');
 await page.context().close();
 
 /* ---------------------------- ⑥ three.js 前厅 / ⑦ three.js 烤盘 ---------------------------- */

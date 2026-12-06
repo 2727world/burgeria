@@ -11,6 +11,8 @@
     "check": "node scripts/check.mjs",
     "test": "node scripts/smoke.mjs",
     "test:business": "node scripts/business.mjs",
+    "test:goals": "node scripts/goals.mjs",
+    "test:bankrupt": "node scripts/bankrupt.mjs",
     "test:manage": "node scripts/manage.mjs",
     "test:flow": "node scripts/flow.mjs",
     "seed": "node scripts/seed.mjs",
