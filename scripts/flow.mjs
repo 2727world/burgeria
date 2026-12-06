@@ -50,7 +50,8 @@ for (let i = 0; i < 300; i += 1) {
     const o = g.activeOrder;
     g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
     // 走完整流程：炸好薯条 → 端起 → 在前厅点对客人
-    o.fries = { quality: 1 };
+    if (o.fries) o.friesDone = { quality: 1 };
+    if (o.drink) g.drinks[o.drink] = { fill: 1, orderId: o.id, ready: true };
     g.startServe();
     if (!g.serving) return false;
     return g.handTo(o.customerId);
@@ -104,7 +105,8 @@ for (let i = 0; i < 160; i += 1) {
     if (!g.activeOrder) return false;
     const o = g.activeOrder;
     g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
-    o.fries = { quality: 1 };
+    if (o.fries) o.friesDone = { quality: 1 };
+    if (o.drink) g.drinks[o.drink] = { fill: 1, orderId: o.id, ready: true };
     g.startServe();
     if (!g.serving) return false;
     return g.handTo(o.customerId);

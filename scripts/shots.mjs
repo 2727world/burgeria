@@ -1,6 +1,6 @@
 /**
  * 生成 README 配图。
- * 2D 管线：菜单 / 前厅排队 / 厨房 / 装修商店 / 打烊结算 / 联机对战 / 对战结果
+ * 2D 管线：菜单 / 前厅排队 / 厨房 / 水吧 / 装修商店 / 经营面板·招聘 / 打烊结算 / 联机对战 / 对战结果
  * 3D 管线：three.js 前厅 / three.js 烤盘
  * 观战与赛季：观战大厅 / 观战界面 / 赛季排行榜
  * 用法：node scripts/shots.mjs [baseUrl]
@@ -119,13 +119,27 @@ await wait(page, 120);
 await shot(page, 'kitchen.jpg');
 console.log('kitchen.jpg ✓');
 
-// 端菜交付：汉堡 + 薯条齐了，切到前厅点客人
+// 水吧：接一杯可乐到一半，小票上能看到饮料徽章与「待接」状态
+await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  const o = g.queue[0];
+  if (!o) return;
+  o.drink = 'cola';
+  if (g.queue[1]) g.queue[1].drink = 'lemonade';
+  g.drinks.cola = { fill: 0.58, orderId: o.id, ready: false, spilled: false };
+});
+await wait(page, 130);
+await shot(page, 'drink.jpg');
+console.log('drink.jpg ✓');
+
+// 端菜交付：汉堡 + 薯条 + 饮料齐了，切到前厅点客人
 const serveState = await page.evaluate(() => {
   const g = window.__burgeria.game;
   const o = g.activeOrder;
   if (!o) return null;
   g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.92 }));
-  o.fries = { quality: 0.96 };
+  if (o.fries) o.friesDone = { quality: 0.96 };
+  if (o.drink) g.drinks[o.drink] = { fill: 1, orderId: o.id, ready: true, spilled: false };
   g.startServe();
   return { serving: !!g.serving, view: g.view };
 });
@@ -144,15 +158,88 @@ await shot(page, 'shop.jpg');
 console.log('shop.jpg ✓');
 await page.evaluate(() => window.__burgeria.game.restaurant.dispatch('r:shop-close'));
 
-/* ---------------------------- ⑤ 打烊结算 ---------------------------- */
+/* ---------------------------- ⑥ 店铺经营：库存与保质期 / 招聘 ---------------------------- */
+await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  g.money = 420;
+  g.buy('bun', 20);
+  g.buy('patty', 14);
+  g.buy('cheese', 12);
+  g.buy('lettuce', 10);
+  g.buy('potato', 12);
+  g.buy('cola', 10);
+  g.buy('lemonade', 10);
+  // 摆出「快到期」与「缺货」两种状态，截图里能看见橙色临期与灰色缺货
+  g.inv.onion = [{ qty: 2, days: 1 }];
+  g.inv.bacon = [];
+  g.refreshMenu();
+  g.toggleManage();
+});
+await wait(page, 800);
+// 在采购单里加几样（每次点击会重渲染，节点会失效，所以每次重新查）
+for (const id of ['bun', 'bun', 'patty', 'cheese', 'lettuce']) {
+  await page.evaluate((k) => document.querySelector(`[data-inc="${k}"]`)?.click(), id);
+  await wait(page, 90);
+}
+await wait(page, 300);
+await shot(page, 'manage.jpg');
+console.log('manage.jpg ✓', JSON.stringify(await page.evaluate(() => ({
+  rows: document.querySelectorAll('.manage__table tbody tr').length,
+  cart: document.querySelector('.manage__cart span')?.textContent?.replace(/\s+/g, ' ').trim(),
+  low: [...document.querySelectorAll('.manage__table .is-low')].map((n) => n.textContent.trim()).slice(0, 4),
+}))));
+
+// 招聘页签：在岗两位 + 猎头挖到的金牌候选人
+await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  g.staff = [
+    { id: 'shot-chef', name: '老周', role: 'chef', platform: 'headhunt', tier: 3, tierName: '金牌', skill: 0.93, stats: { speed: 88, craft: 96, tidy: 62 }, skillId: 'quickHand', skillName: '快手', skillDesc: '肉饼熟得更快 +18%', wage: 32 },
+    { id: 'shot-waiter', name: '小满', role: 'waiter', platform: 'app', tier: 2, tierName: '熟练工', skill: 0.67, stats: { speed: 76, craft: 58, tidy: 81 }, skillId: null, skillName: null, skillDesc: null, wage: 23 },
+  ];
+  g._eff = null;
+  document.querySelector('#manage-tabs [data-tab="staff"]')?.click();
+});
+await wait(page, 400);
+// 通过界面点「猎头直聘 → 找候选人」，最多试 8 次直到出现金牌
+for (let i = 0; i < 8; i += 1) {
+  await page.evaluate(() => {
+    document.querySelector('[data-platform="headhunt"]')?.click();
+    document.querySelector('#btn-find')?.click();
+  });
+  await wait(page, 120);
+  const tier = await page.locator('.cand__tier').textContent().catch(() => '');
+  if (tier.includes('金牌')) break;
+}
+await wait(page, 400);
+// 候选人卡在折叠线下面，滚到「招聘」小标题处再拍，让「金牌 + 特殊技能」露出来
+await page.evaluate(() => {
+  const box = document.querySelector('#manage-body .manage__scroll');
+  if (!box) return;
+  const h4 = [...box.querySelectorAll('.manage__h4')].find((n) => n.textContent.includes('招聘'));
+  const offset = h4 ? h4.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop : 0;
+  box.scrollTop = Math.max(0, offset);
+});
+await wait(page, 300);
+await shot(page, 'hire.jpg');
+console.log('hire.jpg ✓', JSON.stringify(await page.evaluate(() => ({
+  tier: document.querySelector('.cand__tier')?.textContent?.trim(),
+  crew: document.querySelectorAll('.crew .hire').length,
+  staffline: document.querySelector('#manage-staffline')?.textContent?.trim(),
+}))));
+await page.evaluate(() => document.querySelector('#modal-manage [data-close]')?.click());
+await wait(page, 400);
+
+/* ---------------------------- ⑦ 打烊结算 ---------------------------- */
 for (let i = 0; i < 320; i += 1) {
   const done = await page.evaluate(() => !!document.querySelector('#screen-dayend.is-active'));
   if (done) break;
   await page.evaluate(() => {
     const g = window.__burgeria.game;
     if (!g.activeOrder) return;
-    g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.92 }));
-    g.activeOrder.fries = { quality: 0.95 };
+    const o = g.activeOrder;
+    g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.92 }));
+    if (o.fries) o.friesDone = { quality: 0.95 };
+    if (o.drink) g.drinks[o.drink] = { fill: 1, orderId: o.id, ready: true, spilled: false };
     g.serve();
   });
   await wait(page, 600);
@@ -225,9 +312,11 @@ async function serveOnce(p, timeout = 25000) {
   while (Date.now() - t0 < timeout) {
     const ok = await p.evaluate(() => {
       const g = window.__burgeria.game;
-      if (!g.activeOrder) return false;
-      g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
-      g.activeOrder.fries = { quality: 0.95 };
+      const o = g.activeOrder;
+      if (!o) return false;
+      g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+      if (o.fries) o.friesDone = { quality: 0.95 };
+      if (o.drink) g.drinks[o.drink] = { fill: 1, orderId: o.id, ready: true, spilled: false };
       g.serve();
       return true;
     });
@@ -289,8 +378,11 @@ for (let i = 0; i < 80; i += 1) {
   if (done) break;
   await a.evaluate(() => {
     const g = window.__burgeria.game;
-    if (!g.activeOrder) return;
-    g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+    const o = g.activeOrder;
+    if (!o) return;
+    g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
+    if (o.fries) o.friesDone = { quality: 0.95 };
+    if (o.drink) g.drinks[o.drink] = { fill: 1, orderId: o.id, ready: true, spilled: false };
     g.serve();
   });
   await wait(a, 500);

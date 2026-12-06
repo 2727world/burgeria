@@ -10,6 +10,8 @@
     "dev": "node --watch server/index.js",
     "check": "node scripts/check.mjs",
     "test": "node scripts/smoke.mjs",
+    "test:business": "node scripts/business.mjs",
+    "test:manage": "node scripts/manage.mjs",
     "test:flow": "node scripts/flow.mjs",
     "seed": "node scripts/seed.mjs",
     "test:room": "node scripts/room.mjs",

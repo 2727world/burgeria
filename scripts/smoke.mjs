@@ -96,8 +96,15 @@ if (!queued) {
 }
 
 console.log('▶ 切厨房');
-// 切到厨房（HUD 右上"厨房"按钮，逻辑坐标 947,31）
-await page.mouse.click(stageBox.x + (947 / 1280) * stageBox.width, stageBox.y + (31 / 760) * stageBox.height);
+// 切到厨房（走热区，布局改动后不用改坐标）
+await page.evaluate(() => window.__burgeria.game.hits.find((h) => h.id === 'view')?.x);
+const viewBox = await page.evaluate(() => {
+  const h = window.__burgeria.game.hits.find((x) => x.id === 'view');
+  return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : null;
+});
+if (viewBox) {
+  await page.mouse.click(stageBox.x + (viewBox.x / 1280) * stageBox.width, stageBox.y + (viewBox.y / 760) * stageBox.height);
+}
 await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/02c-kitchen.png` });
 
@@ -130,19 +137,19 @@ const clickHit = async (id) => {
 console.log('▶ 烤饼');
 // 点击烤台第 1 个位置（空位 → 放生肉饼）
 // 等「熟度」而不是等固定秒数：CI 的软件渲染帧率低，dt 被钳制后真实时间和游戏时间不成正比
-await click(425, 220);
+await clickHit('grill');
 await page.waitForFunction(() => (window.__burgeria.game.grill[0]?.a ?? 0) >= 0.88, { timeout: 30000 });
 await page.screenshot({ path: `${OUT}/03-grill.png` });
 
 // 翻面
-await click(425, 220);
+await clickHit('grill');
 await page.waitForFunction(() => {
   const p = window.__burgeria.game.grill[0];
   return !!p && p.flipped && p.b >= 0.88;
 }, { timeout: 30000 });
 
 // 取下肉饼到保温盘，等它真的进了 tray 再继续
-await click(425, 220);
+await clickHit('grill');
 await page.waitForFunction(() => (window.__burgeria.game.tray?.length ?? 0) > 0, { timeout: 8000 });
 await page.screenshot({ path: `${OUT}/04-tray.png` });
 
@@ -158,13 +165,36 @@ await clickHit('tray');
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/06-assembled.png` });
 
-console.log('▶ 炸薯条');
-// 炸薯条：点空篮下锅 → 等金黄 → 再点起锅
-await clickHit('fry');
-await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, { timeout: 20000 });
-await page.screenshot({ path: `${OUT}/06b-fries.png` });
-await clickHit('fry');
-await page.waitForTimeout(250);
+console.log('▶ 薯条 / 饮料（点了才做）');
+const line = await page.evaluate(() => {
+  const o = window.__burgeria.game.activeOrder;
+  return o ? { fries: !!o.fries, drink: o.drink || null } : {};
+});
+if (line.fries) {
+  await clickHit('fry');
+  await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, { timeout: 20000 });
+  await page.screenshot({ path: `${OUT}/06b-fries.png` });
+  await clickHit('fry');
+  await page.waitForTimeout(250);
+} else {
+  console.log('  （这单没点薯条）');
+}
+if (line.drink) {
+  const spot = await page.evaluate((type) => {
+    const h = window.__burgeria.game.hits.find((x) => x.id === 'drink' && x.type === type);
+    return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : null;
+  }, line.drink);
+  if (!spot) throw new Error('找不到水吧热区：' + line.drink);
+  await click(spot.x, spot.y);
+  await page.waitForFunction(() => {
+    const g = window.__burgeria.game;
+    const o = g.activeOrder;
+    return !!o && g.drinkReady(o);
+  }, { timeout: 12000 });
+  await page.screenshot({ path: `${OUT}/06c-drink.png` });
+} else {
+  console.log('  （这单没点饮料）');
+}
 
 console.log('▶ 出餐');
 // 端起 → 切到前厅 → 点对客人交付
@@ -183,7 +213,7 @@ await page.screenshot({ path: `${OUT}/07b-served.png` });
 
 console.log('▶ 退出');
 // 退出对局回到菜单
-await click(1166, 31);
+await clickHit('quit');
 await page.waitForTimeout(700);
 const backToMenu = await page.locator('#screen-menu.is-active').count();
 await page.screenshot({ path: `${OUT}/08-quit.png` });

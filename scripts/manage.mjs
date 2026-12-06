@@ -1,0 +1,181 @@
+/**
+ * 经营层游戏内回归：采购入库 → 招人 → 厨师自动烤肉 → 保洁自动收桌
+ * → 缺货下线菜品 → 网红爆款/差评 → 打烊扣工资房租。
+ * 用法：node scripts/manage.mjs [baseUrl]
+ */
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+
+const BASE = process.argv[2] || 'http://localhost:5173';
+const OUT = 'shots';
+mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+
+const fails = [];
+const ok = (cond, label) => {
+  if (!cond) { fails.push(label); console.error('✗', label); }
+};
+
+await page.goto(BASE, { waitUntil: 'networkidle' });
+await page.evaluate(() => {
+  localStorage.setItem('burgeria.tutorial', 'done');
+  localStorage.setItem('burgeria.quality', 'low');
+  localStorage.setItem('burgeria.3d', 'off');
+});
+await page.reload({ waitUntil: 'networkidle' });
+await page.waitForTimeout(900);
+await page.click('#btn-solo');
+await page.waitForTimeout(1200);
+await page.evaluate(() => { window.__burgeria.game.money = 600; });
+
+/* ---------------- 采购 ---------------- */
+
+const buyResult = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  const before = { money: g.money, bun: g.stock('bun'), patty: g.stock('patty') };
+  // 走真实 UI：打开面板 → 点 ＋ → 下单（每次点完会重渲染，必须重新查询节点）
+  g.toggleManage();
+  document.querySelector('[data-inc="bun"]')?.click();
+  document.querySelector('[data-inc="bun"]')?.click();
+  document.querySelector('[data-inc="patty"]')?.click();
+  const cartTotal = document.querySelector('.manage__cart b')?.textContent || '';
+  document.querySelector('#btn-buy')?.click();
+  return {
+    before, cartTotal,
+    after: { money: g.money, bun: g.stock('bun'), patty: g.stock('patty') },
+    batches: (g.inv.bun || []).length,
+  };
+});
+await page.screenshot({ path: `${OUT}/45-buy.png` });
+ok(buyResult.after.bun === buyResult.before.bun + 12, '一键订 2 包面包 → 库存 +12');
+ok(buyResult.after.patty === buyResult.before.patty + 6, '订 1 包牛肉饼 → 库存 +6');
+ok(buyResult.after.money < buyResult.before.money, '采购当场扣现金');
+ok(buyResult.batches >= 2, '每次采购单独存一批（各自算保质期）');
+
+/* ---------------- 招聘 ---------------- */
+
+const hireResult = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  document.querySelector('#manage-tabs [data-tab="staff"]')?.click();
+  document.querySelector('[data-role="chef"]')?.click();
+  document.querySelector('[data-platform="headhunt"]')?.click();
+  for (let i = 0; i < 6; i += 1) document.querySelector('#btn-find')?.click();
+  const card = document.querySelector('.cand__head');
+  const tier = document.querySelector('.cand__tier')?.textContent || '';
+  const fee = document.querySelector('#btn-hire')?.textContent || '';
+  const before = g.money;
+  document.querySelector('#btn-hire')?.click();
+  return {
+    tier, fee,
+    staff: g.staff.map((e) => `${e.name}/${e.role}/${e.tierName}/w${e.wage}`),
+    moneyBefore: before, moneyAfter: g.money,
+    effect: { autoFlip: g.effect.autoFlip, cookBoost: g.effect.cookBoost },
+    staffLine: document.querySelector('#manage-staffline')?.textContent || '',
+    hasCard: !!card,
+  };
+});
+await page.screenshot({ path: `${OUT}/46-hire.png` });
+ok(hireResult.hasCard, '猎头渠道能找到候选人');
+ok(hireResult.staff.length === 1, '录用后员工列表里有 1 人');
+ok(hireResult.moneyAfter === hireResult.moneyBefore - 130, '猎头服务费 ¥130 已扣');
+ok(hireResult.effect.autoFlip === true, '厨师上岗后开启自动翻面/起锅');
+ok(/日薪/.test(hireResult.staffLine), '顶部显示日薪合计');
+
+/* ---------------- 厨师自动烤肉 ---------------- */
+
+await page.evaluate(() => {
+  window.__burgeria.game.toggleManage?.();
+  document.querySelector('#modal-manage [data-close]')?.click();
+  window.__burgeria.game.setView('kitchen');
+});
+await page.waitForTimeout(400);
+const autoCook = await page.evaluate(async () => {
+  const g = window.__burgeria.game;
+  g.addRawPatty();
+  const t0 = performance.now();
+  while (performance.now() - t0 < 24000 && g.tray.length === 0) {
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { tray: g.tray.length, quality: g.tray[0]?.quality ?? 0, sec: Math.round((performance.now() - t0) / 100) / 10 };
+});
+await page.screenshot({ path: `${OUT}/47-autocook.png` });
+ok(autoCook.tray > 0, `厨师自动翻面并起锅（${autoCook.sec}s）`);
+ok(autoCook.quality >= 0.85, `自动烤出来的肉饼品质合格（${autoCook.quality.toFixed(2)}）`);
+
+/* ---------------- 保洁自动收桌 ---------------- */
+
+const clean = await page.evaluate(async () => {
+  const g = window.__burgeria.game;
+  g.hire({ id: 'cleaner-test', name: '测试保洁', role: 'cleaner', tier: 2, tierName: '熟练工', skill: 0.7, wage: 14, stats: { speed: 60, craft: 50, tidy: 80 } });
+  const seat = g.restaurant.seats[0];
+  seat.dirty = 9;
+  const t0 = performance.now();
+  while (performance.now() - t0 < 15000 && seat.dirty > 0) {
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { dirty: seat.dirty, cleanSpeed: g.effect.cleanSpeed, sec: Math.round((performance.now() - t0) / 100) / 10 };
+});
+ok(clean.cleanSpeed > 1.5, '保洁让脏桌自愈速度变快');
+ok(clean.dirty === 0, `脏桌被自动收拾（${clean.sec}s）`);
+
+/* ---------------- 缺货 → 菜单下线 ---------------- */
+
+const offline = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  const before = [...g.shelf];
+  g.inv.cheese = [];
+  g.refreshMenu();
+  const after = [...g.shelf];
+  return { before, after, dropped: before.filter((t) => !after.includes(t)), outOfStock: g.outOfStock };
+});
+ok(offline.dropped.includes('cheese'), '芝士缺货后从配料台下线');
+ok(offline.after.length === offline.before.length - 1, '菜单只少了缺货那一种');
+
+/* ---------------- 网红点评 ---------------- */
+
+const inf = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  const order = { id: 'inf1', drink: null, customer: { kind: 'influencer', name: '网红' } };
+  const out = {};
+  const cash0 = g.money;
+  const rep0 = g.rep;
+  g.evaluateInfluencer(order, 95);
+  out.viral = { hype: g.hype, rep: g.rep - rep0, cash: g.money - cash0, log: g.influencerLog.at(-1)?.verdict };
+  const cash1 = g.money;
+  const rep1 = g.rep;
+  g.evaluateInfluencer(order, 55);
+  out.bad = { hype: g.hype, rep: g.rep - rep1, cash: g.money - cash1, log: g.influencerLog.at(-1)?.verdict };
+  out.arrival = g.arrivalGap();
+  return out;
+});
+ok(inf.viral.log === 'viral' && inf.viral.hype > 0.5, '90 分以上判爆款，流量上升');
+ok(inf.viral.rep > 0 && inf.viral.cash > 0, '爆款加声望、还带来现金');
+ok(inf.bad.log === 'bad' && inf.bad.rep < 0 && inf.bad.cash < 0, '低分挂差评，掉声望并赔公关费');
+ok(inf.bad.hype < inf.viral.hype, '差评把流量打下来');
+ok(inf.arrival < 17, '流量上升后客人来得更快');
+
+/* ---------------- 打烊结算 ---------------- */
+
+const fin = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  g.dayRevenue = 260;
+  g.spent.purchases = 40;
+  g.spent.emergency = 5;
+  g.spent.hiring = 130;
+  const before = g.money;
+  const f = g.finishFinance();
+  return { f, before, after: g.money, wages: f.wages, rent: f.rent };
+});
+ok(fin.f.wages > 0 && fin.f.rent > 0, '打烊扣了人工工资与房租');
+ok(fin.after === fin.before - fin.wages - fin.rent, '现金减少额正好等于工资 + 房租');
+ok(fin.f.net === fin.f.revenue - fin.f.out, '净额 = 营收 - 各项支出');
+ok(fin.f.hiring === 130 && fin.f.out > fin.f.wages + fin.f.rent, '招聘服务费计入支出');
+
+console.log(JSON.stringify({ buyResult, hireResult, autoCook, clean, offline, inf, fin, fails, errors }, null, 2));
+await browser.close();
+process.exit(fails.length || errors.length ? 1 : 0);

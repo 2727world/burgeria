@@ -80,7 +80,7 @@ const serveOnce = () =>
     const g = window.__burgeria.game;
     if (!g.activeOrder) return false;
     g.stack = g.activeOrder.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
-    g.activeOrder.fries = { quality: 0.95 };
+    g.activeOrder.friesDone = { quality: 0.95 };
     g.serve();
     return true;
   });

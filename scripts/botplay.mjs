@@ -79,11 +79,13 @@ const report = await page.evaluate(async (day) => {
     guard += 1;
     const startedAt = performance.now();
     pollFries();
-    // 先下薯条（薯条 8.8s，肉饼一轮 12~14s，正好在烤肉时炸完）
-    if (!order.fries && !g.fryers.some((b) => b && b.orderId === order.id)) {
+    // 薯条是「点了才做」：这单要才下锅（8.8s，正好在烤肉时炸完）
+    if (order.fries && !order.friesDone && !g.fryers.some((b) => b && b.orderId === order.id)) {
       const i = g.fryers.findIndex((b) => !b);
       if (i >= 0) g.clickFry(i);
     }
+    // 饮料也是点上才做：接一杯放着，装配的时候正好满
+    if (order.drink && !g.drinkReady(order)) g.clickDrink(order.drink);
 
     tick = pollFries;
     const need = order.recipe.slice(1, -1);
@@ -97,13 +99,18 @@ const report = await page.evaluate(async (day) => {
       if (!g.running) break;
     }
 
-    // 等薯条到点起锅
-    const friesOk = await waitFor(() => {
-      pollFries();
-      return !!order.fries;
-    }, 20000);
-    if (!friesOk) throw new Error('薯条没炸好');
-    if (!g.stack.length || !order.fries) break;
+    if (order.fries) {
+      const friesOk = await waitFor(() => {
+        pollFries();
+        return !!order.friesDone;
+      }, 20000);
+      if (!friesOk) throw new Error('薯条没炸好');
+    }
+    if (order.drink) {
+      const drinkOk = await waitFor(() => g.drinkReady(order), 12000);
+      if (!drinkOk) throw new Error('饮料没接好');
+    }
+    if (!g.stack.length) break;
 
     g.startServe();
     const ok = g.handTo(order.customerId);
