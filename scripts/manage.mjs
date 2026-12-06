@@ -1,13 +1,16 @@
 /**
  * 经营层游戏内回归：采购入库 → 招人 → 厨师自动烤肉 → 保洁自动收桌
  * → 缺货下线菜品 → 网红爆款/差评 → 打烊扣工资房租。
- * 用法：node scripts/manage.mjs [baseUrl]
+ * 用法：node scripts/manage.mjs [baseUrl]          普通运行
+ *      THROTTLE=6 node scripts/manage.mjs          模拟 CI 低帧率（CPU 降速 6 倍）
+ * 结果同时写到 shots/manage-report.json，CI 挂了可以直接看是哪条断言。
  */
 import { chromium } from 'playwright';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const BASE = process.argv[2] || 'http://localhost:5173';
 const OUT = 'shots';
+const THROTTLE = Number(process.env.THROTTLE || 0);
 mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
@@ -15,6 +18,12 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+
+// 软件渲染 + 低配机器上 dt 被钳到 0.05，游戏内时间比真实时间慢，等待必须放宽
+if (THROTTLE > 0) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+}
 
 const fails = [];
 const ok = (cond, label) => {
@@ -98,7 +107,7 @@ const autoCook = await page.evaluate(async () => {
   const g = window.__burgeria.game;
   g.addRawPatty();
   const t0 = performance.now();
-  while (performance.now() - t0 < 24000 && g.tray.length === 0) {
+  while (performance.now() - t0 < 60000 && g.tray.length === 0) {
     await new Promise((r) => setTimeout(r, 120));
   }
   return { tray: g.tray.length, quality: g.tray[0]?.quality ?? 0, sec: Math.round((performance.now() - t0) / 100) / 10 };
@@ -115,7 +124,7 @@ const clean = await page.evaluate(async () => {
   const seat = g.restaurant.seats[0];
   seat.dirty = 9;
   const t0 = performance.now();
-  while (performance.now() - t0 < 15000 && seat.dirty > 0) {
+  while (performance.now() - t0 < 32000 && seat.dirty > 0) {
     await new Promise((r) => setTimeout(r, 120));
   }
   return { dirty: seat.dirty, cleanSpeed: g.effect.cleanSpeed, sec: Math.round((performance.now() - t0) / 100) / 10 };
@@ -176,6 +185,8 @@ ok(fin.after === fin.before - fin.wages - fin.rent, '现金减少额正好等于
 ok(fin.f.net === fin.f.revenue - fin.f.out, '净额 = 营收 - 各项支出');
 ok(fin.f.hiring === 130 && fin.f.out > fin.f.wages + fin.f.rent, '招聘服务费计入支出');
 
-console.log(JSON.stringify({ buyResult, hireResult, autoCook, clean, offline, inf, fin, fails, errors }, null, 2));
+const report = { throttle: THROTTLE, buyResult, hireResult, autoCook, clean, offline, inf, fin, fails, errors };
+console.log(JSON.stringify(report, null, 2));
+writeFileSync(`${OUT}/manage-report.json`, JSON.stringify(report, null, 2));
 await browser.close();
 process.exit(fails.length || errors.length ? 1 : 0);
