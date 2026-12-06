@@ -2,6 +2,7 @@
  * 配方与订单生成（前后端共享，保证联机双方拿到完全一致的订单）
  * 纯函数 + 可注入随机源，便于服务端用种子复现。
  */
+import { DRINKS, DRINK_IDS } from './business.js';
 
 export const PATTY = 'patty';
 
@@ -46,6 +47,15 @@ export const CUSTOMER_TYPES = [
   { id: 'regular', name: '老主顾', tag: '🧓', fromDay: 2, patience: 1.32, tip: 1.18, price: 1.06, colors: ['#57a773', '#a8703c', '#7c8fa8'] },
   { id: 'critic', name: '美食评论家', tag: '📝', fromDay: 3, patience: 1.45, tip: 1.85, price: 1.4, strict: true, colors: ['#2b2f36', '#4a3a52'] },
   { id: 'foodie', name: '美食博主', tag: '📸', fromDay: 4, patience: 0.8, tip: 1.55, price: 1.22, colors: ['#e2604a', '#e05a8a', '#f0862f'] },
+  /**
+   * 探店网红：镜头对着你，耐心极短、要求极高，但给的钱和流量也是最高档的。
+   * 做砸了会挂差评（见 Game.evaluateInfluencer），是这一版最刺激的变数。
+   */
+  {
+    id: 'influencer', name: '探店网红', tag: '📹', fromDay: 2, patience: 0.62,
+    tip: 2.1, price: 1.6, strict: true, mustDineIn: true,
+    colors: ['#e05a8a', '#8b6bb1', '#f0862f'],
+  },
 ];
 
 export function unlockedCustomerTypes(day = 1) {
@@ -86,23 +96,26 @@ export function hashSeed(str) {
 }
 
 function makeCustomer(rng, day = 1) {
-  const types = unlockedCustomerTypes(day);
-  // 越往后解锁的顾客出现得越少一些，但一直有概率
-  const type = types[Math.floor(rng() * types.length) % types.length];
+  // 网红是「事件」而不是常规客群：先按普通客群挑，再按概率替换，避免每天都来
+  const normal = unlockedCustomerTypes(day).filter((t) => t.id !== 'influencer');
+  const type = normal[Math.floor(rng() * normal.length) % normal.length];
+  const influencer = day >= 2 && rng() < 0.16 ? CUSTOMER_TYPES.find((t) => t.id === 'influencer') : null;
+  const finalType = influencer || type;
   return {
     name: pick(rng, CUSTOMER_NAMES),
     skin: pick(rng, SKIN),
     hair: pick(rng, HAIR),
-    shirt: pick(rng, type.colors) || pick(rng, SHIRT),
+    shirt: pick(rng, finalType.colors) || pick(rng, SHIRT),
     hairstyle: Math.floor(rng() * 4),
     face: Math.floor(rng() * 3),
-    kind: type.id,
-    kindName: type.name,
-    tag: type.tag,
-    patience: type.patience,
-    tip: type.tip,
-    price: type.price,
-    strict: !!type.strict,
+    kind: finalType.id,
+    kindName: finalType.name,
+    tag: finalType.tag,
+    patience: finalType.patience,
+    tip: finalType.tip,
+    price: finalType.price,
+    strict: !!finalType.strict,
+    mustDineIn: !!finalType.mustDineIn,
   };
 }
 
@@ -121,8 +134,13 @@ export const TAKEOUT_RATE = {
 /**
  * 生成一张订单。
  * 配方规则：面包底 →（酱）→ 肉饼 + 贴肉饼的芝士 → 蔬菜/配料 → 面包顶
+ *
+ * 这一版起：薯条不再是每单必点（order.fries），饮料是可选的加项（order.drink），
+ * 两者都只有「点了才要做」——所以 ticket / 出餐检查 / 评分权重都要跟着看这两个字段。
  */
-export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
+export function makeOrder(rng, {
+  index = 0, day = 1, unlocks = null, allowFries = true, drinks = DRINK_IDS,
+} = {}) {
   const pattyCount = day <= 1 ? 1 : rng() < 0.55 ? 1 : 2;
   const pool = [...(unlocks || unlockedShelf(day))];
   const maxToppings = Math.min(6, 2 + Math.floor(day / 2));
@@ -176,8 +194,13 @@ export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
 
   const recipe = ['bun_bottom', ...middle, 'bun_top'];
   const customer = makeCustomer(rng, day);
+  // 薯条/饮料：约六成单配薯条、四成单配饮料；店里没货时由调用方关掉这两个选项
+  const fries = allowFries ? rng() < 0.62 : false;
+  const drink = drinks?.length && rng() < 0.45
+    ? drinks[Math.floor(rng() * drinks.length) % drinks.length]
+    : null;
   // 外带：不用等座位，但通常催得更紧、单价略高（省了餐具与服务）
-  const takeaway = rng() < (TAKEOUT_RATE[customer.kind] ?? 0.15);
+  const takeaway = !customer.mustDineIn && rng() < (TAKEOUT_RATE[customer.kind] ?? 0.15);
   /**
    * 耐心：一单的完整工序是「烤两片饼（约 13s）+ 炸薯条（约 9s）+ 装配 + 端过去」，
    * 同时手上还有 2~3 张单，所以 38s 那种老数值根本不够用（玩家会一直被抢单）。
@@ -196,16 +219,21 @@ export function makeOrder(rng, { index = 0, day = 1, unlocks = null } = {}) {
     customer,
     patience,
     takeaway,
-    reward: Math.round((10 + middle.length * 3) * customer.price * (takeaway ? 1.12 : 1)),
+    fries,
+    drink,
+    reward: Math.round((10 + middle.length * 3) * customer.price * (takeaway ? 1.12 : 1)
+      + (drink ? DRINKS[drink].price : 0) * 0.55),
   };
 }
 
 /** 一局 / 一场对战的订单序列 */
-export function makeOrderSeries(seed, count, { day = 1, startIndex = 0, unlocks = null } = {}) {
+export function makeOrderSeries(seed, count, {
+  day = 1, startIndex = 0, unlocks = null, allowFries = true, drinks = DRINK_IDS,
+} = {}) {
   const rng = mulberry32(seed);
   const series = [];
   for (let i = 0; i < count; i += 1) {
-    const order = makeOrder(rng, { index: startIndex + i, day, unlocks });
+    const order = makeOrder(rng, { index: startIndex + i, day, unlocks, allowFries, drinks });
     // 相邻两单不出现同一位顾客，避免视觉上重复
     const prev = series[i - 1]?.customer.name;
     if (prev && order.customer.name === prev) {

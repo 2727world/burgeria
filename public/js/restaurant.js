@@ -127,7 +127,14 @@ export class Restaurant {
       carrying: false,
       bubble: 0,
     });
-    this.notice = { text: `${order.customer.name} 进店了${takeaway ? '（外带）' : ''}`, life: 2.4 };
+    const isInfluencer = order.customer.kind === 'influencer';
+    this.notice = {
+      text: isInfluencer
+        ? '📹 探店网红进店了！做砸会被挂差评'
+        : `${order.customer.name} 进店了${takeaway ? '（外带）' : ''}`,
+      life: isInfluencer ? 3.4 : 2.4,
+    };
+    if (isInfluencer) this.game.onToast?.('📹 网红探店 · 优先出这一单');
   }
 
   /** 排队中的人；传 kind 只取对应动线 */
@@ -253,12 +260,17 @@ export class Restaurant {
   update(dt) {
     this.time += dt;
     if (this.notice.life > 0) this.notice.life -= dt;
+    const eff = this.game.effect || {};
 
-    // 脏桌：到时间自动收拾（玩家手动点一下可以提前收拾，还加声望）
+    // 脏桌：有保洁就自动收拾，没保洁基本只能玩家自己点（自愈极慢）
     for (const s of this.seats) {
       if (s.dirty > 0) {
-        s.dirty = Math.max(0, s.dirty - dt);
-        if (s.dirty === 0 && !s.taken) this.turnovers += 1;
+        s.dirty = Math.max(0, s.dirty - dt * (eff.cleanSpeed ?? 0.35));
+        if (s.dirty <= 0 && !s.taken) {
+          this.turnovers += 1;
+          const rep = (eff.cleanRep || 0) * 0.6;
+          if (rep) this.game.rep = clamp(this.game.rep + rep, 0, 100);
+        }
       }
     }
 
@@ -361,7 +373,8 @@ export class Restaurant {
           w.chatT = 0.62;
           this.game.audio.talk?.();
         }
-        if (this.time - (w.chatAt || 0) > 6.5) this.takeOrder(w.id);
+        // 服务员在岗时几秒就记好单；没人的时候 6.5 秒兜底，免得流程卡死
+        if (this.time - (w.chatAt || 0) > (eff.autoOrder ?? 6.5)) this.takeOrder(w.id);
       }
 
       // 心情（由订单剩余耐心决定）
@@ -1379,6 +1392,25 @@ export class Restaurant {
     // 顾客类型标签（小）
     if (w.stage !== 'eat' && w.stage !== 'leave' && w.customer.tag) {
       text(ctx, w.customer.tag, w.x - 20, w.y - 96, { size: 12, align: 'center' });
+    }
+
+    // 探店网红：头顶挂一块会呼吸的粉色牌子，全场只此一位，绝不能被忽略
+    if (w.customer.kind === 'influencer' && w.stage !== 'eat' && w.stage !== 'leave') {
+      const bw = 62;
+      const bh = 20;
+      const bx = w.x;
+      const by = w.y - 132;
+      const pulse = 0.55 + 0.45 * Math.sin(this.time * 5);
+      roundRect(ctx, bx - bw / 2, by - bh / 2, bw, bh, bh / 2);
+      ctx.fillStyle = `rgba(224,90,138,${0.55 + pulse * 0.3})`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,235,0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      text(ctx, '📹 探店中', bx, by + 1, {
+        size: 10.5, weight: 800, color: '#fff5fa', align: 'center',
+      });
+      ctx.lineWidth = 1;
     }
   }
 

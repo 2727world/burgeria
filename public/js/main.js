@@ -5,7 +5,11 @@ import { ShaderStage } from './gl.js';
 import { Game, VIEW } from './game.js';
 import { Sfx } from './audio.js';
 import { api, DuelClient } from './net.js';
-import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES } from './shared/recipes.js';
+import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES, mulberry32 } from './shared/recipes.js';
+import {
+  INGREDIENTS, DRINKS, DRINK_IDS, ROLES, PLATFORMS, makeCandidate, dailyWages,
+  cartTotal, rentOf, inventoryValue, stockOf, freshnessOf, starterStock,
+} from './shared/business.js';
 import { titleOf, xpNeed } from './shared/progress.js';
 import { currentSeason, seasonLabel, seasonDaysLeft } from './shared/season.js';
 
@@ -28,6 +32,7 @@ const game = new Game({
   onFinish: handleFinish,
   onQuit: handleQuit,
   onToast: (msg) => toast(msg),
+  onManage: () => openManage('stock'),
 });
 const duel = new DuelClient();
 
@@ -222,7 +227,21 @@ glCanvas.addEventListener('pointerdown', (ev) => {
 window.addEventListener('keydown', (ev) => {
   audio.unlock();
   if (ev.target instanceof HTMLInputElement) return;
+  // 模态层开着时 Esc 只关模态：不然会把底下的游戏悄悄解冻（经营面板是暂停态的）
+  if (ev.key === 'Escape' && $$('.modal.is-active').length) {
+    closeModals();
+    ev.preventDefault();
+    return;
+  }
   if (game.key(ev.code, ev.key)) ev.preventDefault();
+  else if ((ev.key === 'm' || ev.key === 'M') && game.running) {
+    // M 开/关经营面板；面板已开着时也能用它收起，和其它模态层不打架
+    const manageOpen = $('#modal-manage').classList.contains('is-active');
+    if (manageOpen || (!game.paused && !$$('.modal.is-active').length)) {
+      game.toggleManage();
+      ev.preventDefault();
+    }
+  }
 });
 
 // 切到后台自动暂停，回来不会因为客人生气而掉声望
@@ -245,7 +264,9 @@ function openModal(id) {
 }
 
 function closeModals() {
+  const hadManage = $('#modal-manage')?.classList.contains('is-active');
   $$('.modal').forEach((el) => el.classList.remove('is-active'));
+  if (hadManage) resumeFromManage();
 }
 
 let toastTimer = null;
@@ -303,6 +324,8 @@ function bindUI() {
   $$('.modal').forEach((m) => m.addEventListener('click', (ev) => {
     if (ev.target === m) closeModals();
   }));
+  bindManageUI();
+  $('#btn-dayend-manage')?.addEventListener('click', () => openManage('stock'));
 
   $('#board-tabs').addEventListener('click', (ev) => {
     const tab = ev.target.closest('.tab');
@@ -518,7 +541,10 @@ function startSoloRun() {
   const xp = prev.xp ?? 0;
   store.save = { day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp };
   showScreen(null);
-  game.startSolo({ day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp });
+  game.startSolo({
+    day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp,
+    inv: starterStock(1), staff: [], hype: 0,
+  });
   toast(`第 1 天开始营业${level > 1 ? ` · 沿用 Lv.${level} 的招牌` : ' · 客人马上进店'}`);
 }
 
@@ -541,8 +567,12 @@ function continueRun() {
     decor: sv.decor || {},
     level: sv.level || 1,
     xp: sv.xp ?? 0,
+    inv: sv.inv || null,
+    staff: sv.staff || [],
+    hype: sv.hype ?? 0,
   });
-  toast(`继续第 ${game.day} 天 · Lv.${game.level} ${game.title}`);
+  if (sv.staff?.length) toast(`继续第 ${game.day} 天 · ${sv.staff.length} 位员工在岗`);
+  else toast(`继续第 ${game.day} 天 · Lv.${game.level} ${game.title}`);
 }
 
 /** 把下一家店的状态写进本地存档（关掉浏览器也还在） */
@@ -555,6 +585,10 @@ function persistSnapshot(day, state = game) {
     decor: state.decor,
     level: state.level,
     xp: state.xp,
+    // 经营层：库存按批次存，员工整份存，重开浏览器还能接着管
+    inv: state.inv,
+    staff: state.staff,
+    hype: state.hype,
   };
 }
 
@@ -613,16 +647,44 @@ function handleDayEnd(summary) {
 
   const b = summary.breakdown || {};
   const items = [
-    ['营业收入', `¥${summary.money}`],
     ['出餐', `${summary.served} 单`],
     ['平均分', `${Math.round((summary.accuracy || 0) * 100)}`],
+    ['汉堡', `${b.burger ?? 0}`],
     ['薯条', `${b.fries ?? 0}`],
-    ['速度', `${b.speed ?? 0}`],
+    ['饮料', `${b.drink ?? 0}`],
     ['翻台', `${summary.turnovers || 0} 次`],
   ];
   $('#dayend-stats').innerHTML = items
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
     .join('');
+
+  // ---- 当日盈亏：营业收入 -（采购 + 人工 + 房租 + 加急 + 招聘费）----
+  const fin = summary.finance || {};
+  const finEl = $('#dayend-finance');
+  if (finEl) {
+    const rows = [
+      ['营业收入', fin.revenue || 0, 'in'],
+      ['食材采购', -(fin.purchases || 0), 'out'],
+      ['人工工资', -(fin.wages || 0), 'out'],
+      ['房租', -(fin.rent || 0), 'out'],
+      ['加急调货', -(fin.emergency || 0), 'out'],
+      ['招聘服务费', -(fin.hiring || 0), 'out'],
+      ['过期报废', -(fin.waste || 0), 'note'],
+    ].filter(([, v]) => v !== 0);
+    const net = fin.net || 0;
+    const inf = (summary.influencer || [])[0];
+    finEl.innerHTML = `
+      <div class="finance__rows">
+        ${rows.map(([k, v, kind]) => `<span class="finance__row finance__row--${kind}">
+          <em>${k}</em><b>${v > 0 ? `+¥${v}` : `-¥${-v}`}</b></span>`).join('')}
+      </div>
+      <div class="finance__net ${net >= 0 ? 'is-good' : 'is-bad'}">
+        <em>今日净额</em><b>${net >= 0 ? '+' : '-'}¥${Math.abs(net)}</b>
+        <span>现金结余 ¥${Math.round(summary.money)}</span>
+      </div>
+      ${inf ? `<p class="finance__inf ${inf.verdict === 'bad' || inf.verdict === 'walkout' ? 'is-bad' : 'is-good'}">
+        📹 ${inf.text}</p>` : ''}`;
+  }
 
   // 经验与等级
   const xpEl = $('#dayend-xp');
@@ -713,6 +775,291 @@ function renderUpgrades() {
   });
 }
 
+/* ------------------------------------------------------------------ 店铺经营 */
+
+/**
+ * 经营面板：食材采购（带保质期）/ 多平台招聘 / 今日账本。
+ * 数据全部读写 game 上的 inv / staff / spent，关掉面板即恢复游戏。
+ */
+const manage = { tab: 'stock', cart: {}, candidate: null, platform: 'app', role: 'chef', pausedBy: false };
+
+function openManage(tab = null) {
+  if (tab) manage.tab = tab;
+  // 已经开着就只切页签，别把暂停状态再翻转一次（否则关掉后游戏仍停着）
+  const already = $('#modal-manage').classList.contains('is-active');
+  if (!already) {
+    manage.pausedBy = game.running && !game.paused;
+    if (game.running) {
+      game.paused = true;
+      audio.setSizzle(0);
+    }
+  }
+  openModal('modal-manage');
+  $$('#manage-tabs .tab').forEach((t) => t.classList.toggle('is-active', t.dataset.tab === manage.tab));
+  renderManage();
+}
+
+function resumeFromManage() {
+  if (manage.pausedBy && game.running) game.paused = false;
+  manage.pausedBy = false;
+}
+
+function money(n) {
+  return `¥${Math.round(n)}`;
+}
+
+/** 单价这种小数字别四舍五入成 ¥1 */
+function price(n) {
+  const v = Math.round(n * 10) / 10;
+  return `¥${Number.isInteger(v) ? v : v.toFixed(1)}`;
+}
+
+function renderManage() {
+  if (!$('#modal-manage').classList.contains('is-active')) return;
+  $('#manage-money').textContent = money(game.money);
+  $('#manage-day').textContent = `第 ${game.day} 天`;
+  const wage = dailyWages(game.staff);
+  $('#manage-staffline').textContent = `员工 ${game.staff.length} 人 · 日薪 ${money(wage)}`;
+  const body = $('#manage-body');
+  if (manage.tab === 'stock') body.innerHTML = stockTabHtml();
+  else if (manage.tab === 'staff') body.innerHTML = staffTabHtml();
+  else body.innerHTML = financeTabHtml();
+  $('#manage-note').textContent = manageNote();
+}
+
+function manageNote() {
+  if (manage.tab === 'stock') {
+    return '保质期从进货当天算起，打烊后每批 -1 天，归零就报废。';
+  }
+  if (manage.tab === 'staff') {
+    return '同岗位只取最强的那个生效；工资是按天叠加的，人多了要算清楚。';
+  }
+  return '采购当场付钱，房租和工资在打烊时结算。';
+}
+
+/** 采购行：按「包」加减，避免一次点几十下 */
+function stockTabHtml() {
+  const order = ['bun', 'patty', 'potato', 'cheese', 'lettuce', 'tomato', 'onion', 'pickle',
+    'bacon', 'sauce', 'mushroom', 'jalapeno', 'pineapple', 'egg', 'truffle',
+    ...DRINK_IDS];
+  const rows = order.filter((id) => INGREDIENTS[id]).map((id) => {
+    const it = INGREDIENTS[id];
+    const have = stockOf(game.inv, id);
+    const fresh = freshnessOf(game.inv, id);
+    const cart = manage.cart[id] || 0;
+    const freshTxt = fresh === null ? '—' : `${fresh} 天`;
+    const freshCls = fresh === null ? '' : fresh <= 1 ? 'is-low' : fresh <= 3 ? 'is-warm' : '';
+    return `<tr>
+      <td><b>${it.name}</b><small>${it.cat}</small></td>
+      <td class="num ${have <= 0 ? 'is-low' : ''}">${have}</td>
+      <td class="num ${freshCls}">${freshTxt}</td>
+      <td class="num">${price(it.price)}</td>
+      <td class="step">
+        <button data-dec="${id}" ${cart ? '' : 'disabled'}>−</button>
+        <span>${cart}</span>
+        <button data-inc="${id}">＋</button>
+      </td>
+      <td class="num">${cart ? price(cart * it.price) : '—'}</td>
+    </tr>`;
+  }).join('');
+  const total = cartTotal(manage.cart);
+  return `
+    <div class="manage__scroll">
+      <table class="manage__table">
+        <thead><tr><th>食材</th><th>库存</th><th>最早到期</th><th>单价</th><th>本次订货</th><th>小计</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <div class="manage__cart">
+      <span>订货合计 <b>${money(total)}</b></span>
+      <button class="btn btn--primary" id="btn-buy" ${total > 0 ? '' : 'disabled'}>下单采购</button>
+    </div>`;
+}
+
+function staffTabHtml() {
+  const crew = game.staff.length
+    ? game.staff.map((e) => `
+      <li class="hire">
+        <span class="hire__tag">${ROLES[e.role]?.emoji || ''}</span>
+        <div class="hire__main">
+          <b>${e.name} <small>${e.tierName} ${ROLES[e.role]?.name || ''}</small></b>
+          <span class="hire__stats">
+            速度 ${e.stats?.speed ?? 0} · 手艺 ${e.stats?.craft ?? 0} · 态度 ${e.stats?.tidy ?? 0}
+          </span>
+          ${e.skillName ? `<span class="hire__skill">✨ ${e.skillName}：${e.skillDesc}</span>` : ''}
+        </div>
+        <span class="hire__wage">日薪 ${money(e.wage)}</span>
+        <button class="hire__fire" data-fire="${e.id}">解雇</button>
+      </li>`).join('')
+    : '<li class="empty">还没有员工，所有活都得自己干。</li>';
+
+  const roles = Object.entries(ROLES).map(([id, r]) => `
+    <button class="pick ${manage.role === id ? 'is-active' : ''}" data-role="${id}">
+      <b>${r.emoji} ${r.name}</b><small>${r.desc}</small>
+    </button>`).join('');
+
+  const platforms = PLATFORMS.map((p) => `
+    <button class="pick ${manage.platform === p.id ? 'is-active' : ''}" data-platform="${p.id}">
+      <b>${p.name}</b><small>${p.note}</small><em>${p.fee ? `服务费 ${money(p.fee)}` : '免费'}</em>
+    </button>`).join('');
+
+  const c = manage.candidate;
+  const candHtml = c ? `
+    <div class="cand">
+      <div class="cand__head">
+        <b>${c.name}</b>
+        <span class="cand__tier">${c.tierName}</span>
+        <span class="cand__wage">日薪 ${money(c.wage)}</span>
+      </div>
+      <div class="cand__stats">
+        ${[['速度', c.stats.speed], ['手艺', c.stats.craft], ['态度', c.stats.tidy]].map(([k, v]) => `
+          <span><i style="width:${v}%"></i><em>${k} ${v}</em></span>`).join('')}
+      </div>
+      ${c.skillName ? `<p class="cand__skill">✨ ${c.skillName}：${c.skillDesc}</p>` : '<p class="cand__skill cand__skill--none">无特殊技能</p>'}
+      <button class="btn btn--primary" id="btn-hire">录用（服务费 ${money(PLATFORMS.find((p) => p.id === c.platform)?.fee || 0)}）</button>
+    </div>` : '<p class="manage__hint">选岗位和渠道后点「找候选人」。</p>';
+
+  return `
+    <div class="manage__scroll">
+      <h4 class="manage__h4">在岗员工</h4>
+      <ul class="crew">${crew}</ul>
+      <h4 class="manage__h4">招聘</h4>
+      <div class="picks">${roles}</div>
+      <div class="picks">${platforms}</div>
+      <button class="btn btn--ghost" id="btn-find">找候选人</button>
+      ${candHtml}
+    </div>`;
+}
+
+function financeTabHtml() {
+  const s = game.spent;
+  const wages = dailyWages(game.staff);
+  const rent = rentOf(game.day);
+  const revenue = game.dayRevenue;
+  const out = s.purchases + wages + rent + s.emergency + (s.hiring || 0);
+  const net = revenue - out;
+  const rows = [
+    ['营业收入', revenue, 'in'],
+    ['食材采购', -s.purchases, 'out'],
+    ['人工工资', -wages, 'out'],
+    ['房租', -rent, 'out'],
+    ['加急调货', -s.emergency, 'out'],
+    ['招聘服务费', -(s.hiring || 0), 'out'],
+    ['过期报废', -s.waste, 'note'],
+  ];
+  return `
+    <div class="manage__scroll">
+      <div class="ledger">
+        ${rows.map(([k, v, kind]) => `
+          <div class="ledger__row ledger__row--${kind}">
+            <span>${k}</span><b>${v > 0 ? money(v) : v < 0 ? `-${money(-v)}` : '¥0'}</b>
+          </div>`).join('')}
+        <div class="ledger__row ledger__row--net">
+          <span>今日净额</span><b class="${net >= 0 ? 'is-good' : 'is-bad'}">${net >= 0 ? '+' : '-'}${money(Math.abs(net))}</b>
+        </div>
+      </div>
+      <p class="manage__hint">
+        库存还压着 ${money(inventoryValue(game.inv))} 的货，每一样都在倒计时；
+        员工日薪 ${money(wages)} 每天照付。人不在多，在于厨、服、洁各就位。
+      </p>
+    </div>`;
+}
+
+function bindManageUI() {
+  $('#manage-tabs').addEventListener('click', (ev) => {
+    const tab = ev.target.closest('.tab');
+    if (!tab) return;
+    manage.tab = tab.dataset.tab;
+    $$('#manage-tabs .tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+    renderManage();
+  });
+
+  $('#manage-body').addEventListener('click', (ev) => {
+    const t = ev.target;
+    const inc = t.closest('[data-inc]');
+    const dec = t.closest('[data-dec]');
+    if (inc) {
+      const id = inc.dataset.inc;
+      const pack = INGREDIENTS[id]?.pack || 1;
+      manage.cart[id] = (manage.cart[id] || 0) + pack;
+      renderManage();
+      return;
+    }
+    if (dec) {
+      const id = dec.dataset.dec;
+      const pack = INGREDIENTS[id]?.pack || 1;
+      manage.cart[id] = Math.max(0, (manage.cart[id] || 0) - pack);
+      if (!manage.cart[id]) delete manage.cart[id];
+      renderManage();
+      return;
+    }
+    if (t.closest('#btn-buy')) {
+      const total = cartTotal(manage.cart);
+      if (total <= 0) return;
+      if (game.money < total) {
+        toast('现金不够，少订几箱');
+        audio.error();
+        return;
+      }
+      for (const [id, qty] of Object.entries(manage.cart)) game.buy(id, qty);
+      manage.cart = {};
+      audio.money();
+      toast('食材已入库，明天到货前先吃这批');
+      renderManage();
+      return;
+    }
+    const role = t.closest('[data-role]');
+    if (role) {
+      manage.role = role.dataset.role;
+      manage.candidate = null;
+      renderManage();
+      return;
+    }
+    const plat = t.closest('[data-platform]');
+    if (plat) {
+      manage.platform = plat.dataset.platform;
+      manage.candidate = null;
+      renderManage();
+      return;
+    }
+    const fire = t.closest('[data-fire]');
+    if (fire) {
+      game.fire(fire.dataset.fire);
+      audio.click();
+      renderManage();
+      return;
+    }
+    if (t.closest('#btn-find')) {
+      const seed = (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
+      manage.candidate = makeCandidate(mulberry32(seed), {
+        role: manage.role,
+        platformId: manage.platform,
+        day: game.day,
+      });
+      audio.click();
+      renderManage();
+      return;
+    }
+    if (t.closest('#btn-hire')) {
+      const c = manage.candidate;
+      if (!c) return;
+      const fee = PLATFORMS.find((p) => p.id === c.platform)?.fee || 0;
+      if (game.money < fee) {
+        toast(`现金不够付服务费 ${money(fee)}`);
+        audio.error();
+        return;
+      }
+      game.money -= fee;
+      game.spent.hiring = (game.spent.hiring || 0) + fee;
+      game.hire(c);
+      manage.candidate = null;
+      audio.money();
+      toast(`${c.name} 入职了 · 日薪 ${money(c.wage)}`);
+      renderManage();
+    }
+  });
+}
+
 function nextDay() {
   game.startSolo({
     day: game.day + 1,
@@ -722,12 +1069,21 @@ function nextDay() {
     decor: game.decor,
     level: game.level,
     xp: game.xp,
+    inv: game.inv,
+    staff: game.staff,
+    hype: game.hype,
   });
   persistSnapshot(game.day);
   showScreen(null);
   audio.start();
   const newFood = game.shelf.length > 7 ? ' · 新配料已上架' : '';
-  toast(`第 ${game.day} 天 · 客人更多了${newFood}`);
+  const stockLow = game.shelf.length < unlockedShelfCount(game.day);
+  toast(`第 ${game.day} 天 · 客人更多了${newFood}${stockLow ? ' · 有配料缺货已下线' : ''}`);
+}
+
+/** 当天理论上有多少种配料（用来提示「有东西因为缺货下线了」） */
+function unlockedShelfCount(day) {
+  return 7 + UNLOCK_ORDER.filter((t) => (LAYERS[t]?.unlockDay ?? 99) <= day).length;
 }
 
 /* ------------------------------------------------------------------ 联机流程 */
