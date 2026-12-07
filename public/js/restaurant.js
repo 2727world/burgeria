@@ -1067,20 +1067,48 @@ export class Restaurant {
     roundRect(ctx, t.x - 8, t.y - 16, 16, 24, 5);
     ctx.fill();
 
-    // 桌面（椭圆 + 厚度）
-    ctx.fillStyle = '#4a3123';
+    // 桌面厚度：先铺一层更低的椭圆当侧壁，桌面才不是一张纸
+    ctx.fillStyle = '#33201a';
     ctx.beginPath();
     ctx.ellipse(t.x, t.y - 16, t.r, t.r * 0.44, 0, 0, Math.PI * 2);
     ctx.fill();
+    const side = ctx.createLinearGradient(t.x, t.y - 30, t.x, t.y - 8);
+    side.addColorStop(0, '#4a2d1f');
+    side.addColorStop(1, '#22130e');
+    ctx.fillStyle = side;
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y - 22, t.r, t.r * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-    const g = ctx.createRadialGradient(t.x - t.r * 0.3, t.y - 32, 8, t.x, t.y - 22, t.r + 10);
-    g.addColorStop(0, '#c08850');
-    g.addColorStop(0.6, '#a06e3c');
-    g.addColorStop(1, '#6d4526');
+    // 桌面：暗胡桃木，受光偏左上（原来中心透亮，看着像一张发光圆饼）
+    const g = ctx.createRadialGradient(t.x - t.r * 0.34, t.y - 40, 4, t.x, t.y - 26, t.r + 14);
+    g.addColorStop(0, '#9d6d47');
+    g.addColorStop(0.45, '#7a4e30');
+    g.addColorStop(1, '#4b2e1c');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.ellipse(t.x, t.y - 26, t.r, t.r * 0.44, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // 木纹 + 吊灯落下的一圈暖光（都裁在桌面内）
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y - 26, t.r - 1, t.r * 0.44 - 1, 0, 0, Math.PI * 2);
+    ctx.clip();
+    for (let i = 1; i <= 4; i += 1) {
+      ctx.strokeStyle = `rgba(38,20,10,${0.15 - i * 0.025})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(t.x, t.y - 26, (t.r - 3) * (i / 4.4), (t.r * 0.44 - 2) * (i / 4.4), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    const pool = ctx.createRadialGradient(t.x, t.y - 32, 2, t.x, t.y - 28, t.r * 0.96);
+    pool.addColorStop(0, 'rgba(255,198,128,0.24)');
+    pool.addColorStop(0.58, 'rgba(255,172,92,0.08)');
+    pool.addColorStop(1, 'rgba(255,150,70,0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(t.x - t.r, t.y - 26 - t.r * 0.44, t.r * 2, t.r * 0.92);
+    ctx.restore();
 
     if (plaid) {
       ctx.save();

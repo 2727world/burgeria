@@ -144,8 +144,101 @@ function counterTexture() {
   }, 2, 1);
 }
 
-function rugTexture() {
+/**
+ * 桌面木纹：整块胡桃木，年轮偏同心圆（圆桌就该是同心纹），
+ * 再加一点斜向的细纹当木纤维。之前桌面是纯色 0xa87848，
+ * 灯光一压就成一块「发亮的纸板」，没有木头该有的层次。
+ */
+function tableTexture() {
   return makeTexture(256, (c, s) => {
+    const base = c.createLinearGradient(0, 0, s, s);
+    base.addColorStop(0, '#96663f');
+    base.addColorStop(0.5, '#825232');
+    base.addColorStop(1, '#663d20');
+    c.fillStyle = base;
+    c.fillRect(0, 0, s, s);
+
+    // 年轮：一组同心圆，圆心略偏，让纹理不对称
+    const cx = s * 0.42;
+    const cy = s * 0.46;
+    for (let i = 0; i < 9; i += 1) {
+      const r = 26 + i * 15 + ((i * 37) % 6);
+      c.beginPath();
+      c.strokeStyle = i % 3 === 0 ? 'rgba(40,22,12,0.14)' : 'rgba(52,30,18,0.07)';
+      c.lineWidth = i % 3 === 0 ? 1.6 : 0.9;
+      c.arc(cx, cy, r, 0, Math.PI * 2);
+      c.stroke();
+    }
+    // 木纤维：几百条极淡的短斜线
+    let seed = 11;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    for (let i = 0; i < 260; i += 1) {
+      const x = rnd() * s;
+      const y = rnd() * s;
+      c.strokeStyle = `rgba(${rnd() > 0.5 ? '30,16,8' : '190,150,110'},${0.05 + rnd() * 0.08})`;
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + 6 + rnd() * 12, y + (rnd() - 0.5) * 4);
+      c.stroke();
+    }
+    // 一道来自窗户的冷反光，桌面才像上过漆
+    const sheen = c.createLinearGradient(0, 0, s * 0.7, s);
+    sheen.addColorStop(0, 'rgba(226,238,255,0.08)');
+    sheen.addColorStop(0.42, 'rgba(226,238,255,0.015)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sheen;
+    c.fillRect(0, 0, s, s);
+  });
+}
+
+/**
+ * 柜台台面：直纹胡桃木。
+ * 圆桌用同心年轮是对的，但同一张砖到长方形柜台上，环纹会被拉成一个个椭圆，
+ * 远看就像台面上有几圈擦不掉的茶渍 —— 所以柜台单独一套直纹。
+ */
+function counterTopTexture() {
+  return makeTexture(512, (c, s) => {
+    const base = c.createLinearGradient(0, 0, 0, s);
+    base.addColorStop(0, '#9a6b45');
+    base.addColorStop(0.55, '#845533');
+    base.addColorStop(1, '#6b4226');
+    c.fillStyle = base;
+    c.fillRect(0, 0, s, s);
+
+    // 直纹：沿长边走的几条主纹 + 大量细纹
+    let seed = 5;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    for (let i = 0; i < 26; i += 1) {
+      const y = (i / 26) * s + (rnd() - 0.5) * 6;
+      c.beginPath();
+      c.moveTo(-10, y);
+      c.bezierCurveTo(s * 0.3, y + (rnd() - 0.5) * 26, s * 0.7, y + (rnd() - 0.5) * 26, s + 10, y + (rnd() - 0.5) * 12);
+      c.strokeStyle = `rgba(48,26,14,${0.05 + rnd() * 0.12})`;
+      c.lineWidth = 0.8 + rnd() * 1.8;
+      c.stroke();
+    }
+    // 两处木节，别太多
+    for (const [kx, ky] of [[s * 0.26, s * 0.42], [s * 0.7, s * 0.66]]) {
+      for (let r = 3; r < 20; r += 4) {
+        c.beginPath();
+        c.ellipse(kx, ky, r * 1.9, r * 0.7, 0, 0, Math.PI * 2);
+        c.strokeStyle = 'rgba(44,24,12,0.14)';
+        c.lineWidth = 1;
+        c.stroke();
+      }
+    }
+    // 上过清漆的一层薄光
+    const sheen = c.createLinearGradient(0, 0, 0, s);
+    sheen.addColorStop(0, 'rgba(255,236,206,0.10)');
+    sheen.addColorStop(0.5, 'rgba(255,236,206,0.02)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.06)');
+    c.fillStyle = sheen;
+    c.fillRect(0, 0, s, s);
+  }, 1.6, 1);
+}
+
+function rugTexture() {  return makeTexture(256, (c, s) => {
     c.fillStyle = '#6b3324';
     c.fillRect(0, 0, s, s);
     c.strokeStyle = '#8f5133';
@@ -313,6 +406,16 @@ const M = {
   floor: () => new THREE.MeshStandardMaterial({ map: woodFloorTexture(), roughness: 0.86, metalness: 0.02 }),
   wall: () => new THREE.MeshStandardMaterial({ map: wallTexture(), roughness: 0.92, metalness: 0.0 }),
   wood: () => new THREE.MeshStandardMaterial({ map: counterTexture(), roughness: 0.62, metalness: 0.06 }),
+  // 桌面单独一套：木纹 + 低粗糙度（上过漆），envMapIntensity 拉高一点才有釉面反光
+  table: () => new THREE.MeshStandardMaterial({
+    map: tableTexture(), roughness: 0.36, metalness: 0.04, envMapIntensity: 1.25,
+  }),
+  // 柜台台面：直纹（不能跟圆桌共用同心年轮，否则柜台上会出现一圈圈「茶渍」）
+  counterTop: () => new THREE.MeshStandardMaterial({
+    map: counterTopTexture(), roughness: 0.34, metalness: 0.05, envMapIntensity: 1.3,
+  }),
+  // 桌沿的深色收边：有了这道边，桌面才有厚度，不是一张纸
+  lacquer: () => new THREE.MeshStandardMaterial({ color: 0x38201a, roughness: 0.34, metalness: 0.12, envMapIntensity: 1.1 }),
   darkWood: () => new THREE.MeshStandardMaterial({ color: 0x3a241c, roughness: 0.7 }),
   steel: () => new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.42, metalness: 0.6 }),
   blackSteel: () => new THREE.MeshStandardMaterial({ color: 0x3a322e, roughness: 0.5, metalness: 0.45 }),
@@ -537,7 +640,7 @@ export class Scene3d {
     this.renderer.setPixelRatio(this._dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 1.04;
     // 真阴影：之前全靠贴在地面的假影子，桌椅和柜台看着像浮在地板上
     this.shadows = (game.quality ?? 1) > 0.5;
     this.renderer.shadowMap.enabled = this.shadows;
@@ -599,16 +702,21 @@ export class Scene3d {
     scene.environmentIntensity = 0.72;
 
     // 灯光：整体压暗，只留几处暖光，贴住 2D 手绘的「暗房里暖光」气质
-    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 0.96);
+    // 环境光给太多会把所有明暗差抹平（画面就「糊成一片」），
+    // 这里故意降到 0.62，把反差交给主光和桌面上方的吊灯
+    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 0.62);
     scene.add(hemi);
 
+    // 空气感：远处的东西略微沉进暖褐色里，画面才有纵深，而不是一张平铺的贴图
+    scene.fog = new THREE.FogExp2(0x1c100c, 0.00026);
+
     // 面向镜头的补光：让柜体、墙面的正面不至于死黑
-    const fill = new THREE.DirectionalLight(0xffe4c4, 0.34);
+    const fill = new THREE.DirectionalLight(0xffe4c4, 0.3);
     fill.position.set(wx(560), wy(520), wz(1500));
     fill.target.position.set(wx(500), wy(40), wz(420));
     scene.add(fill, fill.target);
 
-    const key = new THREE.DirectionalLight(0xffd9a8, 0.86);
+    const key = new THREE.DirectionalLight(0xffd9a8, 0.98);
     key.position.set(wx(420), wy(760), wz(120));
     key.target.position.set(wx(420), 0, wz(480));
     if (this.shadows) {
@@ -681,33 +789,53 @@ export class Scene3d {
     boardTxt.position.set(wx(690), wy(146), WALL_FACE + 8);
     scene.add(boardTxt);
 
-    // 吊灯：三盏暖光罩，把桌子罩在灯光里（之前整间店是平的）
+    // 吊灯：每张桌子头顶一盏。灯罩外壳深色、内壁发光，
+    // 桌面上就落下一圈实心的暖光池 —— 明暗对比一出来，画面才不是一块平铺的贴图
     this.lampLights = [];
-    for (const pos of [{ x: 300, y: 352 }, { x: 452, y: 330 }, { x: 140, y: 640 }]) {
+    for (const t of TABLES) {
       const g = new THREE.Group();
       const cord = cylMesh(1.4, 66, M.darkWood(), 6);
       cord.position.y = wy(157);
       const shade = new THREE.Mesh(
         new THREE.ConeGeometry(27, 26, 22, 1, true),
         new THREE.MeshStandardMaterial({
-          color: 0x2a1a14, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide,
+          color: 0x241612, roughness: 0.42, metalness: 0.42, side: THREE.DoubleSide,
+          envMapIntensity: 1.2,
         })
       );
       shade.rotation.x = Math.PI;
       shade.position.y = wy(122);
+      // 内壁：一圈暖色的发光面，灯罩里面是「亮」的，外面才显得是背光的金属
+      const inner = new THREE.Mesh(
+        new THREE.ConeGeometry(25, 22, 22, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xffc078, side: THREE.BackSide, transparent: true, opacity: 0.85,
+        })
+      );
+      inner.rotation.x = Math.PI;
+      inner.position.y = wy(119);
+      // 灯泡本身给一点泛光：叠两层半透明球，边缘自然虚掉
       const bulb = new THREE.Mesh(
         new THREE.SphereGeometry(7.5, 14, 10),
         new THREE.MeshBasicMaterial({ color: 0xffe6b8 })
       );
       bulb.position.y = wy(111);
-      g.add(cord, shade, bulb);
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(16, 12, 10),
+        new THREE.MeshBasicMaterial({
+          color: 0xffab5e, transparent: true, opacity: 0.16,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        })
+      );
+      halo.position.y = wy(110);
+      g.add(cord, shade, inner, bulb, halo);
 
-      const lamp = new THREE.PointLight(0xffb469, 9000, 700, 2);
+      const lamp = new THREE.PointLight(0xffb469, 6200, 660, 2);
       lamp.position.y = wy(106);
       g.add(lamp);
       this.lampLights.push(lamp);
 
-      g.position.set(wx(pos.x), 0, wz(pos.y));
+      g.position.set(wx(t.x), 0, wz(t.y));
       scene.add(g);
     }
 
@@ -857,11 +985,21 @@ export class Scene3d {
     counterBase.position.set(wx(741), wy(22), wz(500));
     counterBase.name = 'counter';
     scene.add(counterBase);
-    const counterTopMat = M.wood();
-    counterTopMat.color = new THREE.Color(0x9c7048);
+    const counterTopMat = M.counterTop();
     const counterTop = boxMesh(398, 7, 104, counterTopMat);
     counterTop.position.set(wx(741), wy(47), wz(500));
+    counterTop.castShadow = true;
+    counterTop.receiveShadow = true;
     scene.add(counterTop);
+
+    // 台沿一道黄铜包边：木配黄铜是最省事也最显档次的一对，
+    // 顺带给台面一条干净的高光边，柜台不再是一块悬空的木板
+    const brass = new THREE.MeshStandardMaterial({
+      color: 0xb08a4e, roughness: 0.26, metalness: 0.86, envMapIntensity: 1.45,
+    });
+    const counterBrass = boxMesh(400, 2.8, 3.6, brass);
+    counterBrass.position.set(wx(741), wy(48), wz(500) + wd(52));
+    scene.add(counterBrass);
 
     // 台面细节：正面分格木板 + 金属边条 + 底部踢脚，别再看成一块纯色方块
     const panelMat = new THREE.MeshStandardMaterial({ color: 0xc4ae8c, roughness: 0.8 });
@@ -959,18 +1097,24 @@ export class Scene3d {
 
     // 桌子 + 椅子
     this.tableGroups = [];
-    const tableTopMat = new THREE.MeshStandardMaterial({ color: 0xa87848, roughness: 0.62 });
+    const tableTopMat = M.table();
     const tableLegMat = M.darkWood();
-    const chairMat = new THREE.MeshStandardMaterial({ color: 0x7a5136, roughness: 0.7 });
+    const chairMat = new THREE.MeshStandardMaterial({ color: 0x7a5136, roughness: 0.66 });
+    const chairSeatMat = new THREE.MeshStandardMaterial({ color: 0x8a5c3c, roughness: 0.8 });
     for (const t of TABLES) {
       const g = new THREE.Group();
-      const top = cylMesh(t.r, 9, tableTopMat, 28);
+      // 桌面：木纹圆盘 + 桌沿收边，光从上方扫过去时边缘会有一条细高光
+      const top = cylMesh(t.r, 9, tableTopMat, 32);
       top.position.y = wy(30);
+      top.castShadow = true;
+      top.receiveShadow = true;
+      const edge = cylMesh(t.r + 1.8, 3.2, M.lacquer(), 32);
+      edge.position.y = wy(26);
       const stem = cylMesh(5, 26, tableLegMat, 12);
       stem.position.y = wy(13);
       const foot = cylMesh(15, 5, tableLegMat, 16);
       foot.position.y = wy(2.5);
-      g.add(top, stem, foot);
+      g.add(top, edge, stem, foot);
       // 桌布（买了格纹桌布才显示）
       const cloth = cylMesh(t.r + 3, 3, new THREE.MeshStandardMaterial({
         map: clothTexture(), color: 0xe4d6bb, roughness: 0.95,
@@ -983,10 +1127,12 @@ export class Scene3d {
       // 两把椅子
       for (const s of [-1, 1]) {
         const chair = new THREE.Group();
-        const seat = boxMesh(26, 5, 26, chairMat);
+        const seat = boxMesh(26, 5, 26, chairSeatMat);
         seat.position.y = wy(20);
+        seat.castShadow = true;
         const back = boxMesh(26, 22, 4, chairMat);
         back.position.set(0, wy(33), wd(-11));
+        back.castShadow = true;
         chair.add(seat, back);
         for (const lx of [-8, 8]) {
           for (const lz of [-9, 9]) {

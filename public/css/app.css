@@ -80,6 +80,18 @@ body {
   height: 100%;
 }
 
+/* 场景上的镜头层：四角压暗 + 顶部一点暖光。
+   夹在画布和 UI 之间，按钮不会被压暗，但整个画面会「聚」起来 */
+.vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(122% 104% at 50% 44%, rgba(0, 0, 0, 0) 46%, rgba(6, 3, 4, 0.26) 78%, rgba(4, 2, 3, 0.58) 100%),
+    linear-gradient(180deg, rgba(255, 170, 96, 0.07) 0%, rgba(255, 150, 80, 0.015) 12%, transparent 26%);
+}
+
 /* 没有 WebGL2 的机器：画布留空，用一层暖色渐变兜住背景，玩法不受影响 */
 body.no-gl .stage {
   background:
@@ -293,13 +305,46 @@ body.no-gl::after {
   margin: 0;
   font-size: 96px;
   font-weight: 800;
-  letter-spacing: -3.5px;
+  letter-spacing: -4px;
   line-height: 0.94;
-  background: linear-gradient(176deg, #fff6de 4%, #ffc768 44%, #ff7c3e 88%);
+  /* 金箔：亮面 -> 金 -> 铜 -> 暗部，斜率偏斜，像有光源从左上来 */
+  background: linear-gradient(172deg, #fffdf3 2%, #ffe7b0 16%, #ffbe5c 44%, #f08633 72%, #b8571f 96%);
+  background-size: 100% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 18px 46px rgba(255, 108, 48, 0.34));
+  filter: drop-shadow(0 16px 40px rgba(255, 108, 48, 0.3)) drop-shadow(0 2px 0 rgba(120, 45, 10, 0.28));
+  position: relative;
+}
+
+/* 一道很缓的高光扫过标题——只扫 1.6 秒，7 秒一轮，别晃眼 */
+.hero__title::after {
+  content: 'BURGERIA';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(104deg, transparent 38%, rgba(255, 255, 240, 0.85) 47%, rgba(255, 240, 190, 0.2) 54%, transparent 62%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: titleSheen 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes titleSheen {
+  0%, 62% { background-position: 180% 0; }
+  88%, 100% { background-position: -60% 0; }
+}
+
+/* 标题下的一条细金线，收住排版 */
+.hero__title::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  bottom: -14px;
+  width: 62%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 208, 150, 0.55), rgba(255, 160, 90, 0.16) 60%, transparent);
 }
 
 .hero__sub {
@@ -454,6 +499,33 @@ body.no-gl::after {
   animation: glowPulse 5.6s ease-in-out infinite;
 }
 
+/* 顶光：从上方打下来的一束锥形光，把汉堡罩在光里 */
+.hero__glow::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -8%;
+  width: 300px;
+  height: 520px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(255, 214, 160, 0.16), rgba(255, 180, 110, 0.05) 44%, transparent 74%);
+  clip-path: polygon(42% 0, 58% 0, 96% 100%, 4% 100%);
+  filter: blur(10px);
+}
+
+/* 盘面下方的一点暖反光，别让盘子悬空 */
+.hero__glow::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6%;
+  width: 300px;
+  height: 90px;
+  transform: translateX(-50%);
+  background: radial-gradient(50% 50% at 50% 50%, rgba(255, 138, 62, 0.28), transparent 70%);
+  filter: blur(14px);
+}
+
 @keyframes glowPulse {
   0%, 100% { opacity: 0.82; transform: translateX(-50%) scale(1); }
   50% { opacity: 1; transform: translateX(-50%) scale(1.06); }
@@ -464,8 +536,14 @@ body.no-gl::after {
   width: 100%;
   max-width: 392px;
   height: auto;
-  filter: drop-shadow(0 26px 44px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 26px 44px rgba(0, 0, 0, 0.5));
   animation: burgerFloat 6s ease-in-out infinite;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 鼠标移到插画上轻轻前倾，像真的在转台面上 */
+.hero__art:hover .burger {
+  transform: scale(1.018) rotate(-1.2deg);
 }
 
 @keyframes burgerFloat {
