@@ -504,6 +504,40 @@ function cylMesh(r, h, mat, seg = 20) {
   return mesh;
 }
 
+/** 灯索的竖向渐变贴图：底部实、顶端全透明 —— 线往上就化进暗部，不会在半空里「断掉」 */
+function cordFadeTexture() {
+  return makeTexture(8, (c, s) => {
+    const g = c.createLinearGradient(0, 0, 0, s);
+    g.addColorStop(0, 'rgba(0,0,0,0)');      // 纵向 0 对着圆柱底部
+    g.addColorStop(0.55, 'rgba(0,0,0,0.9)');
+    g.addColorStop(1, 'rgba(0,0,0,1)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, s, s);
+  }, 1, 1);
+}
+
+/**
+ * 一把吧凳。曾经试过「方块椅 + 弧形靠背」，在这个 55° 俯视切角下，
+ * 靠背永远只是一条薄边：亮点全在椅面上，看上去就是两块浮着的木板。
+ * 换成圆凳 —— 圆坐垫 + 黄铜立柱 + 落地圆盘，俯视时轮廓是完整的圆，
+ * 一眼就能读出「这里能坐人」，也正好是这个机位最友好的家具形状。
+ */
+function makeStool(woodMat, cushionMat, brassMat) {
+  const stool = new THREE.Group();
+
+  const seatWood = cylMesh(13.5, 3, woodMat, 20);
+  seatWood.position.y = wy(17);
+  const cushion = cylMesh(13, 5, cushionMat, 20);
+  cushion.position.y = wy(20);
+  const column = cylMesh(2.2, 14, brassMat, 12);
+  column.position.y = wy(9);
+  const foot = cylMesh(9, 2, brassMat, 18);
+  foot.position.y = wy(1);
+
+  stool.add(seatWood, cushion, column, foot);
+  return stool;
+}
+
 /** 平面（贴地 / 贴墙），w、d 为屏幕像素 */
 function planeMesh(w, d, mat) {
   const geo = new THREE.PlaneGeometry(w, wd(d));
@@ -798,8 +832,15 @@ export class Scene3d {
     this.lampLights = [];
     for (const t of TABLES) {
       const g = new THREE.Group();
-      const cord = cylMesh(1.4, 66, M.darkWood(), 6);
-      cord.position.y = wy(157);
+      // 灯索：底部实、往上渐隐。这个 55° 切角视角里做不出真天花板（一块顶板会挡住半间店），
+      // 所以让线「化」进上方暗部 —— 比在半空里截一刀、或者硬塞一个吸顶盘都自然。
+      const cord = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.7, 1.7, wy(78), 6),
+        new THREE.MeshBasicMaterial({
+          map: cordFadeTexture(), transparent: true, depthWrite: false, color: 0x2a1b14,
+        })
+      );
+      cord.position.y = wy(161);
       const shade = new THREE.Mesh(
         new THREE.ConeGeometry(27, 26, 22, 1, true),
         new THREE.MeshStandardMaterial({
@@ -1103,8 +1144,17 @@ export class Scene3d {
     this.tableGroups = [];
     const tableTopMat = M.table();
     const tableLegMat = M.darkWood();
-    const chairMat = new THREE.MeshStandardMaterial({ color: 0x7a5136, roughness: 0.66 });
-    const chairSeatMat = new THREE.MeshStandardMaterial({ color: 0x8a5c3c, roughness: 0.8 });
+    // 椅子：深胡桃木框 + 米色坐垫。原来通体一个棕色，落在同样偏棕的地板上
+    // 就只剩个「方块」的轮廓；坐垫提亮之后，椅面与椅背才分得开
+    const chairMat = new THREE.MeshStandardMaterial({
+      color: 0x6d452c, roughness: 0.58, envMapIntensity: 1.0,
+    });
+    const chairSeatMat = new THREE.MeshStandardMaterial({
+      color: 0xc2a077, roughness: 0.78, envMapIntensity: 0.7,
+    });
+    const chairBrass = new THREE.MeshStandardMaterial({
+      color: 0xb08a4e, roughness: 0.3, metalness: 0.82, envMapIntensity: 1.3,
+    });
     for (const t of TABLES) {
       const g = new THREE.Group();
       // 桌面：木纹圆盘 + 桌沿收边，光从上方扫过去时边缘会有一条细高光
@@ -1139,25 +1189,11 @@ export class Scene3d {
       g.add(clothGroup);
       g.userData.cloth = clothGroup;
 
-      // 两把椅子
+      // 两把吧凳（俯视时圆轮廓才读得出「能坐人」）
       for (const s of [-1, 1]) {
-        const chair = new THREE.Group();
-        const seat = boxMesh(26, 5, 26, chairSeatMat);
-        seat.position.y = wy(20);
-        seat.castShadow = true;
-        const back = boxMesh(26, 22, 4, chairMat);
-        back.position.set(0, wy(33), wd(-11));
-        back.castShadow = true;
-        chair.add(seat, back);
-        for (const lx of [-8, 8]) {
-          for (const lz of [-9, 9]) {
-            const leg = boxMesh(3.4, 19, 3.4, tableLegMat);
-            leg.position.set(lx, wy(9.5), wd(lz));
-            chair.add(leg);
-          }
-        }
-        chair.position.set(s * (t.r + 22), 0, 0);
-        g.add(chair);
+        const stool = makeStool(chairMat, chairSeatMat, chairBrass);
+        stool.position.set(s * (t.r + 26), 0, wd(s * 2));
+        g.add(stool);
       }
 
       // 常驻餐具：盘子 / 杯子 / 番茄酱 / 纸巾盒 —— 桌面上有点东西才像营业中

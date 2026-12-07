@@ -55,10 +55,62 @@ body {
 .app {
   width: 100vw;
   height: 100vh;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
 }
+
+/* 竖屏提示：只在「竖着拿且足够窄」的时候出现，点一下可以继续竖屏玩 */
+.rotate {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  padding: 24px;
+  z-index: 80;
+  background: rgba(10, 6, 6, 0.94);
+  backdrop-filter: blur(2px);
+}
+body.is-portrait .rotate { display: grid; }
+body.is-portrait.is-portrait-skip .rotate { display: none; }
+.rotate__box { text-align: center; max-width: 320px; }
+.rotate__phone {
+  width: 58px;
+  height: 96px;
+  margin: 0 auto 20px;
+  border: 3px solid rgba(240, 202, 152, 0.7);
+  border-radius: 10px;
+  position: relative;
+  animation: phone-tilt 2.4s ease-in-out infinite;
+}
+.rotate__phone span {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 16px;
+  height: 3px;
+  margin-left: -8px;
+  border-radius: 2px;
+  background: rgba(240, 202, 152, 0.6);
+}
+@keyframes phone-tilt {
+  0%, 30% { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(90deg); }
+}
+.rotate h2 {
+  font-size: 19px;
+  color: #f4e7d4;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.rotate p {
+  font-size: 13px;
+  line-height: 1.8;
+  color: #b9a48f;
+  margin-bottom: 20px;
+}
+.rotate .btn { font-size: 13px; padding: 9px 18px; }
 
 /* 固定 1280×760 设计分辨率，整体等比缩放 */
 .stage {

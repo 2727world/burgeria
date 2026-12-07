@@ -586,6 +586,18 @@
       </div>
     </div>
   </div>
+
+  <!-- 竖屏提示：舞台是按 1280×760 排的，竖屏只能缩成中间一条，
+       与其让人眯着眼点，不如请他转过来（也可以选择继续竖屏玩）。
+       放在 .stage 外面，才不会被舞台的 transform 缩放一起缩掉 -->
+  <div class="rotate" id="rotate" aria-hidden="true">
+    <div class="rotate__box">
+      <div class="rotate__phone" aria-hidden="true"><span></span></div>
+      <h2>把手机横过来</h2>
+      <p>界面是按 1280 × 760 排的，竖屏只缩得下中间一条。<br />横过来之后，烤盘和按键才够大。</p>
+      <button class="btn btn--ghost" id="btn-rotate-skip" type="button">还是竖屏玩</button>
+    </div>
+  </div>
 </div>
 
 <canvas id="scene" class="offscreen" width="1280" height="760"></canvas>

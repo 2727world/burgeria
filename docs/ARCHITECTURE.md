@@ -100,6 +100,9 @@ A                     Server                      B
 - `runs`：每局（每天）一条，含分数、收入、单数、连击、准确率、升级列表。
 - `players`：按名字聚合（`runs` / `best_score` / `total_money`），用 `ON CONFLICT` 累加。
 - `matches`：联机对战结果，用于「对战排行榜」与服务端统计。
+- `events`：埋点，只记 `boot` / `start` / `day` / `bankrupt` 四个节点（`kind`、`day`、`value`、`player`、`created_at`）。
+  用它算今日开局数、近七天「开局 → 日结 → 倒闭」漏斗，以及按「进店的不同自然日」算的回访率 ——
+  不追踪点击、不存任何身份信息，也不接第三方统计；写在同一张 SQLite 里，`/api/stats` 一并返回。
 
 排行榜使用 `(mode, score DESC)` 索引，提交后立即回传名次。
 

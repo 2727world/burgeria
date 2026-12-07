@@ -30,6 +30,49 @@ export const api = {
     request('/api/runs', { method: 'POST', body: JSON.stringify(payload) }),
 };
 
+/**
+ * 埋点：只记五个节点（进店 / 开局 / 日结 / 倒闭 / 主动退出）。
+ * 不阻塞游戏 —— 失败就当没发生；页面关闭时用 sendBeacon 发最后一条。
+ */
+const trackQueue = [];
+let trackTimer = 0;
+
+function flushTrack(useBeacon = false) {
+  if (!trackQueue.length) return;
+  const batch = trackQueue.splice(0, trackQueue.length);
+  for (const ev of batch) {
+    const body = JSON.stringify(ev);
+    try {
+      if (useBeacon && navigator.sendBeacon) {
+        navigator.sendBeacon('/api/events', new Blob([body], { type: 'application/json' }));
+      } else {
+        fetch('/api/events', {
+          method: 'POST', body, headers: { 'Content-Type': 'application/json' }, keepalive: true,
+        }).catch(() => {});
+      }
+    } catch {
+      /* 埋点失败不影响玩 */
+    }
+  }
+}
+
+export function track(kind, player, { day = 1, value = 0 } = {}) {
+  trackQueue.push({ kind, player, day, value, season: undefined });
+  // 合并 800ms 内的多条，避免连点时刷接口
+  if (trackTimer) return;
+  trackTimer = setTimeout(() => {
+    trackTimer = 0;
+    flushTrack();
+  }, 800);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => flushTrack(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushTrack(true);
+  });
+}
+
 const TOKEN_KEY = 'burgeria.net.token';
 const PING_EVERY = 2500;
 const PROGRESS_GAP = 120;

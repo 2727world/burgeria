@@ -1040,26 +1040,46 @@ export class Restaurant {
     ctx.ellipse(t.x, t.y + 12, t.r + 16, 16, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 椅子（左右各一，带靠背）
+    // 吧凳（左右各一）：圆坐垫 + 黄铜柱 + 落地盘 —— 和 3D 那边同一款
     for (const side of [-1, 1]) {
-      const cx = t.x + side * (t.r + 26);
-      // 靠背
-      ctx.fillStyle = side < 0 ? '#4b3226' : '#553a2b';
-      roundRect(ctx, cx - 15, t.y - 46, 30, 20, 7);
+      const cx = t.x + side * (t.r + 24);
+      ctx.fillStyle = 'rgba(0,0,0,0.30)';
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y + 9, 17, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,210,160,0.10)';
-      roundRect(ctx, cx - 13, t.y - 44, 26, 7, 4);
+
+      // 落地盘
+      ctx.fillStyle = '#33231b';
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y + 6, 11, 4.4, 0, 0, Math.PI * 2);
       ctx.fill();
-      // 腿
-      ctx.fillStyle = '#33221b';
-      roundRect(ctx, cx - 10, t.y - 28, 6, 30, 3);
+
+      // 黄铜立柱
+      const col = ctx.createLinearGradient(cx - 3, 0, cx + 3, 0);
+      col.addColorStop(0, '#7d5c33');
+      col.addColorStop(0.45, '#d2a862');
+      col.addColorStop(1, '#6a4c28');
+      ctx.fillStyle = col;
+      roundRect(ctx, cx - 3, t.y - 8, 6, 15, 3);
       ctx.fill();
-      roundRect(ctx, cx + 4, t.y - 28, 6, 30, 3);
+
+      // 坐垫：先一层暗边，再铺受光面
+      ctx.fillStyle = '#3b251c';
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y - 6, 15.5, 8.6, 0, 0, Math.PI * 2);
       ctx.fill();
-      // 坐垫
-      ctx.fillStyle = '#5e4130';
-      roundRect(ctx, cx - 15, t.y - 4, 30, 12, 6);
+      const seat = ctx.createRadialGradient(cx - 5, t.y - 10, 2, cx, t.y - 7, 17);
+      seat.addColorStop(0, '#dcc199');
+      seat.addColorStop(1, '#9a7b54');
+      ctx.fillStyle = seat;
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y - 7, 14, 7.6, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(255,240,210,0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(cx, t.y - 7, 14, 7.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // 桌腿

@@ -4,7 +4,7 @@
 import { ShaderStage } from './gl.js';
 import { Game, VIEW } from './game.js';
 import { Sfx } from './audio.js';
-import { api, DuelClient } from './net.js';
+import { api, DuelClient, track } from './net.js';
 import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES, mulberry32 } from './shared/recipes.js';
 import {
   INGREDIENTS, DRINKS, DRINK_IDS, ROLES, PLATFORMS, makeCandidate, dailyWages,
@@ -118,6 +118,7 @@ async function boot() {
   requestAnimationFrame(frame);
   setTimeout(() => $('#boot').classList.add('is-hidden'), 320);
 
+  track('boot', store.name || '匿名厨师');
   refreshMenuData();
   syncMenuButtons();
   setInterval(refreshMenuData, 30000);
@@ -131,6 +132,14 @@ function randomName() {
 function resize() {
   const s = Math.min(window.innerWidth / VIEW.W, window.innerHeight / VIEW.H);
   stageEl.style.setProperty('--stage-scale', String(s));
+
+  // 竖屏手机：1280×760 的舞台只能缩成中间一条，按键小到点不中。
+  // 不硬做一套竖屏布局（那是另一个界面的工作量），先给一个明确的横幅提示，
+  // 并允许用户选择继续竖屏玩。
+  const portrait = window.innerHeight > window.innerWidth * 1.08 && window.innerWidth < 920;
+  document.body.classList.toggle('is-portrait', portrait);
+  if (!portrait) document.body.classList.remove('is-portrait-skip');
+
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = Math.max(2, Math.round(VIEW.W * s * dpr));
   const ch = Math.max(2, Math.round(VIEW.H * s * dpr));
@@ -280,6 +289,10 @@ function toast(msg) {
 }
 
 function bindUI() {
+  // 竖屏提示上的「还是竖屏玩」：只是把横幅藏掉，画面照旧
+  $('#btn-rotate-skip')?.addEventListener('click', () => {
+    document.body.classList.add('is-portrait-skip');
+  });
   const beginSolo = () => {
     audio.unlock();
     const sv = store.save;
@@ -432,6 +445,7 @@ function bindUI() {
     setEmoteDock(true);
     game.room = msg.room || '';
     game.startDuel({ orders: msg.orders, target: msg.target, opponent: msg.opponent });
+    track('start', store.name || '匿名厨师', { day: 1, value: 1 });
     toast(`对手：${msg.opponent?.name || '厨师'} · 先出餐 ${msg.target} 单者胜`);
   });
   duel.on('opp', (m) => {
@@ -554,6 +568,7 @@ function startSoloRun() {
     day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp,
     inv: starterStock(1), staff: [], hype: 0,
   });
+  track('start', store.name || '匿名厨师', { day: 1 });
   toast(`第 1 天开始营业${level > 1 ? ` · 沿用 Lv.${level} 的招牌` : ' · 客人马上进店'}`);
 }
 
@@ -580,6 +595,7 @@ function continueRun() {
     staff: sv.staff || [],
     hype: sv.hype ?? 0,
   });
+  track('start', store.name || '匿名厨师', { day: game.day });
   if (sv.staff?.length) toast(`继续第 ${game.day} 天 · ${sv.staff.length} 位员工在岗`);
   else toast(`继续第 ${game.day} 天 · Lv.${game.level} ${game.title}`);
 }
@@ -651,6 +667,8 @@ function syncMenuButtons() {
 }
 
 function handleDayEnd(summary) {
+  // 埋点：活到第几天、这一天的净额 —— 有了这两条，才能算「第几天流失」
+  track('day', store.name || '匿名厨师', { day: summary.day, value: Math.round(summary.net ?? 0) });
   showScreen('screen-dayend');
   $('#dayend-title').textContent = `第 ${summary.day} 天 · 打烊`;
 
@@ -830,6 +848,8 @@ function financeHtml(fin = {}) {
  * 和「打烊」是两件事——这里没有「继续营业」，只有重开一家。
  */
 function handleBankrupt(summary) {
+  // 埋点：倒闭是「没钱」还是「口碑塌」，这两种要分开统计
+  track('bankrupt', store.name || '匿名厨师', { day: summary.day, value: Math.round(summary.money ?? 0) });
   game.running = false;
   showScreen('screen-bankrupt');
   audio.lose();

@@ -82,9 +82,19 @@ export function schemaStatements(d) {
       created_at  ${d.text} NOT NULL,
       season      ${d.text} NOT NULL DEFAULT ''
     )`,
+    `CREATE TABLE IF NOT EXISTS events (
+      id          ${d.pk},
+      player      ${d.text} NOT NULL,
+      kind        ${d.text} NOT NULL,
+      day         ${d.int} NOT NULL DEFAULT 1,
+      value       ${d.int} NOT NULL DEFAULT 0,
+      created_at  ${d.text} NOT NULL,
+      season      ${d.text} NOT NULL DEFAULT ''
+    )`,
     'CREATE INDEX idx_runs_mode_score ON runs(mode, score)',
     'CREATE INDEX idx_runs_season ON runs(season, mode, score)',
     'CREATE INDEX idx_matches_created ON matches(created_at)',
+    'CREATE INDEX idx_events_kind ON events(kind, created_at)',
   ];
 }
 
@@ -150,6 +160,43 @@ export const SQL = {
       (SELECT COALESCE(MAX(score), 0) FROM runs)            AS best_score,
       (SELECT COALESCE(SUM(orders), 0) FROM runs)           AS burgers,
       (SELECT COALESCE(ROUND(AVG(level), 1), 1) FROM players) AS avg_level
+  `,
+
+  /* ---- 埋点：只回答「来了多少人、第几天走、为什么走」这三个问题 ---- */
+
+  insertEvent: `
+    INSERT INTO events (player, kind, day, value, created_at, season)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `,
+
+  // 各事件的总量与「最近 24 小时内」
+  eventCounts: `
+    SELECT kind,
+           COUNT(*) AS total,
+           COUNT(DISTINCT player) AS players,
+           SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS recent
+    FROM events
+    GROUP BY kind
+  `,
+
+  // 每个玩家来过几个不同的日子 —— 留存的分母和分子都从这里算
+  visitDays: `
+    SELECT player, COUNT(DISTINCT substr(created_at, 1, 10)) AS days
+    FROM events
+    WHERE kind = 'boot'
+    GROUP BY player
+  `,
+
+  // 每天有多少人开过局、结算过、倒闭过
+  dailyFunnel: `
+    SELECT substr(created_at, 1, 10) AS day,
+           COUNT(DISTINCT CASE WHEN kind = 'start' THEN player END) AS started,
+           COUNT(DISTINCT CASE WHEN kind = 'day' THEN player END) AS reached_day,
+           COUNT(DISTINCT CASE WHEN kind = 'bankrupt' THEN player END) AS bankrupt
+    FROM events
+    GROUP BY substr(created_at, 1, 10)
+    ORDER BY day DESC
+    LIMIT ?
   `,
 };
 

@@ -176,6 +176,69 @@ export async function stats() {
   return out;
 }
 
+/* ------------------------------------------------------------------ 埋点 */
+
+const EVENT_KINDS = new Set(['boot', 'start', 'day', 'bankrupt', 'quit']);
+
+/**
+ * 记一条行为事件。只收五个节点，不收点击、不收路径 ——
+ * 目的是回答「来了多少人 / 第几天走 / 是没钱了还是口碑塌了」，
+ * 而不是做行为画像。玩家名沿用战绩表里的昵称，不额外收集任何身份信息。
+ */
+export async function addEvent(payload = {}) {
+  const kind = EVENT_KINDS.has(payload.kind) ? payload.kind : null;
+  if (!kind) return { ok: false, error: 'unknown kind' };
+  const player = cleanName(payload.player);
+  const day = clampInt(payload.day ?? 1, 1, 999);
+  const value = clampInt(payload.value ?? 0, -999999, 999999);
+  const season = isSeason(payload.season) ? payload.season : currentSeason();
+  await store.run(SQL.insertEvent, [player, kind, day, value, now(), season]);
+  return { ok: true, kind };
+}
+
+/**
+ * 埋点汇总：每种事件的总量、最近 24 小时量、涉及的玩家数；
+ * 留存只按「来自 boot 事件的不同自然日」算，简单、可解释、不依赖 cookie。
+ */
+export async function eventSummary() {
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const rows = await store.all(SQL.eventCounts, [since]);
+  const kinds = {};
+  for (const r of rows) {
+    kinds[r.kind] = {
+      total: Number(r.total) || 0,
+      players: Number(r.players) || 0,
+      recent: Number(r.recent) || 0,
+    };
+  }
+
+  const visits = await store.all(SQL.visitDays, []);
+  const multi = visits.filter((v) => Number(v.days) > 1).length;
+  const retention = visits.length ? Math.round((multi / visits.length) * 1000) / 10 : 0;
+
+  const funnel = (await store.all(SQL.dailyFunnel, [7])).map((r) => ({
+    day: r.day,
+    started: Number(r.started) || 0,
+    reached_day: Number(r.reached_day) || 0,
+    bankrupt: Number(r.bankrupt) || 0,
+  }));
+
+  return { kinds, visitors: visits.length, returning: multi, retention, funnel };
+}
+
+/** 当天（UTC 自然日）的开局 / 结算 / 倒闭数，面板上直接显示 */
+export async function todayFlow() {
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await store.all(SQL.dailyFunnel, [1]);
+  const row = rows[0] && rows[0].day === today ? rows[0] : null;
+  return {
+    day: today,
+    started: Number(row?.started) || 0,
+    reached_day: Number(row?.reached_day) || 0,
+    bankrupt: Number(row?.bankrupt) || 0,
+  };
+}
+
 export async function recordMatch({ room, winner, scoreA, scoreB, rounds, durationMs, season }) {
   await store.run(SQL.insertMatch, [
     String(room).slice(0, 40),

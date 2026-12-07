@@ -124,6 +124,13 @@ PORT=8080 npm start        # 平台注入 PORT 即可
 - **设备跑不动 3D**：帧率连续低于 20 会提示并自动切回 2D，右上角的 `3D` 按钮可以随时切回来。
 - 测试脚本启动 Chromium 时带 `--enable-unsafe-swiftshader`，保证 CI 里也能拿到软件 WebGL；冒烟测试固定走 2D，避免软件渲染的低帧率把「等客人进店」拖超时。
 
+### 手机与竖屏
+
+舞台是固定 1280×760 的设计分辨率，整体等比缩放，所以在**手机横屏**下是完整可玩的（844×390 的机器缩放后约 657×390）。
+**竖屏**时 1280 宽只能缩成屏幕中间一条，按键小到点不中，所以给了一个明确的横幅：「把手机横过来」，
+想硬玩也可以点「还是竖屏玩」继续。判定条件是 `高度 > 宽度 × 1.08 且宽度 < 920`，桌面窗口拖窄不会误触发；
+转回横屏时这个状态会自动清掉。触控沿用 pointer 事件，按钮都是 DOM，不存在双击缩放（viewport 已锁 `user-scalable=no`）。
+
 ---
 
 ## 三、玩法
@@ -459,6 +466,7 @@ burgeria/
 | GET | `/api/rooms` | 正在进行的对战房间（观战大厅用） |
 | GET | `/api/players/:name` | 某玩家近期战绩 |
 | POST | `/api/runs` | 提交一局战绩 |
+| POST | `/api/events` | 埋点：进店 / 开局 / 日结 / 倒闭（只收这四类，见下） |
 
 ```jsonc
 // POST /api/runs
@@ -475,7 +483,22 @@ players(name PK, runs, best_score, total_money, created_at, last_seen, level, xp
 runs(id PK, player, mode, score, money, orders, day, best_combo, accuracy, upgrades,
      duration_ms, created_at, level, xp, title, season, turnovers)
 matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at, season)
+events(id PK, player, kind, day, value, created_at, season)
 ```
+
+**埋点口径**（`POST /api/events`，只收四个节点，不收点击流、不做画像）：
+
+| `kind` | 什么时候发 | `value` |
+| --- | --- | --- |
+| `boot` | 每次打开页面一次 | — |
+| `start` | 开一局（含「继续第 N 天」/ 联机开局） | 联机时 1 |
+| `day` | 打烊结算 | 当天净额 |
+| `bankrupt` | 资金链断裂 / 口碑归零 | 倒闭时的现金 |
+
+`GET /api/stats` 在原有的总量之外，多返回三块：`today`（今日开局 / 打到日结 / 倒闭的人数）、
+`events.kinds`（各类事件总量与最近 24 小时量）、`events.retention`（按「进店的不同自然日」算的回访率）
+与 `events.funnel`（近七天的开局 → 日结 → 倒闭漏斗）。埋点写在 `runs` 同一张 SQLite 里，
+不引入任何第三方统计服务，也不需要 cookie。
 
 **迁移策略**：`server/db.js` 顶部维护一张 `COLUMNS` 表，启动时用 `PRAGMA table_info` 逐列检查，缺什么就 `ALTER TABLE ADD COLUMN` 补什么 —— 加字段不用删库，老存档照常能读。
 

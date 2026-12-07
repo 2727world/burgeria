@@ -5,7 +5,10 @@ import http from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addRun, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind } from './db.js';
+import {
+  addRun, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind,
+  addEvent, eventSummary, todayFlow,
+} from './db.js';
 import { currentSeason } from '../public/js/shared/season.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -130,7 +133,11 @@ export async function createServer() {
       }
 
       if (path === '/api/stats' && req.method === 'GET') {
-        return sendJSON(res, 200, { ok: true, ...(await stats()), recent: await recentMatches(5) });
+        // 基础总量 + 埋点口径（今日开局 / 七日内漏斗 / 回访率）
+        const [base, events, today] = await Promise.all([stats(), eventSummary(), todayFlow()]);
+        return sendJSON(res, 200, {
+          ok: true, ...base, today, events, recent: await recentMatches(5),
+        });
       }
 
       if (path === '/api/leaderboard' && req.method === 'GET') {
@@ -163,6 +170,18 @@ export async function createServer() {
       if (path.startsWith('/api/players/') && req.method === 'GET') {
         const name = decodeURIComponent(path.slice('/api/players/'.length));
         return sendJSON(res, 200, { ok: true, name, rows: await playerHistory(name, 5) });
+      }
+
+      if (path === '/api/events' && req.method === 'POST') {
+        // 埋点比战绩频繁：同一 IP 每分钟 120 条上限，超了就静默丢弃，绝不报错打断游戏
+        const ip = req.socket.remoteAddress || 'unknown';
+        if (!allow(ip, 120, 60_000)) return sendJSON(res, 202, { ok: true, dropped: true });
+        const body = await readBody(req);
+        try {
+          return sendJSON(res, 201, await addEvent(body));
+        } catch {
+          return sendJSON(res, 202, { ok: false, skipped: true });
+        }
       }
 
       if (path === '/api/runs' && req.method === 'POST') {
