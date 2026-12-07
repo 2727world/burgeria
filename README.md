@@ -419,7 +419,7 @@ burgeria/
 ├─ public/vendor/three.module.js   three.js r170（MIT，本地化，离线可用）
 ├─ public/preview3d.html           3D 场景单独预览页（调模型 / 看光照用）
 ├─ scripts/         纯逻辑回归（business）+ Playwright 冒烟 / 经营 / 前厅 / 观战回归 + 纯 WebSocket 协议测试（duel.mjs）
-└─ docs/            素材许可说明（ASSETS.md）与 README 截图
+└─ docs/            素材许可（ASSETS.md）、着色器逐 pass 说明（SHADERS.md）与 README 截图
 ```
 
 **前厅为什么不卡**：整间屋子（墙、地、吧台、窗、桌椅、已摆的家具）只在**装修变化时**烘焙一次到离屏画布（`Restaurant.cacheKey` 作为失效依据），每帧只重绘会动的部分 —— 走动的客人、时钟指针、气泡、耐性条。< 1280×760 的逻辑分辨率配合 5 段后处理仍能稳定跑在 30~60 FPS。
@@ -441,6 +441,8 @@ burgeria/
 | 5 · COMPOSITE | 场景 + Bloom + 暖色调色 + 暗角 + 胶片颗粒 + 成功/失败闪光 |
 
 游戏状态实时驱动着色器：烤台上的饼越多 → `uHeat` 越高（热浪更明显）；叠错料/出餐成功 → `uShake`、`uFlash`、`uChroma` 瞬间变化；声望越高 → 背景暖光越亮（`uMood`）。
+
+> 每个 pass 的算法、uniform 全表、以及「想改效果该动哪一行」，见 **[docs/SHADERS.md](docs/SHADERS.md)**。
 
 **数据流**：`Game` 只负责状态与绘制，`main.js` 每帧取 `game.fx` 送给 `ShaderStage`；网络事件只改状态，不直接操作 DOM 或画布。
 
