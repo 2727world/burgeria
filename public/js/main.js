@@ -1644,10 +1644,13 @@ async function refreshMenuData() {
         </li>`).join('')
       : '<li class="empty">暂无记录</li>';
 
+    // 今日开局来自埋点（/api/stats 的 today.started），比「总局数」更能说明今天有没有人在玩
+    const todayStarts = statsData.today?.started ?? 0;
     $('#server-stats').innerHTML = `
       <div><b>${statsData.runs ?? 0}</b><span>总局数</span></div>
       <div><b>${statsData.players ?? 0}</b><span>玩家</span></div>
-      <div><b>${statsData.burgers ?? 0}</b><span>汉堡</span></div>`;
+      <div><b>${statsData.burgers ?? 0}</b><span>汉堡</span></div>
+      <div><b>${todayStarts}</b><span>今日开局</span></div>`;
   } catch {
     $('#board-preview').innerHTML = '<li class="empty">后端未连接</li>';
   }
