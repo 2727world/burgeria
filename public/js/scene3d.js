@@ -266,30 +266,34 @@ function rugTexture() {  return makeTexture(256, (c, s) => {
   });
 }
 
-/** 格纹桌布：奶白底 + 砖红粗格 + 赭黄细线 */
+/**
+ * 格纹桌布：奶白底 + 砖红细格 + 赭黄细线。
+ * 格子必须小、红必须淡 —— 早先 4×4 的粗格配高饱和砖红，远看整张圆桌就是一张披萨。
+ */
 function clothTexture() {
   return makeTexture(128, (c, s) => {
-    c.fillStyle = '#e8d5b0';
+    c.fillStyle = '#e6d7ba';
     c.fillRect(0, 0, s, s);
-    const cell = s / 4;
-    c.fillStyle = 'rgba(166,62,48,0.5)';
-    for (let i = 0; i < 4; i += 2) {
+    const n = 8;
+    const cell = s / n;
+    c.fillStyle = 'rgba(158,74,58,0.28)';
+    for (let i = 0; i < n; i += 2) {
       c.fillRect(i * cell, 0, cell, s);
       c.fillRect(0, i * cell, s, cell);
     }
-    c.strokeStyle = 'rgba(198,146,70,0.55)';
-    c.lineWidth = 3;
-    for (let i = 0; i < 4; i += 1) {
+    c.strokeStyle = 'rgba(196,156,98,0.4)';
+    c.lineWidth = 1.4;
+    for (let i = 0; i < n; i += 1) {
       const p = i * cell + cell / 2;
       c.beginPath(); c.moveTo(p, 0); c.lineTo(p, s); c.stroke();
       c.beginPath(); c.moveTo(0, p); c.lineTo(s, p); c.stroke();
     }
     // 织纹
-    for (let i = 0; i < 420; i += 1) {
+    for (let i = 0; i < 520; i += 1) {
       c.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`;
       c.fillRect(Math.random() * s, Math.random() * s, 1, 1);
     }
-  }, 2, 2);
+  }, 3, 3);
 }
 
 /** 烤盘钢板：冷灰底 + 纵向拉丝 + 边缘油渍 */
@@ -1115,14 +1119,25 @@ export class Scene3d {
       const foot = cylMesh(15, 5, tableLegMat, 16);
       foot.position.y = wy(2.5);
       g.add(top, edge, stem, foot);
-      // 桌布（买了格纹桌布才显示）
-      const cloth = cylMesh(t.r + 3, 3, new THREE.MeshStandardMaterial({
-        map: clothTexture(), color: 0xe4d6bb, roughness: 0.95,
-      }), 28);
+      // 桌布（买了格纹桌布才显示）：平铺的一层 + 垂下来的一圈
+      // 只有平层时，圆形桌布在俯视角度下就是一张圆饼，怎么调格子都像披萨；
+      // 加一圈垂边，桌沿有了厚度落差，才一眼读成「桌上铺了布」。
+      const clothMat = new THREE.MeshStandardMaterial({
+        map: clothTexture(), color: 0xe4d6bb, roughness: 0.95, side: THREE.DoubleSide,
+      });
+      const cloth = cylMesh(t.r + 3, 3, clothMat, 28);
       cloth.position.y = wy(35);
-      cloth.visible = false;
-      g.add(cloth);
-      g.userData.cloth = cloth;
+      const skirt = new THREE.Mesh(
+        new THREE.CylinderGeometry(wy(t.r + 3), wy(t.r + 7), wy(13), 28, 1, true),
+        clothMat,
+      );
+      skirt.position.y = wy(28);
+      skirt.castShadow = true;
+      const clothGroup = new THREE.Group();
+      clothGroup.add(cloth, skirt);
+      clothGroup.visible = false;
+      g.add(clothGroup);
+      g.userData.cloth = clothGroup;
 
       // 两把椅子
       for (const s of [-1, 1]) {
