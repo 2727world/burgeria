@@ -66,6 +66,65 @@ ok(buyResult.after.patty === buyResult.before.patty + 6, '订 1 包牛肉饼 →
 ok(buyResult.after.money < buyResult.before.money, '采购当场扣现金');
 ok(buyResult.batches >= 2, '每次采购单独存一批（各自算保质期）');
 
+/* ---------------- 滚动位置：加购不许把人弹回顶部 ---------------- */
+// 采购表 18 行，滑到中间点 ＋ 是全流程最高频的操作。
+// 早期实现每次加购都整块 innerHTML 重渲染，.manage__scroll 被换成新节点，
+// 滚动位置跟着归零 —— 用户滑到第 12 行点一下就被弹回开头。这里钉住这个行为。
+
+const scrollTest = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  document.querySelector('#manage-tabs [data-tab="stock"]')?.click();
+  const el = document.querySelector('.manage__scroll');
+  const canScroll = el.scrollHeight > el.clientHeight + 4;
+  el.scrollTop = Math.min(220, el.scrollHeight - el.clientHeight);
+  const before = el.scrollTop;
+
+  const rows = [...document.querySelectorAll('.manage__table tbody tr')];
+  const target = rows[Math.min(8, rows.length - 1)];
+  const id = target.dataset.row;
+  const qtyBefore = Number(target.querySelector('[data-qty]').textContent);
+  target.querySelector('[data-inc]').click();
+
+  // 同一个 tr 节点还在 ⇒ 没有重建表格（重建的话最省事的证据就是节点身份变了）
+  const sameNode = document.querySelector(`tr[data-row="${id}"]`) === target;
+  return {
+    canScroll, before,
+    after: document.querySelector('.manage__scroll')?.scrollTop ?? -1,
+    id, qtyBefore,
+    qtyAfter: Number(document.querySelector(`tr[data-row="${id}"] [data-qty]`).textContent),
+    subTxt: document.querySelector(`tr[data-row="${id}"] [data-sub]`)?.textContent || '',
+    totalTxt: document.querySelector('.manage__cart b')?.textContent || '',
+    buyDisabled: document.querySelector('#btn-buy')?.disabled,
+    sameNode,
+  };
+});
+ok(scrollTest.canScroll, '采购表内容超过可视高度（确实是可滚动的长表）');
+ok(scrollTest.sameNode, `加购不重建表格（${scrollTest.id} 行的 tr 节点身份未变）`);
+ok(Math.abs(scrollTest.after - scrollTest.before) <= 2,
+  `加购后滚动位置不变（${scrollTest.before} → ${scrollTest.after}）`);
+ok(scrollTest.qtyAfter > scrollTest.qtyBefore, `加购数量确实 +1 包（${scrollTest.qtyBefore} → ${scrollTest.qtyAfter}）`);
+ok(scrollTest.subTxt !== '—', `该行小计已算出（${scrollTest.subTxt}）`);
+ok(scrollTest.totalTxt !== '¥0' && scrollTest.buyDisabled === false, `底部合计与下单按钮同步（${scrollTest.totalTxt}）`);
+
+/* 下单是整表重渲染（库存/到期都变了），滚动位置同样要留住 */
+const buyScroll = await page.evaluate(() => {
+  const el = document.querySelector('.manage__scroll');
+  el.scrollTop = Math.min(150, el.scrollHeight - el.clientHeight);
+  const before = el.scrollTop;
+  const moneyBefore = window.__burgeria.game.money;
+  document.querySelector('#btn-buy')?.click();
+  return {
+    before,
+    after: document.querySelector('.manage__scroll')?.scrollTop ?? -1,
+    paid: window.__burgeria.game.money < moneyBefore,
+    cartTxt: document.querySelector('.manage__cart b')?.textContent || '',
+  };
+});
+ok(buyScroll.paid, '下单后扣了钱（是真实完成的重渲染路径）');
+ok(buyScroll.cartTxt === '¥0', '下单后购物车清零');
+ok(Math.abs(buyScroll.after - buyScroll.before) <= 2,
+  `下单重渲染后滚动位置仍保留（${buyScroll.before} → ${buyScroll.after}）`);
+
 /* ---------------- 招聘 ---------------- */
 
 const hireResult = await page.evaluate(() => {

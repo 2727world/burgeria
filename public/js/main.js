@@ -902,7 +902,7 @@ function renderUpgrades() {
  * 经营面板：食材采购（带保质期）/ 多平台招聘 / 今日账本。
  * 数据全部读写 game 上的 inv / staff / spent，关掉面板即恢复游戏。
  */
-const manage = { tab: 'stock', cart: {}, candidate: null, platform: 'app', role: 'chef', pausedBy: false };
+const manage = { tab: 'stock', cart: {}, candidate: null, platform: 'app', role: 'chef', pausedBy: false, lastTab: null };
 
 function openManage(tab = null) {
   if (tab) manage.tab = tab;
@@ -942,10 +942,40 @@ function renderManage() {
   const wage = dailyWages(game.staff);
   $('#manage-staffline').textContent = `员工 ${game.staff.length} 人 · 日薪 ${money(wage)}`;
   const body = $('#manage-body');
+  // 整块重渲染会把 .manage__scroll 一起换掉，滚动位置跟着归零。
+  // 采购表有 18 行，滑到中间点一下就被弹回顶部很难用 —— 记住位置再还回去。
+  // 切页签例外：换了一页内容，停在上一页的偏移量没有意义，回到顶部。
+  const prev = body.querySelector('.manage__scroll');
+  const prevTop = prev ? prev.scrollTop : 0;
+  const sameTab = manage.lastTab === manage.tab;
   if (manage.tab === 'stock') body.innerHTML = stockTabHtml();
   else if (manage.tab === 'staff') body.innerHTML = staffTabHtml();
   else body.innerHTML = financeTabHtml();
+  const next = body.querySelector('.manage__scroll');
+  if (next) next.scrollTop = sameTab ? prevTop : 0;
+  manage.lastTab = manage.tab;
   $('#manage-note').textContent = manageNote();
+}
+
+/** 加购/减购只改这一行和底部合计，不重建表格（重建必然丢滚动位置） */
+function syncStockRow(id) {
+  const body = $('#manage-body');
+  const row = body.querySelector(`tr[data-row="${id}"]`);
+  if (!row) return;
+  const it = INGREDIENTS[id];
+  const cart = manage.cart[id] || 0;
+  const qty = row.querySelector('[data-qty]');
+  if (qty) qty.textContent = String(cart);
+  const dec = row.querySelector('[data-dec]');
+  if (dec) dec.disabled = cart <= 0;
+  const sub = row.querySelector('[data-sub]');
+  if (sub) sub.textContent = cart ? price(cart * it.price) : '—';
+
+  const total = cartTotal(manage.cart);
+  const sum = body.querySelector('.manage__cart b');
+  if (sum) sum.textContent = money(total);
+  const buy = body.querySelector('#btn-buy');
+  if (buy) buy.disabled = total <= 0;
 }
 
 function manageNote() {
@@ -970,17 +1000,17 @@ function stockTabHtml() {
     const cart = manage.cart[id] || 0;
     const freshTxt = fresh === null ? '—' : `${fresh} 天`;
     const freshCls = fresh === null ? '' : fresh <= 1 ? 'is-low' : fresh <= 3 ? 'is-warm' : '';
-    return `<tr>
+    return `<tr data-row="${id}">
       <td><b>${it.name}</b><small>${it.cat}</small></td>
       <td class="num ${have <= 0 ? 'is-low' : ''}">${have}</td>
       <td class="num ${freshCls}">${freshTxt}</td>
       <td class="num">${price(it.price)}</td>
       <td class="step">
         <button data-dec="${id}" ${cart ? '' : 'disabled'}>−</button>
-        <span>${cart}</span>
+        <span data-qty>${cart}</span>
         <button data-inc="${id}">＋</button>
       </td>
-      <td class="num">${cart ? price(cart * it.price) : '—'}</td>
+      <td class="num" data-sub>${cart ? price(cart * it.price) : '—'}</td>
     </tr>`;
   }).join('');
   const total = cartTotal(manage.cart);
@@ -1119,7 +1149,7 @@ function bindManageUI() {
       const id = inc.dataset.inc;
       const pack = INGREDIENTS[id]?.pack || 1;
       manage.cart[id] = (manage.cart[id] || 0) + pack;
-      renderManage();
+      syncStockRow(id);
       return;
     }
     if (dec) {
@@ -1127,7 +1157,7 @@ function bindManageUI() {
       const pack = INGREDIENTS[id]?.pack || 1;
       manage.cart[id] = Math.max(0, (manage.cart[id] || 0) - pack);
       if (!manage.cart[id]) delete manage.cart[id];
-      renderManage();
+      syncStockRow(id);
       return;
     }
     if (t.closest('#btn-buy')) {
