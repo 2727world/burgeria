@@ -96,11 +96,21 @@ function serveStatic(req, res, urlPath) {
     return;
   }
   const ext = extname(filePath).toLowerCase();
-  res.writeHead(200, {
+  // 所有静态资源都走「每次重验证」：带 ETag，没变就回 304（几字节），变了立刻给新的。
+  // 原来是 public, max-age=60 —— 改完代码得干等一分钟才生效，改完 bug 一刷新还是旧的，
+  // 很容易被当成「没修好」。这个游戏在持续迭代，正确性优先于省这几十毫秒。
+  const etag = `W/"${stats.size.toString(16)}-${Math.round(stats.mtimeMs).toString(16)}"`;
+  const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Content-Length': stats.size,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=60',
-  });
+    'Cache-Control': 'no-cache',
+    ETag: etag,
+    'Last-Modified': stats.mtime.toUTCString(),
+  };
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers).end();
+    return;
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': stats.size });
   createReadStream(filePath).pipe(res);
 }
 
