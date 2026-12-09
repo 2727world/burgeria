@@ -116,3 +116,4 @@ A                     Server                      B
 | 换数据库 | `server/db.js`（接口函数签名不变即可） |
 | 3D 化 | 把 `sceneCanvas` 换成离屏 WebGL 场景，后处理管线可原样复用 |
 | 加建模件 | `tools/blender/` 写脚本导出 GLB → 放 `public/models/` → `scene3d.js` 里 `loadKitchen()` 同法加载（坐标按屏幕像素写，自动对齐） |
+| 加人物 / 换人物 | `tools/blender/build_people.py`（厨师与顾客，节点名 `LegL/LegR`、`ArmL/ArmR`、`Cap/Tail/Bun` 与材质名 `Shirt/Skin/Hair/Pants/Shoe` 是 JS 的接口）→ `scene3d.js` 的 `loadPeople()` / `makeCustomer()` |

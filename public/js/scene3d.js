@@ -704,6 +704,99 @@ export class Scene3d {
     this.customerPool = [];
     this.clock = 0;
     this.shadowOk = true;
+
+    // 人物：Blender 建的 chef.glb / customer.glb（tools/blender/build_people.py）。
+    // 载入前先用程序化的旧模型顶上，载入成功后整体换掉 —— 不给首帧留空白。
+    this.chefModel = null;
+    this.customerTemplate = null;
+    this.loadPeople();
+  }
+
+  /* ---------------------------------------------------------- 人物模型 */
+
+  loadPeople() {
+    const loader = new GLTFLoader();
+
+    loader.load('models/chef.glb', (gltf) => {
+      const root = gltf.scene;
+      root.name = 'chefModel';
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = this.shadows;
+        o.receiveShadow = false;
+        for (const m of [].concat(o.material)) {
+          if (m) m.envMapIntensity = 0.55;
+        }
+      });
+      root.position.copy(this.chef.position);
+      root.scale.copy(this.chef.scale);
+      root.rotation.copy(this.chef.rotation);
+      this.lobby.remove(this.chef);
+      this.lobby.add(root);
+      this.chef = root;
+      this.chefModel = root;
+      this.chefHead = root.getObjectByName('Head');
+    }, undefined, (err) => {
+      console.warn('[scene3d] 厨师模型没加载上，先用程序化模型', err);
+    });
+
+    loader.load('models/customer.glb', (gltf) => {
+      this.customerTemplate = gltf.scene;
+      // 旧的程序化顾客直接清空，下一帧 syncLobby 会按新模板重建
+      for (const m of this.customerPool) this.customerRoot.remove(m);
+      this.customerPool = [];
+    }, undefined, (err) => {
+      console.warn('[scene3d] 顾客模型没加载上，先用程序化顾客', err);
+    });
+  }
+
+  /** 造一个顾客：有 Blender 模板就克隆它，否则退回程序化 */
+  makeCustomer() {
+    const tpl = this.customerTemplate;
+    if (!tpl) return buildCustomer();
+
+    const g = tpl.clone(true);
+    // 同一份材质在 glTF 里是共享的，克隆时必须按「原材质」去重再 clone，
+    // 否则给 A 换衣服颜色会把 B、C、D 一起染了。
+    const swap = new Map();
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = this.shadows;
+      o.receiveShadow = false;
+      const mats = [].concat(o.material);
+      const out = mats.map((m) => {
+        if (!swap.has(m)) {
+          const c = m.clone();
+          c.envMapIntensity = 0.55;
+          swap.set(m, c);
+        }
+        return swap.get(m);
+      });
+      o.material = Array.isArray(o.material) ? out : out[0];
+    });
+
+    const byName = {};
+    for (const m of swap.values()) byName[m.name] = m;
+    const find = (n) => g.getObjectByName(n);
+
+    const shadow = blobShadow(40, 26, 0.72);
+    g.add(shadow);
+
+    g.userData = {
+      glb: true,
+      legs: [find('LegL'), find('LegR')].filter(Boolean),
+      armL: find('ArmL'),
+      armR: find('ArmR'),
+      head: find('Head'),
+      cap: find('Cap'),
+      tail: find('Tail'),
+      bun: find('Bun'),
+      matShirt: byName.Shirt,
+      matSkin: byName.Skin,
+      matHair: byName.Hair,
+      yaw: 0,
+    };
+    return g;
   }
 
   /* ---------------------------------------------------------- 相机 / 画布 */
@@ -1516,7 +1609,7 @@ export class Scene3d {
     // 顾客
     const walkers = restaurant.walkers;
     while (this.customerPool.length < walkers.length) {
-      const mesh = buildCustomer();
+      const mesh = this.makeCustomer();
       this.customerRoot.add(mesh);
       this.customerPool.push(mesh);
     }
@@ -1573,13 +1666,22 @@ export class Scene3d {
       mesh.rotation.y = u.yaw;
 
       const legSwing = walking ? Math.sin(w.t * 9) * 0.44 : 0;
-      u.legs.children.forEach((leg, k) => {
+      // 程序化模型给的是 Group（子节点是两条腿），Blender 模型直接给的两根枢轴
+      const legs = u.legs.isGroup ? u.legs.children : u.legs;
+      legs.forEach((leg, k) => {
         leg.rotation.x = k === 0 ? legSwing : -legSwing;
       });
-      u.armL.rotation.x = -legSwing * 0.8;
-      u.armR.rotation.x = legSwing * 0.8;
+      if (u.armL) u.armL.rotation.x = -legSwing * 0.8;
+      if (u.armR) u.armR.rotation.x = legSwing * 0.8;
       mesh.scale.set(CUSTOMER_SCALE, sit ? CUSTOMER_SCALE * 0.92 : CUSTOMER_SCALE, CUSTOMER_SCALE);
     });
+
+    // 厨师：站着也要有活气 —— 呼吸起伏 + 脑袋微微转
+    if (this.chefModel) {
+      const t = restaurant.time || 0;
+      this.chefModel.position.y = wy(Math.sin(t * 1.6) * 0.5);
+      if (this.chefHead) this.chefHead.rotation.y = Math.sin(t * 0.42) * 0.13;
+    }
 
     // 霓虹呼吸
     if (this.neon.visible) {
