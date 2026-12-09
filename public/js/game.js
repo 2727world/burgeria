@@ -41,6 +41,8 @@ const DRINK_TIME = 2.6;       // 一杯饮料注满所需秒数
 const DRINK_OVERFLOW = 4.2;   // 超过这个时间就溢出来（品质下降）
 const EMERGENCY_FEE = 5;      // 缺货时的加急调货费（每份）
 const MAX_STACK = 12;
+/** 需要用「挤」的配料：拿起来按住拖过面包，覆盖度决定品质 */
+const SPREAD_TYPES = ['sauce', 'truffle'];
 const MAX_QUEUE = 3;
 const GRILL_SLOTS = 4;
 const FRY_SLOTS = 2;
@@ -163,6 +165,7 @@ export class Game {
     this._emptyStack = [];
     this.clearArm = 0;          // 「清空」二次确认的到期时间
     this.selected = 0;
+    this.drag = null;           // 手上拿着的配料 { type, x, y, mode, coverage… }
     this.effects = [];
     this.particles = [];
     this.dayOver = false;
@@ -743,11 +746,143 @@ export class Game {
   pushLayer(type, extra = {}) {
     if (this.stack.length >= MAX_STACK) {
       this.flashHint('汉堡太高了');
-      return;
+      return false;
     }
     this.ensureStock(ingredientOfLayer(type));
     this.stack.push({ type, ...extra });
     this.audio.add();
+    return true;
+  }
+
+  /* -------------------------------------------------- 手动落位 / 挤酱 */
+
+  /**
+   * 装配台的「可落点」区域。2D 和 3D 走同一套判定：
+   * 3D 时用相机把汉堡底座投回屏幕，2D 时就是画面上那一摞的位置。
+   */
+  assemblyZone() {
+    const b = L.board;
+    if (this.is3d() && this.scene3d?.assemblyAnchor) {
+      const rect = this.scene3d.prepRect(b);
+      const a = this.scene3d.assemblyAnchor();
+      const cx = rect.x + a.x;
+      const baseY = rect.y + a.y;
+      const top = rect.y + this.scene3d.stackTopY(this.stack);
+      // 纵向放宽到整个窗口：落位考的是「横向对准」，不是让玩家瞄准一个几十像素的横条
+      return {
+        cx, baseY, top,
+        halfW: a.r * 1.25,
+        x0: cx - a.r * 1.7, x1: cx + a.r * 1.7,
+        y0: rect.y + rect.h * 0.2, y1: rect.y + rect.h - 4,
+      };
+    }
+    const cx = b.x + 148;
+    const lh = this.stack.length > 8 ? 16 : 19;
+    const baseY = b.y + b.h - 26;
+    const top = baseY - (this.stack.length + 1) * lh;
+    return {
+      cx, baseY, top,
+      halfW: 108,
+      x0: cx - 132, x1: cx + 132,
+      y0: top - 34, y1: baseY + 16,
+    };
+  }
+
+  /** 拿起一种配料（或拿起酱瓶）—— 松手才落位 */
+  beginDrag(type, x, y) {
+    if (!this.activeOrder) {
+      this.flashHint('先选一张小票，再拿配料');
+      this.audio.error();
+      return;
+    }
+    if (this.stack.length >= MAX_STACK) {
+      this.flashHint('汉堡太高了');
+      this.audio.error();
+      return;
+    }
+    const squeeze = SPREAD_TYPES.includes(type);
+    this.drag = {
+      type, x, y, ox: x, oy: y,
+      mode: squeeze ? 'squeeze' : 'place',
+      coverage: 0, minX: null, maxX: null, lastSquirt: 0,
+    };
+    this.audio.pick ? this.audio.pick() : this.audio.click();
+  }
+
+  /**
+   * 挤酱：只有在面包上方那一段才挤得出来；覆盖度按「横向扫过多少」算，
+   * 所以真的得从左到右挪一遍，戳一下是挤不满的。
+   */
+  squeezeAt(x, y) {
+    const d = this.drag;
+    const z = this.assemblyZone();
+    if (!z) return;
+    const inside = x > z.cx - z.halfW * 1.15 && x < z.cx + z.halfW * 1.15
+      && y > z.top - 20 && y < z.baseY + 14;
+    if (!inside) return;
+    if (d.minX === null) { d.minX = x; d.maxX = x; }
+    d.minX = Math.min(d.minX, x);
+    d.maxX = Math.max(d.maxX, x);
+    const before = d.coverage;
+    d.coverage = clamp((d.maxX - d.minX) / (z.halfW * 1.7), 0, 1);
+    // 一边拖一边「噗叽」：每挤出 12% 来一声，别把音效堆成噪音
+    if (d.coverage - before > 0.05 && this.elapsed - d.lastSquirt > 0.14) {
+      d.lastSquirt = this.elapsed;
+      this.audio.squirt?.();
+    }
+  }
+
+  /** 松手：落在汉堡上才算放好；落在别处既不扣料也不加层 */
+  endDrag(x, y) {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+
+    const z = this.assemblyZone();
+    const onX = x > z.x0 && x < z.x1;
+    const onY = y > z.y0 && y < z.y1;
+
+    if (d.mode === 'squeeze') {
+      if (d.coverage < 0.16) {
+        this.flashHint('酱挤得太少了 —— 按住瓶子，从汉堡这头拖到那头');
+        this.audio.error();
+        this.popText('挤太少', z.cx, z.top - 18, PALETTE.bad, 12, 0.8);
+        return;
+      }
+      const off = clamp((d.minX + d.maxX) / 2 - z.cx, -z.halfW, z.halfW) / z.halfW;
+      this.pushLayer(d.type, {
+        offset: off, coverage: d.coverage, align: Math.min(1, 0.55 + d.coverage * 0.45),
+      });
+      this.popText(d.coverage > 0.72 ? '酱挤得漂亮' : '酱挤到了',
+        z.cx, z.top - 16, d.coverage > 0.72 ? PALETTE.good : PALETTE.gold, 12, 0.9);
+      return;
+    }
+
+    if (!onX || !onY) {
+      this.flashHint('要放到汉堡上 —— 拖到装配台中间那摞面包上');
+      this.audio.error();
+      return;
+    }
+    const off = clamp((x - z.cx) / z.halfW, -1, 1);
+    const align = 1 - Math.abs(off) * 0.8;
+    if (!this.pushLayer(d.type, { offset: off, align })) return;
+    // 落点反馈：正中 / 有点歪 / 歪出去了
+    if (Math.abs(off) < 0.24) {
+      this.popText('正中', x, z.top - 10, PALETTE.good, 12, 0.8);
+    } else if (Math.abs(off) < 0.62) {
+      this.popText('有点歪', x, z.top - 10, PALETTE.gold, 12, 0.75);
+    } else {
+      this.popText('歪出去了', x, z.top - 10, PALETTE.bad, 12, 0.85);
+    }
+  }
+
+  /** 平均落位质量：进评分用。没有 offset 的老数据（存档 / 快捷加料）按正中算 */
+  get stackAlign() {
+    const layers = this.stack;
+    if (!layers.length) return 1;
+    let sum = 0;
+    for (const l of layers) sum += l.align ?? 1;
+    return sum / layers.length;
   }
 
   undo() {
@@ -927,7 +1062,10 @@ export class Game {
       drink: order.drink ? 10 : 0,
     };
     const total = w.seq + w.patty + w.speed + w.fries + w.drink;
-    const seqPart = w.seq * (exact ? 1 : Math.pow(match, 1.7));
+    // 落位系数：层叠得正不正、酱挤得匀不匀 —— 满分那条路必须真的拖到中间，
+    // 但权重压得轻（最多扣 3 分左右），别让「菜谱对了却因为手抖」变成劝退。
+    const alignQ = this.stackAlign;
+    const seqPart = w.seq * (exact ? 1 : Math.pow(match, 1.7)) * (0.86 + 0.14 * alignQ);
     const pattyPart = w.patty * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
     const friesPart = w.fries * friesQ;
     const drinkPart = w.drink * drinkQ;
@@ -1524,6 +1662,7 @@ export class Game {
       this.drawHud(ctx);
       this.drawParticles(ctx);
       this.drawEffects(ctx);
+      this.drawDrag(ctx);
     }
     ctx.restore();
     this.drawHint(ctx);
@@ -2332,66 +2471,128 @@ export class Game {
     text(ctx, '从下往上叠，顺序要和小票一致', p.x + 78, p.y + 24, { size: 11, color: PALETTE.muted });
 
     const b = L.board;
-    roundRect(ctx, b.x, b.y, b.w, b.h, 14);
-    const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
-    g.addColorStop(0, 'rgba(58,40,32,0.55)');
-    g.addColorStop(1, 'rgba(32,22,18,0.75)');
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,190,120,0.13)';
-    ctx.stroke();
-
+    const use3d = this.is3d();
     const cx = b.x + 148;
     const baseY = b.y + b.h - 26;
     const layerW = 196;
     const lh = this.stack.length > 8 ? 16 : 19;
 
-    if (!this.stack.length) {
+    if (use3d) {
+      // 3D 窗口：相机取景框裁到后厨传菜口，汉堡就摆在出餐盘上。
+      // 先铺一层深底 —— 模型没加载完时窗口也不会露出底色。
+      const rect = this.scene3d.prepRect(b);
       ctx.save();
-      ctx.globalAlpha = 0.55;
-      drawLayer(ctx, 'bun_bottom', cx, baseY, layerW, lh);
+      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12);
+      ctx.fillStyle = '#120c0e';
+      ctx.fill();
+      ctx.clip();
+      this.scene3d.renderAssembly(ctx, this, rect);
+      // 四边压暗：取景裁进来的边缘（左墙外侧）不该是硬切
+      const vg = ctx.createRadialGradient(
+        rect.x + rect.w * 0.5, rect.y + rect.h * 0.56, rect.w * 0.18,
+        rect.x + rect.w * 0.5, rect.y + rect.h * 0.56, rect.w * 0.78,
+      );
+      vg.addColorStop(0, 'rgba(10,6,7,0)');
+      vg.addColorStop(1, 'rgba(10,6,7,0.82)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
       ctx.restore();
-      if (!this.effects.length) {
-        text(ctx, '点右侧配料开始叠汉堡', cx, baseY - 62, {
-          size: 13, color: 'rgba(220,200,175,0.6)', align: 'center',
+
+      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12);
+      ctx.strokeStyle = 'rgba(255,190,120,0.16)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // 层号贴着 3D 汉堡往上排：和模型用的是同一张厚度表，不会飘
+      const rectA = rect;
+      const anchor = this.scene3d.assemblyAnchor();
+      let acc = 0;
+      this.stack.forEach((layer, i) => {
+        const top = rectA.y + anchor.y - acc - 5;
+        text(ctx, String(i + 1), rectA.x + rectA.w - 7, top, {
+          size: 10, align: 'right', color: 'rgba(255,255,255,0.3)',
         });
-        text(ctx, '肉饼要先在烤台上烤到"完美"', cx, baseY - 40, {
-          size: 11, color: 'rgba(220,200,175,0.4)', align: 'center',
+        const off = layer.offset ?? 0;
+        if (Math.abs(off) > 0.3) {
+          text(ctx, '歪', rectA.x + rectA.w - 17, top, {
+            size: 8.5, align: 'right',
+            color: Math.abs(off) > 0.62 ? PALETTE.bad : 'rgba(255,190,110,0.5)',
+          });
+        }
+        acc += this.scene3d.layerHeight(layer.type);
+      });
+
+      // 空台提示：拖拽时不画（那时玩家已经知道该放哪了，别拿字挡视线）
+      if (!this.stack.length && !this.effects.length && !this.drag) {
+        roundRect(ctx, rectA.x + 14, rectA.y + 12, rectA.w - 28, 44, 10);
+        ctx.fillStyle = 'rgba(12,8,9,0.66)';
+        ctx.fill();
+        text(ctx, '从右边拿配料，拖到面包上松手', rectA.x + rectA.w / 2, rectA.y + 29, {
+          size: 11.5, color: 'rgba(240,222,198,0.88)', align: 'center', weight: 600,
+        });
+        text(ctx, '酱要按住瓶子，从面包这头拖到那头', rectA.x + rectA.w / 2, rectA.y + 45, {
+          size: 10.5, color: 'rgba(224,205,182,0.62)', align: 'center',
         });
       }
     } else {
-      let y = baseY;
-      drawLayer(ctx, 'bun_bottom', cx, y, layerW, lh);
-      y -= lh - 1;
-      this.stack.forEach((layer, i) => {
-        drawLayer(ctx, layer.type, cx, y, layerW, lh, {
-          cook: layer.cook ?? 0.85,
-          seeds: null,
-        });
-        // 层号：留出虚线尺的位置，别和虚线粘在一起
-        text(ctx, String(i + 1), cx - layerW / 2 - 26, y - lh / 2, {
-          size: 10, color: 'rgba(255,255,255,0.28)', align: 'right',
-        });
-        y -= lh - 1;
-      });
-      // 顶堡半透明悬空
-      ctx.save();
-      ctx.globalAlpha = 0.55;
-      drawLayer(ctx, 'bun_top', cx, y + 4, layerW, lh * 1.2);
-      ctx.restore();
-      text(ctx, '顶堡', cx + layerW / 2 + 22, y - 4, { size: 10, color: 'rgba(255,255,255,0.3)' });
-    }
+      roundRect(ctx, b.x, b.y, b.w, b.h, 14);
+      const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+      g.addColorStop(0, 'rgba(58,40,32,0.55)');
+      g.addColorStop(1, 'rgba(32,22,18,0.75)');
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,190,120,0.13)';
+      ctx.stroke();
 
-    // 层高尺
-    ctx.save();
-    ctx.globalAlpha = 0.25;
-    ctx.strokeStyle = PALETTE.accent;
-    ctx.setLineDash([4, 6]);
-    ctx.beginPath();
-    ctx.moveTo(b.x + 40, baseY + 6);
-    ctx.lineTo(b.x + 40, b.y + 18);
-    ctx.stroke();
-    ctx.restore();
+      if (!this.stack.length) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        drawLayer(ctx, 'bun_bottom', cx, baseY, layerW, lh);
+        ctx.restore();
+        if (!this.effects.length) {
+          text(ctx, '从右边拖配料放到面包上', cx, baseY - 62, {
+            size: 13, color: 'rgba(220,200,175,0.6)', align: 'center',
+          });
+          text(ctx, '酱要按住瓶子拖过整个面包', cx, baseY - 40, {
+            size: 11, color: 'rgba(220,200,175,0.4)', align: 'center',
+          });
+        }
+      } else {
+        let y = baseY;
+        drawLayer(ctx, 'bun_bottom', cx, y, layerW, lh);
+        y -= lh - 1;
+        this.stack.forEach((layer, i) => {
+          const off = layer.offset ?? 0;
+          drawLayer(ctx, layer.type, cx + off * layerW * 0.17, y, layerW, lh, {
+            cook: layer.cook ?? 0.85,
+            coverage: layer.coverage,
+            seeds: null,
+          });
+          // 层号：留出虚线尺的位置，别和虚线粘在一起
+          text(ctx, String(i + 1), cx - layerW / 2 - 26, y - lh / 2, {
+            size: 10, color: 'rgba(255,255,255,0.28)', align: 'right',
+          });
+          y -= lh - 1;
+        });
+        // 顶堡半透明悬空
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        drawLayer(ctx, 'bun_top', cx, y + 4, layerW, lh * 1.2);
+        ctx.restore();
+        text(ctx, '顶堡', cx + layerW / 2 + 22, y - 4, { size: 10, color: 'rgba(255,255,255,0.3)' });
+      }
+
+      // 层高尺
+      ctx.save();
+      ctx.globalAlpha = 0.25;
+      ctx.strokeStyle = PALETTE.accent;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(b.x + 40, baseY + 6);
+      ctx.lineTo(b.x + 40, b.y + 18);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 撤销 / 清空（撤销高频 → 大按钮；清空危险 → 小按钮 + 二次确认）
     this.smallButton(ctx, p.x + p.w - 176, p.y + 6, 96, 28, '↶ 撤销', 'undo', { tone: 'primary' });
@@ -2463,11 +2664,117 @@ export class Game {
     }
   }
 
+  /**
+   * 手上的东西：拖拽中的配料跟着指针走，面包上方画出落点环；
+   * 挤酱时在面包上实时画出酱线 + 一条覆盖度条。
+   */
+  drawDrag(ctx) {
+    const d = this.drag;
+    if (!d) return;
+    // 拖到一半按 Tab 切到前厅：前厅不画这套提示，但手上还拿着（松手仍然落位）
+    if (this.view !== 'kitchen') return;
+    const z = this.assemblyZone();
+    const padY = z.top + 2;
+
+    if (d.mode === 'squeeze') {
+      // 已经挤出来的那一段：从中间往两边长，和 3D 里那条酱线同一个比例
+      // （3D 模式下酱线本身就在模型上长出来，再画一遍就重了）
+      const half = this.is3d() ? 0 : z.halfW * 1.05 * d.coverage;
+      if (half > 2) {
+        ctx.save();
+        ctx.strokeStyle = '#f0873a';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        const n = 10;
+        for (let i = 0; i <= n; i += 1) {
+          const px = z.cx - half + (half * 2 * i) / n;
+          const py = padY - 4 + (i % 2 ? -3.4 : 3.4);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.quadraticCurveTo(px - (half * 2) / n / 2, py, px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 覆盖度条：贴在窗口下沿，挤够 100% 是绿的
+      const barW = z.halfW * 2.1;
+      const barX = z.cx - barW / 2;
+      const barY = z.y1 - 6;
+      roundRect(ctx, barX, barY, barW, 5, 2.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fill();
+      roundRect(ctx, barX, barY, barW * d.coverage, 5, 2.5);
+      ctx.fillStyle = d.coverage > 0.72 ? PALETTE.good : PALETTE.accent2;
+      ctx.fill();
+      text(ctx, `酱 ${Math.round(d.coverage * 100)}%`, z.cx, barY - 9, {
+        size: 9.5, align: 'center', color: d.coverage > 0.72 ? PALETTE.good : '#ffcf9a',
+      });
+    } else {
+      // 落点环：把「面包有多大」直接画出来，偏了多少一眼看得见
+      const inside = d.x > z.x0 && d.x < z.x1 && d.y > z.y0 && d.y < z.y1;
+      ctx.save();
+      // 场景本身是暖黄的一片，暖色标记会糊进面包里 —— 落点一律用「白线 + 黑描边」压出来
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = 5;
+      ctx.setLineDash(inside ? [7, 5] : [2, 6]);
+      ctx.strokeStyle = inside ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.2)';
+      ctx.lineWidth = inside ? 1.8 : 1.4;
+      ctx.beginPath();
+      ctx.ellipse(z.cx, padY, z.halfW, z.halfW * 0.36, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      if (inside) {
+        const off = clamp((d.x - z.cx) / z.halfW, -1, 1);
+        const good = Math.abs(off) < 0.24;
+        const tone = good ? PALETTE.good : Math.abs(off) > 0.62 ? PALETTE.bad : PALETTE.gold;
+        const dx = z.cx + off * z.halfW;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        ctx.shadowBlur = 6;
+        // 从指针垂到落点的一条虚线 + 落点心
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(dx, Math.min(padY - 14, d.y + 14));
+        ctx.lineTo(dx, padY - 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(dx, padY - 6, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(10,7,8,0.88)';
+        ctx.fill();
+        ctx.strokeStyle = tone;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 手上的东西：画在指针下方一点，像拎着
+    ctx.save();
+    ctx.translate(d.x, d.y + 16);
+    ctx.rotate(Math.sin(this.time * 3) * 0.12);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+    drawIcon(ctx, d.type, 0, 0, 34);
+    ctx.restore();
+    // 3D 模式下面包上已经有落点环 / 酱线 / 覆盖度条了，文字只留 2D
+    if (!this.is3d()) {
+      const labelY = Math.min(d.y + 42, z.y1 + 4);
+      text(ctx, d.mode === 'squeeze' ? '按住拖过面包' : '松手放下', d.x, labelY, {
+        size: 9.5, align: 'center', color: 'rgba(255,235,210,0.7)',
+      });
+    }
+  }
+
   drawSide(ctx) {
     const p = L.side;
     panel(ctx, p.x, p.y, p.w, p.h);
     text(ctx, '配料台', p.x + 18, p.y + 26, { size: 15, weight: 700 });
-    text(ctx, `快捷键 1-${this.shelf.length}`, p.x + p.w - 18, p.y + 26, { size: 11, color: PALETTE.muted, align: 'right' });
+    text(ctx, `拖到左边的面包上 · 快捷键 1-${this.shelf.length}`, p.x + p.w - 18, p.y + 26,
+      { size: 11, color: PALETTE.muted, align: 'right' });
 
     // 配料格子：4 列等宽小格，一格一种料，点一下直接加一片（要两片的单会显示 ×2）
     const items = this.shelf;
@@ -2649,6 +2956,18 @@ export class Game {
       }
     }
 
+    // 正在被拿起的那一格：描一圈亮边 + 一句「拿着呢」，手感上才像真的拎起来了
+    if (this.drag?.type === type) {
+      roundRect(ctx, x - 1, y - 1, w + 2, h + 2, 12);
+      ctx.strokeStyle = 'rgba(255,205,130,0.75)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      text(ctx, '拿着呢', x + w / 2, y + h - 26, {
+        size: 9.5, weight: 700, align: 'center', color: PALETTE.accent,
+      });
+    }
+
     this.hits.push({ id, x, y, w, h });
   }
 
@@ -2774,6 +3093,22 @@ export class Game {
   pointerMove(x, y) {
     this.pointer.x = x;
     this.pointer.y = y;
+    const d = this.drag;
+    if (!d) return;
+    d.x = x;
+    d.y = y;
+    if (d.mode === 'squeeze') this.squeezeAt(x, y);
+  }
+
+  /** 松手：拖拽中的配料就地落位 / 结束挤酱 */
+  pointerUp(x, y) {
+    if (!this.drag) return;
+    this.endDrag(x, y);
+  }
+
+  /** 指针跑出画面 / 被打断：当成「没放好」，不扣料 */
+  pointerCancel() {
+    this.drag = null;
   }
 
   dispatch(hit) {
@@ -2816,7 +3151,8 @@ export class Game {
     } else if (id.startsWith('r:')) {
       this.restaurant.dispatch(id, hit);
     } else if (id.startsWith('shelf:')) {
-      this.pushLayer(id.slice(6));
+      // 不再是「点一下就直接加一层」：配料要自己拿起来、放到汉堡上
+      this.beginDrag(id.slice(6), this.pointer.x, this.pointer.y);
     }
   }
 

@@ -61,17 +61,21 @@ pending(待生成) ──spawn──▶ waiting(排队中) ──serve──▶ 
                               └──patience=0──▶ 顾客离开（声望 -6，连击清零）
 
 生肉饼 ──点击──▶ 烤台(a面加热) ──点击──▶ 翻面(b面加热) ──点击──▶ 保温盘 ──点击──▶ 汉堡层
-                                                   │
-                                                   └──b面 >1.3──▶ 焦掉（再点丢弃）
+
+配料格 ──按下──▶ 拿在手上（drag） ──拖到面包上──▶ 松手落位（记录 offset / align）
+   │                                   └──没拖到面包上──▶ 退回配料台，不扣料
+   └──酱 / 松露酱──▶ 按住横抹 ──▶ coverage 0~1 ──▶ 松手按覆盖度记一层
 ```
 
-评分公式（`Game.serve`）：
+评分公式（`Game.serve`，权重按「这单点了什么」动态加权）：
 
 ```
-顺序分 = 完全一致 ? 56 : 56 × (LCS 匹配率 ^ 1.7)
-熟度分 = 26 × min(实放饼数/需求, 1) × 平均熟度
+权重   = 顺序 40 / 熟度 20 / 速度 18 / 薯条 12（点了才计） / 饮料 10（点了才计）
+落位系数 = 0.86 + 0.14 × 平均 align         # align = 1-|off|×0.8，酱按 coverage
+顺序分 = 40 × (完全一致 ? 1 : LCS 匹配率 ^ 1.7) × 落位系数
+熟度分 = 20 × min(实放饼数/需求, 1) × 平均熟度
 速度分 = 18 × 剩余耐心比
-总分   = clamp(顺序 + 熟度 + 速度, 0, 100)
+总分   = clamp((顺序 + 熟度 + 薯条 + 饮料 + 速度) / 总权重 × 100, 0, 100)
 ```
 
 ## 5. 联机时序
@@ -116,4 +120,5 @@ A                     Server                      B
 | 换数据库 | `server/db.js`（接口函数签名不变即可） |
 | 3D 化 | 把 `sceneCanvas` 换成离屏 WebGL 场景，后处理管线可原样复用 |
 | 加建模件 | `tools/blender/` 写脚本导出 GLB → 放 `public/models/` → `scene3d.js` 里 `loadKitchen()` 同法加载（坐标按屏幕像素写，自动对齐） |
+| 改装配台取景 | `scene3d.js` 顶部 `PREP_VIEW`（从画面哪一块裁进窗口）与 `PREP_BASE`（汉堡摆在哪块台面上）；层厚在 `PREP_LAYER_H`，2D 层号、落点判定和 3D 模型共用这一张表 |
 | 加人物 / 换人物 | `tools/blender/build_people.py`（厨师与顾客，节点名 `LegL/LegR`、`ArmL/ArmR`、`Cap/Tail/Bun` 与材质名 `Shirt/Skin/Hair/Pants/Shoe` 是 JS 的接口）→ `scene3d.js` 的 `loadPeople()` / `makeCustomer()` |

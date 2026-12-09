@@ -234,6 +234,25 @@ glCanvas.addEventListener('pointerdown', (ev) => {
   game.pointerDown(p.x, p.y);
 });
 
+// 拖拽配料要能「松手落位」：抬起事件挂在 window 上，
+// 鼠标拖到画布外再松手也不会卡住一只「拿在手里」的配料
+const endPointer = (ev) => {
+  if (!game.drag) return;
+  const p = toLogical(ev);
+  game.pointerUp(
+    Math.max(0, Math.min(VIEW.W, p.x)),
+    Math.max(0, Math.min(VIEW.H, p.y))
+  );
+};
+window.addEventListener('pointerup', endPointer);
+window.addEventListener('pointercancel', () => {
+  if (game.drag) game.pointerCancel();
+});
+glCanvas.addEventListener('pointerleave', (ev) => {
+  // 离开画布时如果还按着，不算取消：鼠标可能在画布外松手
+  if (ev.buttons === 0 && game.drag) game.pointerCancel();
+});
+
 window.addEventListener('keydown', (ev) => {
   audio.unlock();
   if (ev.target instanceof HTMLInputElement) return;

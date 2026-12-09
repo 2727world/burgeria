@@ -297,15 +297,20 @@ export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
       break;
     }
     case 'sauce': {
+      // 挤出来的酱：长度按 coverage 走，挤多少画多少
+      const cov = Math.max(0.1, Math.min(1, opts.coverage ?? 0.86));
+      const x0 = cx - (w / 2 - 14) * cov;
+      const x1 = cx + (w / 2 - 14) * cov;
       ctx.strokeStyle = '#f0873a';
       ctx.lineWidth = Math.max(4, h * 0.7);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(x + 14, baseY - h * 0.4);
-      for (let i = 1; i <= 6; i += 1) {
-        const px = x + 14 + ((w - 28) * i) / 6;
+      ctx.moveTo(x0, baseY - h * 0.4);
+      const n = 6;
+      for (let i = 1; i <= n; i += 1) {
+        const px = x0 + ((x1 - x0) * i) / n;
         const py = baseY - h * 0.4 + (i % 2 === 0 ? -3 : 3);
-        ctx.quadraticCurveTo(px - 10, py, px, py);
+        ctx.quadraticCurveTo(px - (x1 - x0) / n / 2, py, px, py);
       }
       ctx.stroke();
       break;
@@ -375,20 +380,23 @@ export function drawLayer(ctx, type, cx, baseY, w, h, opts = {}) {
       break;
     }
     case 'truffle': {
+      const cov = Math.max(0.1, Math.min(1, opts.coverage ?? 0.86));
+      const tx0 = cx - (w / 2 - 16) * cov;
+      const tx1 = cx + (w / 2 - 16) * cov;
       ctx.strokeStyle = '#4a3d2f';
       ctx.lineWidth = Math.max(5, h * 0.72);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(x + 16, baseY - h * 0.45);
+      ctx.moveTo(tx0, baseY - h * 0.45);
       for (let i = 1; i <= 5; i += 1) {
-        const px = x + 16 + ((w - 32) * i) / 5;
-        ctx.quadraticCurveTo(px - 12, baseY - h * (i % 2 ? 0.7 : 0.2), px, baseY - h * 0.45);
+        const px = tx0 + ((tx1 - tx0) * i) / 5;
+        ctx.quadraticCurveTo(px - (tx1 - tx0) / 10, baseY - h * (i % 2 ? 0.7 : 0.2), px, baseY - h * 0.45);
       }
       ctx.stroke();
       ctx.fillStyle = 'rgba(232,214,180,0.75)';
       for (let i = 0; i < 5; i += 1) {
         ctx.beginPath();
-        ctx.arc(x + 24 + i * ((w - 48) / 4), baseY - h * (0.35 + (i % 2) * 0.2), 1.8, 0, Math.PI * 2);
+        ctx.arc(tx0 + ((tx1 - tx0) * (i + 0.3)) / 5, baseY - h * (0.35 + (i % 2) * 0.2), 1.8, 0, Math.PI * 2);
         ctx.fill();
       }
       break;

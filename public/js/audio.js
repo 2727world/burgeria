@@ -71,6 +71,17 @@ export class Sfx {
     this._tone(660, 0.08, { type: 'triangle', gain: 0.18, slide: 120 });
   }
 
+  /** 从配料台「拿起」一份：短促上滑，和落位的 add() 区分开 */
+  pick() {
+    this._tone(392, 0.055, { type: 'triangle', gain: 0.16, slide: 160 });
+  }
+
+  /** 挤酱：闷一下的「噗叽」，靠高频噪声 + 下滑音做出黏稠感 */
+  squirt() {
+    this._noise(0.1, { gain: 0.09, freq: 780, q: 2.4 });
+    this._tone(260, 0.08, { type: 'sine', gain: 0.07, slide: -70 });
+  }
+
   flip() {
     this._noise(0.12, { gain: 0.1, freq: 2400, q: 1.2 });
     this._tone(300, 0.08, { type: 'square', gain: 0.08, slide: -80 });

@@ -10,7 +10,8 @@
 | 核心循环：接单 → 煎制 → 装配 → 出餐 → 结账 | 完成 | 机器人整局试玩 `botplay.mjs 3` 可通关 |
 | 经营层：批次库存、保质期、三档招聘、网红探店、每日收支 | 完成 | `business.mjs` 50 项断言全过 |
 | 每日目标 + 倒闭结局 | 完成 | `goals.mjs` 52 项断言；`bankrupt.mjs` 两条倒闭路径 |
-| 3D 前厅 / 烤盘（可一键切回 2D） | 完成 | `lobby3d.jpg`、`grill3d.jpg` |
+| 3D 前厅 / 烤盘 / 装配台（可一键切回 2D） | 完成 | `lobby3d.jpg`、`kitchen3d.jpg` |
+| 装配台手动落位：拖料落点记偏移、酱要按住横抹 | 完成 | `smoke.mjs` 走真实拖拽（`dragHit`）落 4 层含酱 |
 | 联机对战 / 观战 / 赛季排行榜 | 完成 | `duel.mjs`、`watch.mjs`、`room.mjs` |
 | 平台化：存档、等级经验、新手引导、画质切换、暂停 | 完成 | `smoke.mjs`、`flow.mjs` |
 | 埋点：四个节点的漏斗与回访率（`events` 表 + `/api/events`） | 完成 | `curl /api/stats` 可见 `today` / `events.funnel` |
@@ -18,8 +19,8 @@
 | 测试与 CI | 完成 | 21 文件语法检查 + 5 套浏览器回归 + 3 套纯 Node 断言 |
 | 文档 | 完成 | `README.md`、`docs/ARCHITECTURE.md`、`docs/ASSETS.md`、`docs/SHADERS.md` |
 
-代码规模：**14,995 行** JS（`public/` + `server/` + `scripts/`），另有 CSS 1,503 行、HTML 594 行。
-其中体量最大的三个文件：`game.js` 2,865、`scene3d.js` 1,687、`restaurant.js` 1,646。
+代码规模：**16,165 行** JS（`public/` + `server/` + `scripts/`），另有 CSS/HTML 2,162 行。
+其中体量最大的三个文件：`game.js` 3,199、`scene3d.js` 2,217、`restaurant.js` 1,666。
 
 ## 二、真实使用与反馈（如实说明）
 

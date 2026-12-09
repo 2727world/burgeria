@@ -154,10 +154,57 @@ await page.waitForFunction(() => (window.__burgeria.game.tray?.length ?? 0) > 0,
 await page.screenshot({ path: `${OUT}/04-tray.png` });
 
 console.log('▶ 装配');
-// 加几层配料
-await clickHit('shelf:cheese');
-await clickHit('shelf:lettuce');
-await clickHit('shelf:tomato');
+// 配料要手动落位：从配料台按下 → 拖到面包上 → 松手（点一下不再直接加层）
+const dragHit = async (id, tx, ty) => {
+  const h = await page.evaluate((key) => {
+    const g = window.__burgeria.game;
+    const hit = g.hits.find((x) => x.id === key && !x.disabled);
+    return hit ? { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 } : null;
+  }, id);
+  if (!h) throw new Error(`找不到热区：${id}`);
+  const from = {
+    x: box.x + (h.x / 1280) * box.width,
+    y: box.y + (h.y / 760) * box.height,
+  };
+  const to = {
+    x: box.x + (tx / 1280) * box.width,
+    y: box.y + (ty / 760) * box.height,
+  };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+};
+const zone = () => page.evaluate(() => window.__burgeria.game.assemblyZone());
+let z = await zone();
+await dragHit('shelf:cheese', z.cx, z.top + 8);
+z = await zone();
+await dragHit('shelf:lettuce', z.cx - z.halfW * 0.3, z.top + 8);
+z = await zone();
+await dragHit('shelf:tomato', z.cx, z.top + 8);
+// 酱是「挤」出来的：按住酱瓶横向拖过面包
+z = await zone();
+{
+  const h = await page.evaluate(() => {
+    const hit = window.__burgeria.game.hits.find((x) => x.id === 'shelf:sauce' && !x.disabled);
+    return hit ? { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 } : null;
+  });
+  if (h) {
+    const from = { x: box.x + (h.x / 1280) * box.width, y: box.y + (h.y / 760) * box.height };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    const a = { x: box.x + ((z.cx - z.halfW) / 1280) * box.width, y: box.y + ((z.top + 4) / 760) * box.height };
+    const b2 = { x: box.x + ((z.cx + z.halfW) / 1280) * box.width, y: box.y + ((z.top + 4) / 760) * box.height };
+    await page.mouse.move(a.x, a.y, { steps: 6 });
+    await page.mouse.move(b2.x, b2.y, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  }
+}
+const placed = await page.evaluate(() => window.__burgeria.game.stack.map((l) => l.type));
+console.log('  已落位：', placed.join(' → '));
 await page.screenshot({ path: `${OUT}/05-stack.png` });
 
 // 点保温盘的肉饼

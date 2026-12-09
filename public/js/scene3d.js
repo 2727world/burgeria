@@ -1,9 +1,10 @@
 /**
  * three.js 3D 场景
  * ---------------------------------------------------------------
- * 两套子场景：
+ * 三套子场景：
  *   1) lobby —— 整间店面的 3D 实体（地板 / 墙面 / 吧台 / 桌椅 / 外带窗口 / 家具 / 顾客）
  *   2) grill —— 厨房烤盘，真实的金属盘 + 加热丝 + 可翻面的肉饼网格
+ *   3) preps —— 装配台：取景框裁到后厨传菜口，砧板上现叠的立体汉堡
  *
  * 坐标系刻意和 2D 美术对齐：所有尺寸都按「屏幕像素」书写，
  * x 方向 1:1，纵深除以 cos(倾角)、高度除以 sin(倾角)，
@@ -12,6 +13,7 @@
  */
 import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { LAYERS } from './shared/recipes.js';
 
 const TILT = THREE.MathUtils.degToRad(55); // 从正上方往下压的角度
 const SIN = Math.sin(TILT);
@@ -55,6 +57,27 @@ function slotX(i) {
   const usable = PLATE.w - pad * 2;
   return PLATE.x + pad + usable * ((i + 0.5) / GRILL_SLOTS);
 }
+
+/* --------------------------------------------------- 装配台（后厨传菜口）取景 */
+
+/**
+ * 装配台窗口不是另画一套 3D，而是把相机取景框**裁到后厨传菜口那一段**：
+ * 后厨是 kitchen.glb，按屏幕像素建的，所以取景框 (x,y,w,h) 直接就是
+ * 「从画面上哪一块看进去」。汉堡摆在那摞出餐盘的顶面上，和 2D 版 1:1 同尺。
+ */
+const PREP_VIEW = { x: 440, y: 60, w: 306, h: 242 };
+const PREP_BASE = { x: 600, y: 276, h: 21 };   // 传菜口上那块砧板的顶面
+const PREP_R = 44;                             // 汉堡半径（屏幕像素）
+
+/** 每层在屏幕上占多高（像素），叠层高度和 2D 的小票预览共用这一张表 */
+const PREP_LAYER_H = {
+  bun_bottom: 14, bun_top: 26, patty: 13, cheese: 4, lettuce: 6,
+  tomato: 7, onion: 5, pickle: 5, bacon: 5, sauce: 6, truffle: 6,
+  mushroom: 6, jalapeno: 5.5, pineapple: 6, egg: 5,
+};
+
+const clampNum = (v, a, b) => Math.max(a, Math.min(b, v));
+const clamp01 = (v) => clampNum(v, 0, 1);
 
 /* ------------------------------------------------------------------ 程序化贴图 */
 
@@ -698,6 +721,7 @@ export class Scene3d {
     this.env = makeEnvTexture();
     this.lobby = this.buildLobby();
     this.grill = this.buildGrill();
+    this.preps = this.buildPreps();
     this.kitchen = null;
     this.loadKitchen();
 
@@ -854,6 +878,12 @@ export class Scene3d {
       });
       this.lobby.add(root);
       this.kitchen = root;
+
+      // 装配台的窗口也是这间后厨：克隆一份放进 preps（几何/材质共享，
+      // 不额外占显存），取景框裁到传菜口，汉堡就摆在自己的出餐盘上。
+      this.prepKitchen = root.clone(true);
+      this.prepKitchen.name = 'prepKitchen';
+      this.preps.add(this.prepKitchen);
     }, undefined, (err) => {
       // 后墙右半段已经拆掉换成后厨，模型要是加载不上，那里就是个洞。
       // 兜底一块深色挡板 + 一段矮台沿：画面退化成「一面深色的后墙」，
@@ -866,6 +896,14 @@ export class Scene3d {
       ledge.position.set(wx(731), wy(7), wz(276));
       this.lobby.add(backer, ledge);
       this.kitchen = null;
+
+      // 装配台也得有个落点：一块瓷砖墙 + 一段不锈钢台面，
+      // 至少让「你在后厨做菜」这件事在画面上立得住。
+      const tile = boxMesh(306, 240, 8, new THREE.MeshStandardMaterial({ color: 0x5c5348, roughness: 0.9 }));
+      tile.position.set(wx(590), wy(120), wz(70));
+      const bench = boxMesh(306, 16, 60, M.steel());
+      bench.position.set(wx(590), wy(8), wz(276));
+      this.preps.add(tile, bench);
     });
   }
 
@@ -1843,6 +1881,308 @@ export class Scene3d {
       // 翻面时抬高一点，像被铲起来
       slot.group.position.y = wy(24 + Math.sin(slot.flip) * 14);
     }
+  }
+
+  /* ---------------------------------------------------------- 装配台（后厨现场） */
+
+  /**
+   * 装配台不是另画一块 UI，而是**直接取景后厨模型**：
+   * kitchen.glb 是按屏幕像素建的，所以只要把相机取景框裁到传菜口那一段，
+   * 汉堡就真的摆在后厨的出餐盘上 —— 不缩放、不位移，和 2D 版 1:1 同源。
+   */
+  buildPreps() {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#100b0d');
+    scene.environment = this.env;
+    scene.environmentIntensity = 0.6;
+
+    scene.add(new THREE.HemisphereLight(0xffd8b4, 0x2a1712, 0.9));
+
+    // 主光从镜头右上前方压下来，让不锈钢台沿有高光、汉堡有立体感
+    const key = new THREE.DirectionalLight(0xffd7a6, 1.55);
+    key.position.set(wx(520), wy(520), wz(120));
+    key.target.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h), wz(PREP_BASE.y));
+    if (this.shadows) {
+      key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024);
+      const sc = key.shadow.camera;
+      sc.left = -260; sc.right = 260; sc.top = 260; sc.bottom = -260;
+      sc.near = 1; sc.far = 1600;
+      key.shadow.bias = -0.0015;
+      key.shadow.normalBias = 0.6;
+    }
+    scene.add(key, key.target);
+
+    // 油烟罩下那盏暖光：酱色 / 肉色在冷补光下发灰，这里必须有暖光压住
+    const warm = new THREE.PointLight(0xffb469, 620, 520, 2);
+    warm.position.set(wx(PREP_BASE.x), wy(126), wz(232));
+    scene.add(warm);
+    // 正面极轻的补光，只为了让食材背面不至于死黑
+    const fill = new THREE.DirectionalLight(0xfff0dc, 0.34);
+    fill.position.set(wx(760), wy(300), wz(760));
+    fill.target.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h), wz(PREP_BASE.y));
+    scene.add(fill, fill.target);
+
+    // 传菜口上放一块木砧板：汉堡有个明确的落点，不然在暗场里像浮着
+    const board = new THREE.Mesh(
+      new THREE.CylinderGeometry(PREP_R * 1.32, PREP_R * 1.28, wy(5), 34),
+      new THREE.MeshStandardMaterial({ map: counterTopTexture(), color: 0xb08a62, roughness: 0.62, metalness: 0.05 })
+    );
+    board.castShadow = this.shadows;
+    board.receiveShadow = true;
+    board.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h - 2.6), wz(PREP_BASE.y));
+    board.name = 'prepBoard';
+    scene.add(board);
+    const boardRim = new THREE.Mesh(
+      new THREE.TorusGeometry(PREP_R * 1.3, 1.6, 8, 34),
+      new THREE.MeshStandardMaterial({ color: 0x6b4a30, roughness: 0.7 })
+    );
+    boardRim.rotation.x = Math.PI / 2;
+    boardRim.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h - 1.2), wz(PREP_BASE.y));
+    scene.add(boardRim);
+
+    // 台面上的一圈暗影：汉堡下面没有这道影子会像贴纸浮着
+    const ground = blobShadow(150, 90, 0.6);
+    ground.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h) + 0.4, wz(PREP_BASE.y));
+    scene.add(ground);
+
+    // 砧板上方补一盏很近的暖光：让面包的焦色和酱色在暗场里立住
+    const closeWarm = new THREE.PointLight(0xffc07a, 240, 260, 2);
+    closeWarm.position.set(wx(PREP_BASE.x + 40), wy(PREP_BASE.h + 70), wz(PREP_BASE.y + 30));
+    scene.add(closeWarm);
+
+    // 汉堡：每次栈变化才重建（见 syncAssembly）
+    this.prepBurger = new THREE.Group();
+    scene.add(this.prepBurger);
+    this.prepSig = '';
+    this.prepTopH = PREP_BASE.h;
+
+    return scene;
+  }
+
+  /** 单层配料的 3D 形状与厚度（厚度按「屏幕上几像素」写，和 2D 叠层同尺） */
+  makePrepLayer(type, layer) {
+    const g = new THREE.Group();
+    const color = LAYERS[type]?.color || '#cccccc';
+    const mat = (c = color, rough = 0.72, metal = 0.04) => new THREE.MeshStandardMaterial({
+      color: new THREE.Color(c), roughness: rough, metalness: metal,
+    });
+    const add = (geo, m, y = 0) => {
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.position.y = wy(y);
+      mesh.castShadow = this.shadows;
+      mesh.receiveShadow = false;
+      g.add(mesh);
+      return mesh;
+    };
+    const H = PREP_LAYER_H[type] ?? 6;
+
+    switch (type) {
+      case 'bun_bottom': {
+        add(new THREE.CylinderGeometry(PREP_R, PREP_R * 0.96, wy(11.5), 28), mat('#e3aa6a', 0.78), 5.75);
+        add(new THREE.TorusGeometry(PREP_R * 0.93, 1.9, 8, 28), mat('#c8863f', 0.82), 11);
+        break;
+      }
+      case 'bun_top': {
+        const dome = new THREE.SphereGeometry(PREP_R, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+        dome.scale(1, 0.6, 1);
+        add(dome, mat('#efbd72', 0.72), 0);
+        add(new THREE.TorusGeometry(PREP_R * 0.97, 1.9, 8, 28), mat('#d49a52', 0.8), 0.4);
+        break;
+      }
+      case 'patty': {
+        const cook = layer.cook ?? 0.9;
+        const c = new THREE.Color('#e0a08e').lerp(new THREE.Color('#55301d'), clamp01(cook / 1.1));
+        add(new THREE.CylinderGeometry(PREP_R * 0.92, PREP_R * 0.94, wy(11.5), 26), mat(c.getStyle(), 0.86), 5.75);
+        break;
+      }
+      case 'cheese': {
+        // 方片芝士：转 30°，四角从肉饼边上支出来才像「一片」
+        const slice = add(new THREE.BoxGeometry(PREP_R * 1.62, wy(3.4), wd(PREP_R * 1.42)), mat('#f6b52e', 0.5), 1.7);
+        slice.rotation.y = 0.5;
+        break;
+      }
+      case 'lettuce': {
+        add(new THREE.CylinderGeometry(PREP_R * 1.04, PREP_R * 0.98, wy(4), 30), mat('#5aa83f', 0.85), 2);
+        // 边缘的荷叶边：压扁的小球，别做成一颗颗绿豆
+        for (let i = 0; i < 12; i += 1) {
+          const a = (i / 12) * Math.PI * 2;
+          const ruff = new THREE.Mesh(new THREE.SphereGeometry(PREP_R * 0.15, 10, 8), mat('#79c85a', 0.85));
+          ruff.position.set(Math.cos(a) * PREP_R * 1.0, wy(2.4), Math.sin(a) * wd(PREP_R * 1.0));
+          ruff.scale.set(1.15, 0.42, 1.15);
+          ruff.castShadow = this.shadows;
+          g.add(ruff);
+        }
+        break;
+      }
+      case 'tomato': {
+        add(new THREE.CylinderGeometry(PREP_R * 0.85, PREP_R * 0.87, wy(5.6), 26), mat('#d43f31', 0.62), 2.8);
+        break;
+      }
+      case 'onion': {
+        for (let i = 0; i < 2; i += 1) {
+          const ring = add(new THREE.TorusGeometry(PREP_R * (0.62 - i * 0.16), 3.4, 8, 24), mat('#d9b8e8', 0.6), 2.6 + i * 0.6);
+          ring.rotation.x = Math.PI / 2;
+        }
+        break;
+      }
+      case 'pickle': {
+        for (const dx of [-0.52, 0, 0.52]) {
+          const p = add(new THREE.CylinderGeometry(PREP_R * 0.25, PREP_R * 0.25, wy(4.4), 16), mat('#8dbb46', 0.68), 2.2);
+          p.position.x = dx * PREP_R;
+        }
+        break;
+      }
+      case 'bacon': {
+        for (const [dz, rot] of [[-0.3, 0.12], [0.3, -0.1]]) {
+          const strip = add(new THREE.BoxGeometry(PREP_R * 1.9, wy(3.2), wd(PREP_R * 0.5)), mat('#b8503a', 0.7), 1.6);
+          strip.position.z = wd(dz * PREP_R);
+          strip.rotation.y = rot;
+        }
+        break;
+      }
+      case 'mushroom': {
+        for (const dx of [-0.5, 0, 0.5]) {
+          const m = add(new THREE.CylinderGeometry(PREP_R * 0.28, PREP_R * 0.24, wy(4.6), 14), mat('#b8936a', 0.8), 2.3);
+          m.position.x = dx * PREP_R;
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(PREP_R * 0.28, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('#c9ab86', 0.8));
+          cap.position.set(dx * PREP_R, wy(5.6), 0);
+          cap.scale.setScalar(1);
+          g.add(cap);
+        }
+        break;
+      }
+      case 'jalapeno': {
+        for (const dx of [-0.45, -0.15, 0.15, 0.45]) {
+          const r = add(new THREE.TorusGeometry(PREP_R * 0.16, 2.6, 8, 14), mat('#4fa83f', 0.62), 2.4);
+          r.rotation.x = Math.PI / 2;
+          r.position.x = dx * PREP_R;
+        }
+        break;
+      }
+      case 'pineapple': {
+        add(new THREE.CylinderGeometry(PREP_R * 0.78, PREP_R * 0.78, wy(4.4), 24), mat('#f2d14a', 0.6), 2.2);
+        break;
+      }
+      case 'egg': {
+        add(new THREE.CylinderGeometry(PREP_R * 0.9, PREP_R * 0.86, wy(3.2), 26), mat('#fbf6e6', 0.66), 1.6);
+        const yolk = add(new THREE.SphereGeometry(PREP_R * 0.3, 14, 10), mat('#f6b93b', 0.5), 3.2);
+        yolk.scale.y = 0.6;
+        yolk.position.x = PREP_R * 0.1;
+        break;
+      }
+      case 'sauce':
+      case 'truffle': {
+        // 挤出来的酱是一条**弯弯曲曲的线**，覆盖度 = 这条线有多长
+        const cov = clampNum(layer.coverage ?? 0.86, 0.08, 1);
+        const span = PREP_R * 0.86 * cov;
+        const pts = [];
+        for (let i = 0; i <= 8; i += 1) {
+          const t = i / 8;
+          pts.push(new THREE.Vector3(
+            -span + span * 2 * t,
+            0,
+            Math.sin(t * Math.PI * 3.1) * PREP_R * 0.36,
+          ));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const tubeG = new THREE.TubeGeometry(curve, 40, PREP_R * (type === 'sauce' ? 0.085 : 0.095), 7, false);
+        add(tubeG, mat(color, 0.34), 3.2);
+        break;
+      }
+      default: {
+        add(new THREE.CylinderGeometry(PREP_R * 0.9, PREP_R * 0.9, wy(4), 24), mat(color, 0.7), 2);
+      }
+    }
+    // 落点偏移：拖到偏左 / 偏右，整层就真的歪在那儿
+    const off = clampNum(layer.offset ?? 0, -1, 1);
+    g.position.x = wx(PREP_BASE.x + off * PREP_R * 0.34);
+    g.position.z = wz(PREP_BASE.y) + wd(off * 3);
+    return g;
+  }
+
+  /** 把 2D 的 stack 同步成 3D 叠层 —— 只在栈变化时重建，平时一帧都不动 */
+  syncAssembly(game) {
+    const stack = game.stack || [];
+    const drag = game.drag;
+    const live = drag && drag.mode === 'squeeze' ? drag.coverage : -1;
+    const sig = stack.map((l) => `${l.type}:${Math.round((l.offset ?? 0) * 12)}:${Math.round((l.coverage ?? 0.86) * 10)}`).join('|')
+      + '#' + Math.round(live * 10);
+    if (sig === this.prepSig) return;
+    this.prepSig = sig;
+
+    for (let i = this.prepBurger.children.length - 1; i >= 0; i -= 1) {
+      const c = this.prepBurger.children[i];
+      this.prepBurger.remove(c);
+      c.traverse?.((o) => { if (o.isMesh) o.geometry.dispose?.(); });
+    }
+
+    let h = PREP_BASE.h;
+    const bottom = this.makePrepLayer('bun_bottom', {});
+    bottom.position.y = wy(h);
+    this.prepBurger.add(bottom);
+    h += PREP_LAYER_H.bun_bottom;
+
+    for (const layer of stack) {
+      const g = this.makePrepLayer(layer.type, layer);
+      g.position.y = wy(h);
+      this.prepBurger.add(g);
+      h += PREP_LAYER_H[layer.type] ?? 6;
+    }
+
+    // 正在挤的酱：半透明先摆上去，手一松就定形
+    if (live >= 0) {
+      const g = this.makePrepLayer('sauce', { coverage: live });
+      g.position.y = wy(h);
+      g.traverse((o) => {
+        if (o.isMesh && o.material) {
+          o.material.transparent = true;
+          o.material.opacity = 0.8;
+        }
+      });
+      this.prepBurger.add(g);
+      h += PREP_LAYER_H.sauce;
+    }
+
+    // 顶堡不画虚影：半透明的圆顶扣在上面，看着像「已经盖好了」，
+    // 反而分不清还差这一层。缺什么交给右侧的步骤轨道去说。
+    this.prepTopH = h;
+  }
+
+  /** 装配台 3D 窗口（画进 board 左侧那块） */
+  renderAssembly(ctx, game, rect) {
+    this.clock += 1 / 60;
+    this.frame(PREP_VIEW);
+    this.syncAssembly(game);
+    this.renderer.render(this.preps, this.camera);
+    ctx.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
+  }
+
+  /**
+   * 汉堡底座的屏幕位置（**窗口内局部坐标**，调用方加上窗口原点即可）。
+   * 2D 的落点判定、层号、挤酱轨迹都跟着这个点走，所以 2D / 3D 永远对得上。
+   */
+  assemblyAnchor() {
+    const p = this.project(PREP_BASE.x, PREP_BASE.y, PREP_BASE.h);
+    return { x: p.x, y: p.y, r: PREP_R, x2d: PREP_BASE.x };
+  }
+
+  /** 叠了这些层之后，汉堡顶端的屏幕 y（局部坐标）。下层堡也算一层，不然落点会贴在台面上 */
+  stackTopY(layers) {
+    const a = this.assemblyAnchor();
+    let h = PREP_LAYER_H.bun_bottom;
+    for (const l of layers) h += PREP_LAYER_H[l.type] ?? 6;
+    return a.y - h;
+  }
+
+  /** 某层在屏幕上占多高（2D 的层号要贴着 3D 模型往上排，得有同一张表） */
+  layerHeight(type) {
+    return PREP_LAYER_H[type] ?? 6;
+  }
+
+  /** 装配台窗口在 board 里的位置（宽高和取景框一致，比例不会拉变形） */
+  prepRect(board) {
+    return { x: board.x + 2, y: board.y + 2, w: PREP_VIEW.w, h: PREP_VIEW.h };
   }
 
   /* ---------------------------------------------------------- 对外渲染 */
