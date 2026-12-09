@@ -115,3 +115,4 @@ A                     Server                      B
 | 新着色器效果 | `gl.js` 增加 pass，`main.js` 传 uniform |
 | 换数据库 | `server/db.js`（接口函数签名不变即可） |
 | 3D 化 | 把 `sceneCanvas` 换成离屏 WebGL 场景，后处理管线可原样复用 |
+| 加建模件 | `tools/blender/` 写脚本导出 GLB → 放 `public/models/` → `scene3d.js` 里 `loadKitchen()` 同法加载（坐标按屏幕像素写，自动对齐） |

@@ -6,3 +6,5 @@ data/*.db-shm
 .DS_Store
 .vscode/settings.json
 shots/
+tmp/
+.tmp_zoom/

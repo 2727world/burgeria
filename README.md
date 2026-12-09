@@ -423,7 +423,9 @@ burgeria/
 │        ├─ recipes.js  前后端共用的可种子复现配方生成器（含解锁、顾客类型、网红、可选薯条与饮料、外带率）
 │        ├─ progress.js 等级 / 经验 / 称号 / 被动加成（纯函数，前后端共用）
 │        └─ season.js   赛季切分（自然季度，前后端共用）
-├─ public/vendor/three.module.js   three.js r170（MIT，本地化，离线可用）
+├─ public/models/kitchen.glb       Blender 建的后厨（12.9k 三角面，23 个网格按材质合并）
+├─ public/vendor/                  three.js r170 + GLTFLoader + BufferGeometryUtils（均本地化，离线可用）
+├─ tools/blender/                  build_kitchen.py（建模）/ preview.py（按游戏相机出参考图）/ elevation.py（正视·俯视）
 ├─ public/preview3d.html           3D 场景单独预览页（调模型 / 看光照用）
 ├─ scripts/         纯逻辑回归（business）+ Playwright 冒烟 / 经营 / 前厅 / 观战回归 + 纯 WebSocket 协议测试（duel.mjs）
 └─ docs/            素材许可（ASSETS.md）、着色器逐 pass 说明（SHADERS.md）与 README 截图
@@ -450,6 +452,14 @@ burgeria/
 游戏状态实时驱动着色器：烤台上的饼越多 → `uHeat` 越高（热浪更明显）；叠错料/出餐成功 → `uShake`、`uFlash`、`uChroma` 瞬间变化；声望越高 → 背景暖光越亮（`uMood`）。
 
 > 每个 pass 的算法、uniform 全表、以及「想改效果该动哪一行」，见 **[docs/SHADERS.md](docs/SHADERS.md)**。
+
+**后厨是 Blender 建的**：`tools/blender/build_kitchen.py` 用 Blender 5.3 无头模式（`blender -b --python`）搭出后厨 —— 地砖、地铁砖墙、灶台与六眼炉头、抽油烟罩与排烟管、炸炉、备餐台与料盆、水槽、四层面包架、磁性刀架、票据杆、传菜台沿，导出 `public/models/kitchen.glb`，再由 `GLTFLoader` 载进前厅。
+
+坐标系是这套管线的关键：脚本里所有尺寸都写成**屏幕像素**，和 `scene3d.js` 的 `wx/wy/wd` 用同一把尺子 —— `X = px-640`、`Y = -(py-380)/cos55°`、`Z = h/sin55°`。导出的 GLB 丢进 three.js 后直接对齐原有地板和柜台，JS 里不需要补任何位移。模型按材质合并成 23 个网格（原本 200 多个物体 = 200 多次 draw call）。
+
+材质要照顾**暗房间**：不锈钢的 `metalness` 从 0.85 压到 0.45 —— 全金属在暗环境里没有东西可反射，漫反射接近零，正面一律是黑的；台面（0.55）与柜体（0.31）、油烟罩（0.15）分三级 albedo，55° 俯视下才有「台面亮、柜体中间调、罩子是剪影」的层次。模型加载失败时退回一块深色挡板 + 矮台沿，不会在前厅后面留个洞。
+
+两件调试工具也留在仓库里：`preview.py` 按游戏相机参数（正交、55°、±640×±380）渲一张参考图，`elevation.py` 出正向/俯视投影 —— 55° 视图里高度和进深是混在一起的，看不出「谁比谁高」，正视图一看就明白。
 
 **数据流**：`Game` 只负责状态与绘制，`main.js` 每帧取 `game.fx` 送给 `ShaderStage`；网络事件只改状态，不直接操作 DOM 或画布。
 

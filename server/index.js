@@ -29,6 +29,9 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.mp3': 'audio/mpeg',
   '.woff2': 'font/woff2',
+  // Blender 导出的后厨模型：不写 glb 这条，浏览器会当二进制流拒绝解析
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
 };
 
 /** 极简令牌桶：防止有人刷榜单 */

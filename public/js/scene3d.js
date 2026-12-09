@@ -11,6 +11,7 @@
  * 点击热区可以原样复用，不需要再维护一套坐标。
  */
 import * as THREE from '../vendor/three.module.js';
+import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
 const TILT = THREE.MathUtils.degToRad(55); // 从正上方往下压的角度
 const SIN = Math.sin(TILT);
@@ -697,6 +698,8 @@ export class Scene3d {
     this.env = makeEnvTexture();
     this.lobby = this.buildLobby();
     this.grill = this.buildGrill();
+    this.kitchen = null;
+    this.loadKitchen();
 
     this.customerPool = [];
     this.clock = 0;
@@ -732,6 +735,46 @@ export class Scene3d {
   }
 
   /* ---------------------------------------------------------- 前厅场景 */
+
+  /**
+   * 后厨：Blender 建的 kitchen.glb（tools/blender/build_kitchen.py）。
+   * 它按游戏的世界坐标建，所以直接加进 lobby 就对齐，不需要补偿位移。
+   * 加载失败只是少一间后厨，前厅照常跑 —— 不做任何阻塞。
+   */
+  loadKitchen() {
+    new GLTFLoader().load('models/kitchen.glb', (gltf) => {
+      const root = gltf.scene;
+      root.name = 'kitchenModel';
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = this.shadows;
+        o.receiveShadow = true;
+        // Blender 的 Principled 导过来是 MeshStandardMaterial：
+        // 不锈钢全靠 envMapIntensity 撑反光，默认 1 会亮得像镜子
+        for (const m of [].concat(o.material)) {
+          if (!m) continue;
+          m.envMapIntensity = 0.85;
+          if (m.emissive && m.emissiveIntensity !== undefined && m.emissive.getHex() !== 0) {
+            m.emissiveIntensity = 1.6;
+          }
+        }
+      });
+      this.lobby.add(root);
+      this.kitchen = root;
+    }, undefined, (err) => {
+      // 后墙右半段已经拆掉换成后厨，模型要是加载不上，那里就是个洞。
+      // 兜底一块深色挡板 + 一段矮台沿：画面退化成「一面深色的后墙」，
+      // 而不是「店后面有个缺口」。
+      console.warn('[scene3d] 后厨模型没加载上，退回深色挡板', err);
+      const backer = boxMesh(468, 214, 8, new THREE.MeshStandardMaterial({ color: 0x2a1a15, roughness: 0.94 }));
+      backer.position.set(wx(731), wy(107), wz(150));
+      backer.name = 'kitchenFallback';
+      const ledge = boxMesh(468, 14, 12, M.darkWood());
+      ledge.position.set(wx(731), wy(7), wz(276));
+      this.lobby.add(backer, ledge);
+      this.kitchen = null;
+    });
+  }
 
   buildLobby() {
     const scene = new THREE.Scene();
@@ -785,46 +828,54 @@ export class Scene3d {
     floor.name = 'floor';
     scene.add(floor);
 
-    // 后墙
-    const wall = boxMesh(948, 190, 10, M.wall());
-    wall.position.set(wx(488), wy(95), wz(262));
+    // 后墙：只保留左半段。右边原来是「一堵挂着菜单板的装饰墙」，
+    // 现在整段拿掉，换成 Blender 建的后厨 —— 55° 俯视下，矮吧台正好让
+    // 灶台、油烟罩、备餐台露在画面上半，热度有了，纵深也出来了。
+    const wall = boxMesh(496, 190, 10, M.wall());
+    wall.position.set(wx(262), wy(95), wz(262));
     wall.name = 'wall';
     scene.add(wall);
 
     // 墙裙：深色护墙板 + 上沿一道木压线
-    const skirt = boxMesh(948, 34, 14, new THREE.MeshStandardMaterial({ color: 0x33201b, roughness: 0.8 }));
-    skirt.position.set(wx(488), wy(17), WALL_FACE + 2);
+    const skirt = boxMesh(496, 34, 14, new THREE.MeshStandardMaterial({ color: 0x33201b, roughness: 0.8 }));
+    skirt.position.set(wx(262), wy(17), WALL_FACE + 2);
     scene.add(skirt);
-    const skirtCap = boxMesh(954, 5, 20, new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: 0.6 }));
-    skirtCap.position.set(wx(488), wy(35), WALL_FACE + 3);
+    const skirtCap = boxMesh(500, 5, 20, new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: 0.6 }));
+    skirtCap.position.set(wx(262), wy(35), WALL_FACE + 3);
     scene.add(skirtCap);
     // 护墙板分格：竖向细缝，一眼能看出是拼板
-    for (let i = 0; i < 16; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       const seam = boxMesh(2, 30, 3, new THREE.MeshStandardMaterial({ color: 0x1c110e, roughness: 0.9 }));
       seam.position.set(wx(40 + i * 60), wy(17), WALL_FACE + 8);
       scene.add(seam);
     }
 
-    // 墙上的手写菜单板：一块深色板就能把「店」的感觉拉起来
-    const board = boxMesh(300, 118, 4, new THREE.MeshStandardMaterial({ color: 0x1d2a22, roughness: 0.95 }));
-    board.position.set(wx(690), wy(146), WALL_FACE + 3);
+    // 今日菜单：原来贴在后墙上，后墙右半拆掉之后它没了落点，
+    // 于是挂到后厨那面瓷砖墙的高处 —— 正好在油烟罩上方，从传菜口一眼看得见，
+    // 比贴在客人背后的墙上更像个真店。
+    const board = boxMesh(186, 62, 4, new THREE.MeshStandardMaterial({ color: 0x1d2a22, roughness: 0.95 }));
+    // 高度 105 是算出来的：备餐台的搁板有 30 单位进深，55° 下它的后沿
+    // 会投影到 screen y≈107，菜单板再低就会被自家搁板吃掉下半截
+    board.position.set(wx(812), wy(98), wz(150) + 24);
     scene.add(board);
-    const boardFrame = boxMesh(312, 128, 3, M.darkWood());
-    boardFrame.position.set(wx(690), wy(146), WALL_FACE + 0.5);
+    const boardFrame = boxMesh(196, 70, 3, M.darkWood());
+    boardFrame.position.set(wx(812), wy(98), wz(150) + 21);
     scene.add(boardFrame);
     const boardTxt = new THREE.Mesh(
-      new THREE.PlaneGeometry(272, 100),
+      new THREE.PlaneGeometry(164, 52),
       new THREE.MeshBasicMaterial({
         map: signTexture([
-          { text: '今 日 菜 单', size: 40 },
-          { text: '招牌牛肉堡  ¥38', size: 34 },
-          { text: '双层芝士   ¥52', size: 34 },
-          { text: '现炸薯条   ¥12', size: 34 },
+          { text: '招 牌 牛 肉 堡  ¥38', size: 40 },
+          { text: '双 层 芝 士  ¥52', size: 36 },
+          { text: '现 炸 薯 条  ¥12', size: 36 },
         ], { fg: '#f2e7cf', bg: 'rgba(0,0,0,0)' }),
         transparent: true,
       })
     );
-    boardTxt.position.set(wx(690), wy(146), WALL_FACE + 8);
+    // 注意这里是 +31 不是 +27：板体厚 4px，进深换算成世界单位要除以 cos55°，
+    // 等于 7 个单位 —— 前表面就在 +24+3.5 的地方，字贴 +27 会被板自己挡掉，
+    // 整块菜单板看上去就是一块黑板，一个字都没有
+    boardTxt.position.set(wx(812), wy(98), wz(150) + 31);
     scene.add(boardTxt);
 
     // 吊灯：每张桌子头顶一盏。灯罩外壳深色、内壁发光，
@@ -929,11 +980,9 @@ export class Scene3d {
       smallWindows.add(glass, barV, barH);
     }
 
-    // 后墙的相框：三只小的，配深木框 + 米色卡纸，别让整面墙空着
+    // 后墙的相框：只剩左边这一块墙了，一块就够，多了反而乱
     for (const [ix, iy, iw, ih, lines] of [
       [122, 150, 66, 48, [{ text: 'SINCE', size: 26 }, { text: '1987', size: 40 }]],
-      [936, 148, 60, 44, [{ text: 'OPEN', size: 42 }]],
-      [520, 144, 58, 42, [{ text: 'BURGER', size: 30 }, { text: '★ ★ ★', size: 24 }]],
     ]) {
       const fr = boxMesh(iw + 8, ih + 8, 4, M.darkWood());
       fr.position.set(wx(ix), wy(iy), WALL_FACE + 2);
@@ -1081,36 +1130,29 @@ export class Scene3d {
     orderSign.position.set(wx(741), wy(27), wz(500) + wd(50) + 7.5);
     scene.add(signBack, orderSign);
 
-    // 柜台后墙：两盏壁灯把厨房区照亮，中间挂一口锅和一把铲子
-    for (const bx of [508, 872]) {
-      const arm = boxMesh(4, 14, 4, M.blackSteel());
-      arm.position.set(wx(bx), wy(120), WALL_FACE + 10);
-      const shade = new THREE.Mesh(
-        new THREE.ConeGeometry(16, 14, 18, 1, true),
-        new THREE.MeshStandardMaterial({ color: 0x33261e, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide })
-      );
-      shade.rotation.x = Math.PI;
-      shade.position.set(wx(bx), wy(110), WALL_FACE + 10);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(4.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffdcae }));
-      bulb.position.set(wx(bx), wy(105), WALL_FACE + 10);
-      scene.add(arm, shade, bulb);
-      const glow = new THREE.PointLight(0xffb877, 1300, 300, 2);
-      glow.position.set(wx(bx), wy(104), WALL_FACE + 26);
+    // 后厨的灯。原来这里是后墙上的两盏壁灯，墙拆了之后它们没地方挂，
+    // 但后厨更需要光：油烟罩下两盏暖光打在灶台上，后墙再补一道冷光，
+    // 不锈钢才有「冷反射 + 暖高光」的对比，不然整间是均匀的灰。
+    // 位置是关键：原来 z 取的 wz(214)，比灶台正面（wz(246)）还往里 30 个单位，
+    // 光从设备背后打过来 —— 台面上反而亮、正面全黑，油烟罩糊成一块黑板。
+    // 挪到传菜口正上方（wz(256)），光才从镜头这一侧落在设备正脸上，
+    // 而且离传菜台很近，矮墙台面自然被照亮，不用再补第三盏。
+    for (const kx of [612, 806]) {
+      const glow = new THREE.PointLight(0xffb877, 1250, 300, 2);
+      glow.position.set(wx(kx), wy(128), wz(256));
       scene.add(glow);
     }
+    // 右端（水槽上方）补一盏很弱的暖光：没有它，瓷砖墙到右半段直接沉成黑，
+    // 那一段就变成「一个洞」，而不是墙
+    const kitchenFar = new THREE.PointLight(0xffc08a, 430, 260, 2);
+    kitchenFar.position.set(wx(910), wy(132), wz(250));
+    scene.add(kitchenFar);
 
-    // 挂杆 + 三个挂钩：厨房墙上该有的小剪影，但不挡菜单板
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x3a3430, roughness: 0.4, metalness: 0.6 });
-    const rail = boxMesh(96, 3, 3, railMat);
-    rail.position.set(wx(872), wy(96), WALL_FACE + 11);
-    scene.add(rail);
-    for (let i = 0; i < 3; i += 1) {
-      const hook = boxMesh(2.4, 9, 2.4, railMat);
-      hook.position.set(wx(838 + i * 34), wy(90), WALL_FACE + 11);
-      const tool = boxMesh(7, 14, 2, new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.8 }));
-      tool.position.set(wx(838 + i * 34), wy(78), WALL_FACE + 12);
-      scene.add(hook, tool);
-    }
+    // 冷光只做「不锈钢的反射色」：压得很低，远了就没了，
+    // 否则整间后厨会被打成青灰，跟暖木头的餐厅脱节
+    const kitchenCool = new THREE.PointLight(0x9fb8ff, 520, 300, 2);
+    kitchenCool.position.set(wx(700), wy(150), wz(300));
+    scene.add(kitchenCool);
 
     // 台面物件：一摞盘子 + 调料架（有东西在台面上，柜台才像在用）
     for (let i = 0; i < 3; i += 1) {
@@ -1324,24 +1366,33 @@ export class Scene3d {
 
     // 霓虹招牌 / 汉堡海报（贴墙）
     this.neon = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 96),
+      new THREE.PlaneGeometry(76, 38),
       new THREE.MeshBasicMaterial({
         map: signTexture([{ text: 'BURGERIA', size: 82 }], { fg: '#ff6fa5' }),
-        transparent: true, opacity: 0.95,
+        // 这里不能用 transparent 混合：同一张贴图（透明底 + 单行字）
+        // 走 alpha 混合这条路上屏后什么都不剩，改成 alphaTest 裁掉底色就正常。
+        // 代价是不能再用 opacity 做呼吸，改成让 color 明暗起伏（见 render）
+        transparent: false, alphaTest: 0.03, toneMapped: false,
       })
     );
-    this.neon.position.set(wx(640), wy(150), WALL_FACE + 5);
+    // 贴墙试了三处都不成：后厨瓷砖墙上半被油烟罩（40 单位进深）的背面剪影吃掉，
+    // 餐厅后墙左端被酒架和窗吃掉。所以改成「立在点单台上的灯牌」——
+    // 离镜头近、一定看得见，也是汉堡店柜台上最常见的那种小霓虹
+    this.neon.position.set(wx(806), wy(70), wz(500) - wd(8));
+    const neonBase = boxMesh(58, 4, 10, M.blackSteel());
+    neonBase.position.set(wx(806), wy(50), wz(500) - wd(8));
     this.neon.visible = false;
-    scene.add(this.neon);
+    this.neonBase = neonBase;
+    scene.add(neonBase, this.neon);
 
     this.poster = new THREE.Mesh(
-      new THREE.PlaneGeometry(96, 120),
+      new THREE.PlaneGeometry(48, 60),
       new THREE.MeshBasicMaterial({
         map: signTexture([{ text: '🍔', size: 96 }, { text: 'BEST', size: 40 }], { fg: '#ffd9a0' }),
         transparent: true,
       })
     );
-    this.poster.position.set(wx(818), wy(152), WALL_FACE + 5);
+    this.poster.position.set(wx(932), wy(92), wz(150) + 26);
     this.poster.visible = false;
     scene.add(this.poster);
 
@@ -1437,6 +1488,7 @@ export class Scene3d {
     this.booth.visible = !!decor.booth;
     this.rug.visible = !!decor.rug;
     this.neon.visible = !!decor.neon;
+    this.neonBase.visible = this.neon.visible;
     this.poster.visible = !!decor.poster;
     this.bigWindow.visible = !!decor.window;
     if (this.smallWindows) this.smallWindows.visible = !decor.window;
@@ -1532,7 +1584,7 @@ export class Scene3d {
     // 霓虹呼吸
     if (this.neon.visible) {
       const pulse = 0.75 + Math.sin((restaurant.time || 0) * 2.4) * 0.18;
-      this.neon.material.opacity = pulse;
+      this.neon.material.color.setScalar(pulse / 0.9);
     }
   }
 
