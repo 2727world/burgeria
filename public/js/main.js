@@ -179,9 +179,9 @@ function frame(now) {
     flash: game.fx.flash,
     flashColor: game.fx.flashColor,
     mood: game.rep / 100,
-    bloom: 0.9,
-    grain: 0.02,
-    vignette: 0.5,
+    bloom: game.quality > 0.5 ? 0.32 : 0,
+    grain: 0.004,
+    vignette: 0.2,
   });
 
   requestAnimationFrame(frame);

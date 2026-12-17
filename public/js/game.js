@@ -138,7 +138,7 @@ export class Game {
     this.quality = 1;
     this.time = 0;
     this.restaurant = new Restaurant(this);
-    this.fx = { heat: 0.3, chroma: 0.5, shake: 0, flash: 0, flashColor: [1, 0.8, 0.5], mood: 0.5 };
+    this.fx = { heat: 0.3, chroma: 0.02, shake: 0, flash: 0, flashColor: [1, 0.8, 0.5], mood: 0.5 };
   }
 
   reset() {
@@ -1019,7 +1019,7 @@ export class Game {
       return false;
     }
     this.serving = null;
-    this.serve();
+    this.serve(s.orderId);
     this.serveReturn = 1.9;
     return true;
   }
@@ -1031,20 +1031,23 @@ export class Game {
     return true;
   }
 
-  serve() {
-    const order = this.activeOrder;
+  serve(orderId = this.serving?.orderId || null) {
+    const order = orderId
+      ? this.queue.find((candidate) => candidate.id === orderId)
+      : this.activeOrder;
     if (!order) return;
-    if (!this.stack.length) {
+    const stack = this.stacks[order.id] || (this.activeOrder?.id === order.id ? this.stack : []);
+    if (!stack.length) {
       this.flashHint('先做个汉堡吧');
       this.audio.error();
       return;
     }
 
     const need = stackOf(order.recipe);
-    const got = this.stack.map((l) => l.type);
+    const got = stack.map((l) => l.type);
     const exact = need.length === got.length && need.every((t, i) => t === got[i]);
     const match = lcsLength(need, got) / Math.max(need.length, got.length, 1);
-    const patties = this.stack.filter((l) => l.type === 'patty');
+    const patties = stack.filter((l) => l.type === 'patty');
     const pattyQ = patties.length ? patties.reduce((s, p) => s + (p.quality ?? 0), 0) / patties.length : 0;
     const friesQ = order.fries ? (order.friesDone?.quality ?? 0) : 1;
     const drinkQ = order.drink ? (this.drinkQuality(order)) : 1;
@@ -1064,7 +1067,9 @@ export class Game {
     const total = w.seq + w.patty + w.speed + w.fries + w.drink;
     // 落位系数：层叠得正不正、酱挤得匀不匀 —— 满分那条路必须真的拖到中间，
     // 但权重压得轻（最多扣 3 分左右），别让「菜谱对了却因为手抖」变成劝退。
-    const alignQ = this.stackAlign;
+    const alignQ = stack.length
+      ? stack.reduce((sum, layer) => sum + (layer.align ?? 1), 0) / stack.length
+      : 1;
     const seqPart = w.seq * (exact ? 1 : Math.pow(match, 1.7)) * (0.86 + 0.14 * alignQ);
     const pattyPart = w.patty * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
     const friesPart = w.fries * friesQ;
@@ -1072,7 +1077,7 @@ export class Game {
     const speedPart = w.speed * timeRatio;
     let score = Math.round(clamp(((seqPart + pattyPart + friesPart + drinkPart + speedPart) / total) * 100, 0, 100));
 
-    const typo = this.stack.length !== need.length || patties.length !== order.pattyCount;
+    const typo = stack.length !== need.length || patties.length !== order.pattyCount;
     if (exact && typo) score = Math.min(score, 78);
     if (!exact) score = Math.min(score, 74);
     // 点了薯条却没炸 / 糊了 → 上限压到 62，逼玩家别跳过这一步
@@ -1087,9 +1092,14 @@ export class Game {
     this.stat.speed += timeRatio;
     this.stat.n += 1;
 
+    const streak = score >= 85 ? this.combo + 1 : 0;
+    const comboTip = this.mode === 'solo' && streak > 1
+      ? Math.min(0.1, (streak - 1) * 0.02)
+      : 0;
     const tipMult = (1 + (this.upgrades.secretSauce ? 0.5 : 0))
       * (1 + this.bonus.tip)
-      * (1 + this.effect.tip);
+      * (1 + this.effect.tip)
+      * (1 + comboTip);
     const pay = Math.round((8 + order.reward * (0.35 + score / 100)) * tipMult);
     this.money += pay;
     this.dayRevenue += pay;
@@ -1119,7 +1129,8 @@ export class Game {
     const boardY = lobby ? 218 : L.board.y;
     this.popText(`+¥${pay}`, boardCx, boardY + 108, PALETTE.gold, 30, 1.2);
     this.popText(`+${gained.gained} XP`, boardCx + 152, boardY + 108, '#9fdcff', 15, 1.1);
-    this.popText(`${score} 分`, boardCx, boardY + 146, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
+    if (comboTip > 0) this.popText(`连击小费 +${Math.round(comboTip * 100)}%`, boardCx + 190, boardY + 120, PALETTE.gold, 14, 1.1);
+    this.popText(`${score} 分`, boardCx, boardY + 156, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
     if (exact && score >= 95) this.popText('完美出餐！', boardCx, boardY + 182, PALETTE.gold, 26, 1.5);
     else if (!exact) this.popText('配料顺序不对', boardCx, boardY + 182, PALETTE.bad, 18, 1.3);
     else if (order.fries && friesQ < 0.5) this.popText('薯条拖了后腿', boardCx, boardY + 182, PALETTE.bad, 17, 1.3);
@@ -1499,7 +1510,7 @@ export class Game {
     // 烤盘热度 → 着色器
     const targetHeat = 0.25 + (cookingCount / GRILL_SLOTS) * 1.15;
     this.fx.heat = lerp(this.fx.heat, targetHeat, dt * 2);
-    this.fx.chroma = 0.45 + this.fx.shake * 2.6 + (this.stack.length > 0 ? 0.15 : 0);
+    this.fx.chroma = 0.02 + this.fx.shake * 0.24;
     this.fx.mood = lerp(this.fx.mood, 0.35 + (this.rep / 100) * 0.65, dt * 0.8);
 
     this.updateEffects(dt);

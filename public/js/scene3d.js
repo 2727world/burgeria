@@ -683,7 +683,6 @@ function buildCustomer() {
 
   const shadow = blobShadow(40, 26, 0.72);
   g.add(shadow);
-
   g.userData = {
     legs, torso, head, cap, tail, bun, face, arms,
     armL: arms[0], armR: arms[1],
@@ -702,7 +701,7 @@ export class Scene3d {
     this.renderer.setPixelRatio(this._dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.1;
     // 真阴影：之前全靠贴在地面的假影子，桌椅和柜台看着像浮在地板上
     this.shadows = (game.quality ?? 1) > 0.5;
     this.renderer.shadowMap.enabled = this.shadows;
@@ -760,6 +759,7 @@ export class Scene3d {
       this.chef = root;
       this.chefModel = root;
       this.chefHead = root.getObjectByName('Head');
+      this.chefArms = ['ArmL', 'ArmR'].map((name) => root.getObjectByName(name)).filter(Boolean);
     }, undefined, (err) => {
       console.warn('[scene3d] 厨师模型没加载上，先用程序化模型', err);
     });
@@ -911,16 +911,16 @@ export class Scene3d {
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#231717');
     scene.environment = this.env;
-    scene.environmentIntensity = 0.72;
+    scene.environmentIntensity = 0.78;
 
     // 灯光：整体压暗，只留几处暖光，贴住 2D 手绘的「暗房里暖光」气质
     // 环境光给太多会把所有明暗差抹平（画面就「糊成一片」），
     // 这里故意降到 0.62，把反差交给主光和桌面上方的吊灯
-    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 0.62);
+    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 0.72);
     scene.add(hemi);
 
     // 空气感：远处的东西略微沉进暖褐色里，画面才有纵深，而不是一张平铺的贴图
-    scene.fog = new THREE.FogExp2(0x1c100c, 0.00026);
+    scene.fog = new THREE.FogExp2(0x1c100c, 0.00021);
 
     // 面向镜头的补光：让柜体、墙面的正面不至于死黑
     const fill = new THREE.DirectionalLight(0xffe4c4, 0.3);
@@ -1678,8 +1678,9 @@ export class Scene3d {
       const walking = w.stage === 'enter' || w.stage === 'toSeat' || w.stage === 'leave'
         || Math.hypot((w.tx ?? w.x) - w.x, (w.ty ?? w.y) - w.y) > 4;
       const sit = w.stage === 'eat';
-      const bob = walking ? Math.abs(Math.sin(w.t * 9)) * 4.5 : 0;
+      const bob = walking ? Math.abs(Math.sin(w.t * 9)) * 4.5 : (sit ? 0 : Math.sin(w.t * 2.2) * 0.7);
       mesh.position.y = wy(bob);
+      if (u.head) u.head.rotation.x = sit ? Math.sin(w.t * 3.2) * 0.08 : 0;
 
       // 朝向：走路朝移动方向，站定朝柜台（背对镜头略侧身），坐下朝桌心
       let yawTarget;
@@ -1719,6 +1720,9 @@ export class Scene3d {
       const t = restaurant.time || 0;
       this.chefModel.position.y = wy(Math.sin(t * 1.6) * 0.5);
       if (this.chefHead) this.chefHead.rotation.y = Math.sin(t * 0.42) * 0.13;
+      this.chefArms?.forEach((arm, i) => {
+        arm.rotation.x = Math.sin(t * 1.25 + i * Math.PI) * 0.045;
+      });
     }
 
     // 霓虹呼吸

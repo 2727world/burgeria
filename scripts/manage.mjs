@@ -244,7 +244,43 @@ ok(fin.after === fin.before - fin.wages - fin.rent, '现金减少额正好等于
 ok(fin.f.net === fin.f.revenue - fin.f.out, '净额 = 营收 - 各项支出');
 ok(fin.f.hiring === 130 && fin.f.out > fin.f.wages + fin.f.rent, '招聘服务费计入支出');
 
-const report = { throttle: THROTTLE, buyResult, hireResult, autoCook, clean, offline, inf, fin, fails, errors };
+/* ---------------- 连击奖励与端菜锁单 ---------------- */
+
+const comboServe = await page.evaluate(() => {
+  const g = window.__burgeria.game;
+  g.startSolo({ day: 1, money: 0, rep: 72 });
+  const makeOrder = (id, index) => ({
+    id, index, customerId: id, customer: { name: `测试客人${index + 1}`, kind: 'worker' },
+    recipe: ['bun_bottom', 'patty', 'bun_top'], pattyCount: 1,
+    reward: 40, fries: false, drink: null, takeaway: false,
+    patience: 100000, patienceLeft: 100000, maxPatience: 100000, state: 'waiting',
+  });
+  const first = makeOrder('combo-a', 0);
+  const second = makeOrder('combo-b', 1);
+  g.queue = [first, second];
+  g.selected = 0;
+  g.stacks = {
+    [first.id]: [{ type: 'patty', quality: 1, align: 1 }],
+    [second.id]: [{ type: 'patty', quality: 1, align: 1 }],
+  };
+  g.combo = 0;
+  g.startServe();
+  g.selected = 1;
+  const firstDelivered = g.handTo(first.customerId);
+  const firstState = { served: g.served, combo: g.combo, nextOrder: g.activeOrder?.id };
+  g.startServe();
+  const secondDelivered = g.handTo(second.customerId);
+  return {
+    firstDelivered, secondDelivered, firstState,
+    secondPay: g.lastResult?.pay, combo: g.combo,
+  };
+});
+ok(comboServe.firstDelivered && comboServe.firstState.served === 1, '端菜时切换小票仍结算手中那一单');
+ok(comboServe.firstState.combo === 1 && comboServe.firstState.nextOrder === 'combo-b', '首单交付后连击与剩余小票正确');
+ok(comboServe.secondDelivered && comboServe.combo === 2, '连续高分出餐累计连击');
+ok(comboServe.secondPay === 63, `第二单按 2% 连击小费结算（¥${comboServe.secondPay}）`);
+
+const report = { throttle: THROTTLE, buyResult, hireResult, autoCook, clean, offline, inf, fin, comboServe, fails, errors };
 console.log(JSON.stringify(report, null, 2));
 writeFileSync(`${OUT}/manage-report.json`, JSON.stringify(report, null, 2));
 await browser.close();
