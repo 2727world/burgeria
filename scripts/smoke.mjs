@@ -55,6 +55,15 @@ for (let i = 0; i < 20; i += 1) {
 await page.waitForTimeout(2200);
 await page.screenshot({ path: `${OUT}/02-play.png` });  // 前厅：顾客进店
 
+const viewBeforeHelp = await page.evaluate(() => window.__burgeria.game.view);
+await page.evaluate(() => document.querySelector('#modal-help').classList.add('is-active'));
+await page.keyboard.press('Tab');
+const viewAfterHelpShortcut = await page.evaluate(() => window.__burgeria.game.view);
+await page.keyboard.press('Escape');
+if (viewAfterHelpShortcut !== viewBeforeHelp) {
+  throw new Error('Tab changed the game view while a modal was open');
+}
+
 console.log('▶ 等客人点单');
 // 点单：等客人走到点单台，点他头顶的「接单」按钮（新流程要玩家自己记单）
 const stageBox = await page.locator('#gl').boundingBox();

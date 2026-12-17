@@ -254,14 +254,18 @@ glCanvas.addEventListener('pointerleave', (ev) => {
 });
 
 window.addEventListener('keydown', (ev) => {
-  audio.unlock();
-  if (ev.target instanceof HTMLInputElement) return;
   // 模态层开着时 Esc 只关模态：不然会把底下的游戏悄悄解冻（经营面板是暂停态的）
-  if (ev.key === 'Escape' && $$('.modal.is-active').length) {
+  const modalOpen = $$('.modal.is-active').length > 0;
+  if (ev.key === 'Escape' && modalOpen) {
     closeModals();
     ev.preventDefault();
     return;
   }
+  if (ev.target instanceof Element && ev.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  const manageOpen = $('#modal-manage')?.classList.contains('is-active');
+  if (modalOpen && !(manageOpen && (ev.key === 'm' || ev.key === 'M'))) return;
+
+  audio.unlock();
   if (game.key(ev.code, ev.key)) ev.preventDefault();
   else if ((ev.key === 'm' || ev.key === 'M') && game.running) {
     // M 开/关经营面板；面板已开着时也能用它收起，和其它模态层不打架
