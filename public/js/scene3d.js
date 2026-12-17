@@ -1712,16 +1712,21 @@ export class Scene3d {
       });
       if (u.armL) u.armL.rotation.x = -legSwing * 0.8;
       if (u.armR) u.armR.rotation.x = legSwing * 0.8;
-      mesh.scale.set(CUSTOMER_SCALE, sit ? CUSTOMER_SCALE * 0.92 : CUSTOMER_SCALE, CUSTOMER_SCALE);
+      let variation = 0;
+      for (const char of String(w.id ?? '')) variation = (variation * 31 + char.charCodeAt(0)) >>> 0;
+      const scale = CUSTOMER_SCALE * (0.96 + (variation % 9) * 0.01);
+      mesh.scale.set(scale, sit ? scale * 0.92 : scale, scale);
     });
 
-    // 厨师：站着也要有活气 —— 呼吸起伏 + 脑袋微微转
+    // 厨师：呼吸待机，烤盘有工作时加上更明显的翻煎动作
     if (this.chefModel) {
       const t = restaurant.time || 0;
+      const cooking = this.game.grill.some((patty) => patty && patty.active === 0);
+      const armSwing = cooking ? 0.2 : 0.055;
       this.chefModel.position.y = wy(Math.sin(t * 1.6) * 0.5);
       if (this.chefHead) this.chefHead.rotation.y = Math.sin(t * 0.42) * 0.13;
       this.chefArms?.forEach((arm, i) => {
-        arm.rotation.x = Math.sin(t * 1.25 + i * Math.PI) * 0.045;
+        arm.rotation.x = Math.sin(t * (cooking ? 3.2 : 1.25) + i * Math.PI) * armSwing;
       });
     }
 
