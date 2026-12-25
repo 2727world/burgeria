@@ -98,10 +98,11 @@ npm run dev
 默认是本地 SQLite 文件（`data/burgeria.db`），什么都不用配。想换成 PostgreSQL / MySQL 只要给一个连接串：
 
 ```bash
-# PostgreSQL（先 npm i pg，建好库 burgeria）
+# PostgreSQL（先 npm install --no-save pg，建好库 burgeria）
 DATABASE_URL=postgres://user:pass@localhost:5432/burgeria npm start
 
-# MySQL（驱动已安装，先建好库 burgeria）
+# MySQL（先建好库 burgeria）
+npm run db:mysql
 DATABASE_URL=mysql://user:pass@localhost:3306/burgeria npm start
 
 # 也可以指定 SQLite 文件位置
@@ -118,9 +119,10 @@ BURGERIA_DB_PATH=/tmp/demo.db npm start
 | `server/drivers/mysql.js` | `mysql2` 连接池 |
 | `server/db.js` | 门面：按环境变量选驱动、建表迁移、对外导出 async 业务函数 |
 
-MySQL 驱动 `mysql2` 随 `npm ci` 安装。PostgreSQL 需要额外执行 `npm i pg`。上面的环境变量写法适用于 Bash。在 Windows PowerShell 中可以这样启动 MySQL 版，请使用自己的数据库配置。
+默认启动只使用 Node.js 内置 SQLite。WorkBuddy 的单端口环境无需外部数据库。自建 MySQL 版请在 `npm ci` 之后执行 `npm run db:mysql` 安装可选驱动 `mysql2`，再次运行 `npm ci` 后需重装可选驱动。PostgreSQL 可单独执行 `npm install --no-save pg`。上面的环境变量写法适用于 Bash。在 Windows PowerShell 中可以这样启动 MySQL 版，请使用自己的数据库配置。
 
 ```powershell
+npm run db:mysql
 $env:DATABASE_URL = 'mysql://user:pass@localhost:3306/burgeria'
 npm start
 ```

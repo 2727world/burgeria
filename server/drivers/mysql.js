@@ -1,13 +1,13 @@
 /**
  * MySQL / MariaDB 驱动（mysql2）
- * 用法：DATABASE_URL=mysql://user:pass@host:3306/burgeria npm start
+ * 先运行 npm run db:mysql，再设置 DATABASE_URL=mysql://user:pass@host:3306/burgeria。
  */
 export async function createMysqlStore({ url }) {
   let mysql;
   try {
     mysql = await import('mysql2/promise');
   } catch {
-    throw new Error('切换 MySQL 需要先安装驱动：npm i mysql2');
+    throw new Error('请先运行 npm run db:mysql 安装可选驱动，再启动 MySQL 版');
   }
 
   const pool = mysql.createPool({

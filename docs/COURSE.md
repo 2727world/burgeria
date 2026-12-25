@@ -89,7 +89,7 @@ npm run db:inspect
 
 - `test:sea` 分别在 WebGL 2 和手绘模式下推进游戏时钟、逐关操作，检查 15 星、涂装、重玩和竖屏交互。
 - `test:race` 使用两个独立 Chromium 会话按正常速度跑完整场比赛，检查双端比分、入库次数和开赛前退赛。手机画面由浏览器视口及触控模拟产生。
-- `test:storage` 默认使用临时 SQLite 旧库验证补列和读写。[GitHub Actions 的 mysql 作业](https://github.com/2727world/burgeria/actions) 使用独立的 MySQL 8.4 服务跑同一个测试。要在自己的服务器切换 MySQL，请先建库，按 [README 的数据库章节](../README.md#用别的数据库跑) 设置连接串。驱动已随依赖安装。
+- `test:storage` 默认使用临时 SQLite 旧库验证补列和读写。[GitHub Actions 的 mysql 作业](https://github.com/2727world/burgeria/actions) 使用独立的 MySQL 8.4 服务跑同一个测试。要在自己的服务器切换 MySQL，请先建库，在 `npm ci` 后运行 `npm run db:mysql` 安装可选驱动，按 [README 的数据库章节](../README.md#用别的数据库跑) 设置连接串。
 - 通过 `/api/health` 的 `db` 字段核对当前环境。线上默认配置和免安装包使用 SQLite。MySQL 测试库独立，切换数据库不会自动搬迁已有数据。
 
 ## 数据与公平性边界

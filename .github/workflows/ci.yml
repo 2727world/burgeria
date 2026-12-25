@@ -34,6 +34,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: 只在外部数据库环境安装 MySQL 驱动
+        run: npm run db:mysql
       - name: MySQL 8.4 建表、比赛重放与存取
         env:
           BURGERIA_TEST_MYSQL: mysql://ci:ci_local@127.0.0.1:3306/burgeria_test?allowPublicKeyRetrieval=true

@@ -31,11 +31,11 @@
     "test:duel": "node scripts/duel.mjs",
     "shots": "node scripts/shots.mjs",
     "db:inspect": "node scripts/inspect-db.mjs",
-    "db:drivers": "npm i pg",
+    "db:mysql": "npm install --no-save --ignore-scripts mysql2@3.27.0",
+    "db:drivers": "npm install --no-save --ignore-scripts pg mysql2@3.27.0",
     "test:bot": "node scripts/botplay.mjs"
   },
   "dependencies": {
-    "mysql2": "^3.27.0",
     "three": "^0.170.0",
     "ws": "^8.23.1"
   },
