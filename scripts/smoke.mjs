@@ -2,6 +2,7 @@
  * 冒烟测试：启动无头浏览器跑一遍核心流程，截图 + 收集控制台错误
  * 用法：node scripts/smoke.mjs [baseUrl]
  */
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
@@ -27,7 +28,7 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 console.log('▶ 打开菜单');
 await page.goto(BASE, { waitUntil: 'networkidle' });
 // 冒烟只验证流程，固定走 Canvas2D：CI 的软件渲染跑 three.js 太慢，
-// 低帧率下 dt 被钳制，顾客进店会慢到超时。3D 由 shots / preview 单独覆盖。
+// 保留真实 WebGL 后处理，3D 由 test:3d 和 shots 单独覆盖。
 await page.evaluate(() => {
   localStorage.setItem('burgeria.3d', 'off');
   localStorage.setItem('burgeria.quality', 'low');
@@ -37,21 +38,12 @@ await page.waitForTimeout(1600);
 await page.screenshot({ path: `${OUT}/01-menu.png` });
 
 console.log('▶ 开始营业');
-// 开始营业（首次会弹出新手引导）
-// 兜底：如果按钮因为布局/字体原因被判不可点，直接派发一次原生 click
-await page
-  .locator('#btn-solo')
-  .click({ timeout: 15000 })
-  .catch(() => page.evaluate(() => document.querySelector('#btn-solo')?.click()));
-// 引导可能晚一两帧才挂上，轮询一小段时间
-for (let i = 0; i < 20; i += 1) {
-  if (await page.locator('#modal-tutorial.is-active').count()) {
-    await page.screenshot({ path: `${OUT}/01b-tutorial.png` });
-    await page.click('#btn-tutorial-ok');
-    break;
-  }
-  await page.waitForTimeout(100);
-}
+// 新浏览器打开后应弹出引导，真实点击菜单和引导按钮。
+await page.locator('#btn-solo').click();
+await page.locator('#modal-tutorial.is-active').waitFor();
+await page.screenshot({ path: `${OUT}/01b-tutorial.png` });
+await page.click('#btn-tutorial-ok');
+await page.waitForFunction(() => window.__burgeria.game.running);
 await page.waitForTimeout(2200);
 await page.screenshot({ path: `${OUT}/02-play.png` });  // 前厅：顾客进店
 
@@ -68,7 +60,7 @@ console.log('▶ 等客人点单');
 // 点单：等客人走到点单台，点他头顶的「接单」按钮（新流程要玩家自己记单）
 const stageBox = await page.locator('#gl').boundingBox();
 let tookOrder = false;
-for (let i = 0; i < 160 && !tookOrder; i += 1) {
+for (let i = 0; i < 240 && !tookOrder; i += 1) {
   const hit = await page.evaluate(() => {
     const g = window.__burgeria.game;
     const h = g.hits.find((x) => String(x.id).startsWith('r:order:'));
@@ -106,7 +98,7 @@ if (!queued) {
 
 console.log('▶ 切厨房');
 // 切到厨房（走热区，布局改动后不用改坐标）
-await page.evaluate(() => window.__burgeria.game.hits.find((h) => h.id === 'view')?.x);
+await page.waitForFunction(() => window.__burgeria.game.hits.some(h => h.id === 'view'));
 const viewBox = await page.evaluate(() => {
   const h = window.__burgeria.game.hits.find((x) => x.id === 'view');
   return h ? { x: h.x + h.w / 2, y: h.y + h.h / 2 } : null;
@@ -114,7 +106,7 @@ const viewBox = await page.evaluate(() => {
 if (viewBox) {
   await page.mouse.click(stageBox.x + (viewBox.x / 1280) * stageBox.width, stageBox.y + (viewBox.y / 760) * stageBox.height);
 }
-await page.waitForTimeout(900);
+await page.waitForFunction(() => window.__burgeria.game.hits.some(h => h.id === 'grill'));
 await page.screenshot({ path: `${OUT}/02c-kitchen.png` });
 
 // 暂停 / 恢复
@@ -147,7 +139,7 @@ console.log('▶ 烤饼');
 // 点击烤台第 1 个位置（空位 → 放生肉饼）
 // 等「熟度」而不是等固定秒数：CI 的软件渲染帧率低，dt 被钳制后真实时间和游戏时间不成正比
 await clickHit('grill');
-await page.waitForFunction(() => (window.__burgeria.game.grill[0]?.a ?? 0) >= 0.88, { timeout: 30000 });
+await page.waitForFunction(() => (window.__burgeria.game.grill[0]?.a ?? 0) >= 0.88, null, { timeout: 60000 });
 await page.screenshot({ path: `${OUT}/03-grill.png` });
 
 // 翻面
@@ -155,70 +147,43 @@ await clickHit('grill');
 await page.waitForFunction(() => {
   const p = window.__burgeria.game.grill[0];
   return !!p && p.flipped && p.b >= 0.88;
-}, { timeout: 30000 });
+}, null, { timeout: 60000 });
 
 // 取下肉饼到保温盘，等它真的进了 tray 再继续
 await clickHit('grill');
-await page.waitForFunction(() => (window.__burgeria.game.tray?.length ?? 0) > 0, { timeout: 8000 });
+await page.waitForFunction(() => (window.__burgeria.game.tray?.length ?? 0) > 0, null, { timeout: 15000 });
 await page.screenshot({ path: `${OUT}/04-tray.png` });
 
 console.log('▶ 装配');
-// 配料要手动落位：从配料台按下 → 拖到面包上 → 松手（点一下不再直接加层）
-const dragHit = async (id, tx, ty) => {
-  const h = await page.evaluate((key) => {
-    const g = window.__burgeria.game;
-    const hit = g.hits.find((x) => x.id === key && !x.disabled);
-    return hit ? { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 } : null;
-  }, id);
-  if (!h) throw new Error(`找不到热区：${id}`);
-  const from = {
-    x: box.x + (h.x / 1280) * box.width,
-    y: box.y + (h.y / 760) * box.height,
-  };
-  const to = {
-    x: box.x + (tx / 1280) * box.width,
-    y: box.y + (ty / 760) * box.height,
-  };
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 8 });
-  await page.waitForTimeout(120);
-  await page.mouse.up();
-  await page.waitForTimeout(160);
-};
-const zone = () => page.evaluate(() => window.__burgeria.game.assemblyZone());
-let z = await zone();
-await dragHit('shelf:cheese', z.cx, z.top + 8);
-z = await zone();
-await dragHit('shelf:lettuce', z.cx - z.halfW * 0.3, z.top + 8);
-z = await zone();
-await dragHit('shelf:tomato', z.cx, z.top + 8);
-// 酱是「挤」出来的：按住酱瓶横向拖过面包
-z = await zone();
-{
-  const h = await page.evaluate(() => {
-    const hit = window.__burgeria.game.hits.find((x) => x.id === 'shelf:sauce' && !x.disabled);
-    return hit ? { x: hit.x + hit.w / 2, y: hit.y + hit.h / 2 } : null;
-  });
-  if (h) {
-    const from = { x: box.x + (h.x / 1280) * box.width, y: box.y + (h.y / 760) * box.height };
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    const a = { x: box.x + ((z.cx - z.halfW) / 1280) * box.width, y: box.y + ((z.top + 4) / 760) * box.height };
-    const b2 = { x: box.x + ((z.cx + z.halfW) / 1280) * box.width, y: box.y + ((z.top + 4) / 760) * box.height };
-    await page.mouse.move(a.x, a.y, { steps: 6 });
-    await page.mouse.move(b2.x, b2.y, { steps: 10 });
-    await page.mouse.up();
-    await page.waitForTimeout(200);
+// 按真实小票逐层拖放，同一种配料可能要放多次。酱料从面包左侧抹到右侧。
+const recipe = await page.evaluate(() => window.__burgeria.game.activeOrder.recipe.slice(1, -1));
+for (const type of recipe) {
+  if (type === 'patty') {
+    await clickHit('tray');
+    continue;
   }
+  const { from, zone } = await page.evaluate(type => {
+    const g = window.__burgeria.game;
+    const h = g.hits.find(hit => hit.id === 'shelf:' + type && !hit.disabled);
+    return { from: h && [h.x + h.w/2, h.y + h.h/2], zone: g.assemblyZone() };
+  }, type);
+  assert(from, '小票上的配料不在配料台上 ' + type);
+  const move = (x,y,steps = 1) => page.mouse.move(
+    box.x + (x / 1280) * box.width, box.y + (y / 760) * box.height, { steps }
+  );
+  await move(...from);
+  await page.mouse.down();
+  if (type === 'sauce' || type === 'truffle') {
+    await move(zone.cx - zone.halfW, zone.top + 4, 5);
+    await move(zone.cx + zone.halfW, zone.top + 4, 10);
+  } else {
+    await move(zone.cx, zone.top + 8, 8);
+  }
+  await page.mouse.up();
 }
-const placed = await page.evaluate(() => window.__burgeria.game.stack.map((l) => l.type));
+const placed = await page.evaluate(() => window.__burgeria.game.stack.map(l => l.type));
+assert.deepEqual(placed, recipe);
 console.log('  已落位：', placed.join(' → '));
-await page.screenshot({ path: `${OUT}/05-stack.png` });
-
-// 点保温盘的肉饼
-await clickHit('tray');
-await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/06-assembled.png` });
 
 console.log('▶ 薯条 / 饮料（点了才做）');
@@ -228,7 +193,7 @@ const line = await page.evaluate(() => {
 });
 if (line.fries) {
   await clickHit('fry');
-  await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, { timeout: 20000 });
+  await page.waitForFunction(() => (window.__burgeria.game.fryers[0]?.t ?? 0) >= 0.88, null, { timeout: 60000 });
   await page.screenshot({ path: `${OUT}/06b-fries.png` });
   await clickHit('fry');
   await page.waitForTimeout(250);
@@ -246,7 +211,7 @@ if (line.drink) {
     const g = window.__burgeria.game;
     const o = g.activeOrder;
     return !!o && g.drinkReady(o);
-  }, { timeout: 12000 });
+  }, null, { timeout: 30000 });
   await page.screenshot({ path: `${OUT}/06c-drink.png` });
 } else {
   console.log('  （这单没点饮料）');
@@ -263,7 +228,10 @@ const cust = await page.evaluate(() => {
   const w = o && g.restaurant.byId(o.customerId);
   return w ? { x: w.x, y: w.y } : null;
 });
-if (cust) await click(cust.x, cust.y - 40);
+assert(cust, '未能端起餐盘找到对应顾客');
+await click(cust.x, cust.y - 40);
+await page.waitForFunction(() => window.__burgeria.game.served === 1);
+assert.equal(await page.evaluate(() => window.__burgeria.game.lastResult.exact), true);
 await page.waitForTimeout(900);
 await page.screenshot({ path: `${OUT}/07b-served.png` });
 

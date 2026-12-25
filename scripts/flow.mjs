@@ -2,6 +2,7 @@
  * 业务流程回归：单机一天结算 → 升级 → 双端联机对战 → 结果页
  * 用法：node scripts/flow.mjs [baseUrl]
  */
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
@@ -83,7 +84,7 @@ await pageB.addInitScript(() => {
 });
 await pageB.goto(BASE, { waitUntil: 'networkidle' });
 await pageB.waitForTimeout(800);
-await page.evaluate(() => localStorage.setItem('burgeria.name', '对手阿铁'));
+await pageB.evaluate(() => localStorage.setItem('burgeria.name', '对手阿铁'));
 await pageB.reload({ waitUntil: 'networkidle' });
 await page.evaluate(() => localStorage.setItem('burgeria.name', '我是一号'));
 await page.reload({ waitUntil: 'networkidle' });
@@ -136,4 +137,10 @@ console.log(JSON.stringify({
 }, null, 2));
 
 await browser.close();
-process.exit(errors.length ? 1 : 0);
+assert.deepEqual(errors, []);
+assert.equal(servedCount, 4);
+assert.equal(dayendVisible, 1);
+assert.equal(duelServed, 3);
+assert.equal(resultText.replace(/\s/g, ''), '胜利');
+assert.equal(rivalText.replace(/\s/g, ''), '惜败');
+assert(board.rows.length > 0, '对战结算后应有榜单记录');
