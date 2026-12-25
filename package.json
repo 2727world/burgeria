@@ -10,6 +10,8 @@
     "dev": "node --watch server/index.js",
     "check": "node scripts/check.mjs",
     "test": "node scripts/smoke.mjs",
+    "test:voyage": "node scripts/voyage.mjs",
+    "test:storage": "node scripts/storage.mjs",
     "test:rush": "node scripts/rush.mjs",
     "test:seaside": "node scripts/seaside.mjs",
     "test:3d": "node scripts/render3d.mjs",
@@ -23,10 +25,11 @@
     "test:watch": "node scripts/watch.mjs",
     "test:duel": "node scripts/duel.mjs",
     "shots": "node scripts/shots.mjs",
-    "db:drivers": "npm i pg mysql2",
+    "db:drivers": "npm i pg",
     "test:bot": "node scripts/botplay.mjs"
   },
   "dependencies": {
+    "mysql2": "^3.27.0",
     "three": "^0.170.0",
     "ws": "^8.23.1"
   },

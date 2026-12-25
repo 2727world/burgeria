@@ -10,6 +10,35 @@ permissions:
   statuses: write
 
 jobs:
+  mysql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: burgeria_test
+          MYSQL_USER: ci
+          MYSQL_PASSWORD: ci_local
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u ci -pci_local"
+          --health-interval 5s --health-timeout 4s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: MySQL 8.4 建表、比赛重放与存取
+        env:
+          BURGERIA_TEST_MYSQL: mysql://ci:ci_local@127.0.0.1:3306/burgeria_test?allowPublicKeyRetrieval=true
+        run: npm run test:storage
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -34,6 +63,11 @@ jobs:
 
       - name: 叠堡判定与每日排行
         run: npm run test:rush
+
+      - name: 五条航线、碰撞和 SQLite 跨版本存档
+        run: |
+          npm run test:voyage
+          npm run test:storage
 
       - name: WebSocket 协议回归
         run: npm run test:duel
