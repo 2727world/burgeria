@@ -25,7 +25,7 @@ async function newPage(tag, { three = false, name = '铁板小王' } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   watch(page, tag);
-  await page.goto(BASE, { waitUntil: 'networkidle' });
+  await page.goto(three ? new URL('?gpu=1',BASE).href : BASE, { waitUntil: 'networkidle' });
   await page.evaluate(({ on, who }) => {
     localStorage.setItem('burgeria.tutorial', 'done');
     localStorage.setItem('burgeria.name', who);
@@ -38,43 +38,75 @@ async function newPage(tag, { three = false, name = '铁板小王' } = {}) {
 }
 
 // 统一输出 jpg（同样画质只有 png 的 1/15，README 里加载也快）
-const shot = (page, name) => page.locator('#stage').screenshot({ path: `${OUT}/${name}`, type: 'jpeg', quality: 90 });
+const shot = (page, name) => page.locator('#stage').screenshot({ path: `${OUT}/${name}`, type: 'jpeg', quality: 94 });
 const wait = (page, ms) => page.waitForTimeout(ms);
 
 // 把店装满，截图里能看出装修效果
 const decorate = (page) => page.evaluate(() => {
   const g = window.__burgeria.game;
   g.money = 2000;
-  const ids = ['plaid', 'plant', 'rug', 'lamp', 'neon', 'window', 'booth', 'register'];
+  const ids = ['plaid', 'plant', 'rug', 'register'];
   for (const id of ids) g.buyDecor(id);
-  g.money = 40; // 截图里让"营业收入"看起来像真实一局
+  g.money = 146;
   return { owned: Object.keys(g.decor).length, money: g.money, bonus: g.bonus };
 });
 
-// 等人排队：至少 3 位，且有人正在点单
+// Prepare an illustrative lunch rush in an isolated browser profile.
 async function waitLobby(page) {
-  let last = null;
-  for (let i = 0; i < 220; i += 1) {
-    last = await page.evaluate(() => {
-      const g = window.__burgeria.game;
-      return {
-        walkers: g.restaurant.walkers.length,
-        ordering: g.restaurant.walkers.filter((w) => w.stage === 'ordering').length,
-        queue: g.queue.length,
-        three: g.is3d(),
-      };
-    });
-    if (last.walkers >= 3 && last.ordering >= 1) break;
-    await wait(page, 500);
-  }
-  return last;
+  return page.evaluate(async()=>{
+    const {makeOrderSeries}=await import('/js/shared/recipes.js');
+    const g=window.__burgeria.game;
+    g.restaurant.reset();
+    g.pending=makeOrderSeries(234,8);
+    g.reserved=0;
+    g.queue=[];
+    for (let i=0;i<3;i++) g.pending[i].takeaway=i===0;
+    for(let i=0;i<3;i++){
+      g.restaurant.spawnTimer=0;
+      for(let k=0;k<76;k++) g.update(.05);
+    }
+    const customers=g.restaurant.walkers;
+    for(const w of customers.slice(0,2)) if(w.stage==='order_chat') g.restaurant.takeOrder(w.id);
+    g.restaurant.notice.life=0;
+    document.querySelector('#toast').classList.remove('is-on');
+    g.effects=[];
+    return {walkers:customers.length,queue:g.queue.length,three:g.is3d()};
+  });
 }
 
 /* ---------------------------- ① 主菜单 ---------------------------- */
 const menu = await newPage('menu');
-await wait(menu, 2600); // 等着色器氛围跑热
+await wait(menu, 650);
 await shot(menu, 'menu.jpg');
 console.log('menu.jpg ✓');
+await menu.click('#btn-rush');
+await menu.click('#rush-start');
+await menu.evaluate(()=>{
+  const r=window.__burgeria.rush;
+  for(let i=0;i<3;i++) r.game.drop(r.game.nextAt+Math.round(820/r.game.speed));
+  r.updateTicket();
+  r.startAt=performance.now()-(r.game.nextAt+255);
+});
+await wait(menu,220);
+await shot(menu,'rush.jpg');
+await menu.click('#rush-home');
+await menu.click('#rush-back');
+await menu.click('#btn-practice');
+await wait(menu,320);
+await shot(menu,'lessons.jpg');
+await menu.click('[data-lesson="2"]');
+await menu.waitForFunction(()=>window.__burgeria.game.running);
+await menu.setViewportSize({width:390,height:844});
+await menu.evaluate(()=>{
+  const g=window.__burgeria.game;
+  g.stack=g.activeOrder.recipe.slice(1,-2).map(type=>({type,cook:.92,quality:1}));
+  g.clickFry(0);
+  g.fryers[0].t=.6;
+  g.addRawPatty();
+  g.grill[0].a=.83;
+});
+await wait(menu,240);
+await shot(menu,'portrait.jpg');
 await menu.context().close();
 
 /* ---------------------------- ② 前厅 / ③ 厨房 / ④ 商店（2D 管线） ---------------------------- */
@@ -94,7 +126,7 @@ await page.evaluate(() => {
   const g = window.__burgeria.game;
   g.addRawPatty();
   g.addRawPatty();
-  if (g.grill[0]) g.grill[0].a = 0.62;
+  if (g.grill[0]) g.grill[0].a = 0.76;
   if (g.grill[1]) { g.grill[1].a = 0.9; g.grill[1].flipped = true; g.grill[1].b = 0.34; g.grill[1].active = 1; }
   // 选中一单，按小票顺序先叠几层：截图里能看到绿勾、橙框高亮与「下一层」提示。
   // 第 1 天的单最多 3 层，摊开成食材卡不够看，这里把首单换成长单只为摆拍。
@@ -102,17 +134,19 @@ await page.evaluate(() => {
     const demo = ['sauce', 'patty', 'cheese', 'lettuce', 'tomato', 'bacon'];
     g.queue[0].recipe = ['bun_bottom', ...demo, 'bun_top'];
     g.queue[0].pattyCount = 1;
+    g.queue[0].fries = true;
+    if (g.queue[1]) g.queue[1].fries = true;
     g.shelf = ['cheese', 'lettuce', 'tomato', 'onion', 'pickle', 'bacon', 'sauce'];
     g.selected = 0;
     g.stack = demo.slice(0, 3).map((t) => ({ type: t, quality: 1, cook: 0.9 }));
   }
 });
-await wait(page, 1300);
+await wait(page, 820);
 // 炸篮状态在截图前一刻再设：等待期间 t 会继续涨，容易截成「过火」
 await page.evaluate(() => {
   const g = window.__burgeria.game;
   if (!g.queue.length) return;
-  g.fryers[0] = { orderId: g.queue[0].id, index: 0, t: 0.93 };
+  g.fryers[0] = { orderId: g.queue[0].id, index: 0, t: 0.88, rang:true };
   if (g.queue[1]) g.fryers[1] = { orderId: g.queue[1].id, index: 1, t: 0.34 };
 });
 await wait(page, 120);
@@ -156,7 +190,7 @@ await page.evaluate(() => window.__burgeria.game.restaurant.dispatch('r:shop'));
 await wait(page, 700);
 await shot(page, 'shop.jpg');
 console.log('shop.jpg ✓');
-await page.evaluate(() => window.__burgeria.game.restaurant.dispatch('r:shop-close'));
+await page.evaluate(() => window.__burgeria.game.restaurant.dispatch('r:shop'));
 
 /* ---------------------------- ⑥ 店铺经营：库存与保质期 / 招聘 ---------------------------- */
 await page.evaluate(() => {
@@ -235,7 +269,7 @@ for (let i = 0; i < 320; i += 1) {
   if (done) break;
   await page.evaluate(() => {
     const g = window.__burgeria.game;
-    if (!g.activeOrder) return;
+    if (!g.activeOrder) { for(let j=0;j<80;j++) g.update(.05); return; }
     const o = g.activeOrder;
     g.stack = o.recipe.slice(1, -1).map((t) => ({ type: t, quality: 1, cook: 0.92 }));
     if (o.fries) o.friesDone = { quality: 0.95 };
@@ -312,9 +346,16 @@ await three.evaluate(() => {
   if (g.grill[1]) g.grill[1].a = 0.78;
   if (g.grill[2]) { g.grill[2].a = 0.95; g.grill[2].flipped = true; g.grill[2].b = 0.5; g.grill[2].active = 1; }
 });
-await wait(three, 1600);
+await wait(three, 430);
 await shot(three, 'grill3d.jpg');
 console.log('grill3d.jpg ✓');
+await three.evaluate(()=>{
+  const g=window.__burgeria.game;
+  g.activeOrder.recipe=['bun_bottom','patty','cheese','tomato','lettuce','bacon','bun_top'];
+  g.stack=g.activeOrder.recipe.slice(1,-2).map(type=>({type,cook:.94,quality:1}));
+});
+await wait(three,450);
+await shot(three,'kitchen3d.jpg');
 
 /* ---------------------------- ⑧ 赛季排行榜 ---------------------------- */
 await three.evaluate(() => window.__burgeria.game.setView('lobby'));

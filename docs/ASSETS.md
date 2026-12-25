@@ -1,8 +1,14 @@
 # 外部素材与许可
 
-项目坚持「画面全部由代码绘制」：3D 场景里的地板、墙壁、柜台、桌布、地毯、烤盘钢板也都是运行时用 Canvas2D 画出来再当贴图用的，仓库里没有任何 png/jpg。
+本版配图由手绘 SVG、Canvas2D 路径与 three.js 场景构成。网页使用仓库内的字体、模型和矢量图，介绍页下的 JPEG 是游戏截图。
 
-真正引入的第三方代码 / 二进制资源只有两项：一款开源字体，和 3D 渲染库 three.js。
+| 资源 | 文件 |
+| --- | --- |
+| 海湾背景、猫店长米酥、招牌套餐与交互图标 | `public/art/bay.svg`、`miso.svg`、`special.svg`、`icons.svg` |
+| 汉堡分层、配料和角色 | `public/js/ink.js`、`plating.js`、`guests.js` |
+| 前厅与厨房 | `diner.js`、`counter.js`、`kitchen.js`、`decor.js` |
+| 厨师、顾客、后厨 GLB | `public/models/`，对应的 Blender 脚本见 `tools/blender/` |
+| 后处理与三维材质 | `public/js/gl.js`、`scene3d.js` |
 
 ## Baloo 2
 
@@ -26,20 +32,8 @@
 | 来源 | <https://github.com/mrdoob/three.js> |
 | 作者 | three.js authors（mrdoob 及贡献者） |
 | 许可 | MIT License，允许商用、修改、再分发，保留版权声明即可 |
-| 加载方式 | `scene3d.js` 里 `import('.../three.module.js')` 动态 import：只有切到 3D 时才下载并解析，2D 玩家不会为它付流量 |
+| 加载方式 | `game.js` 按需导入 `scene3d.js`，由场景模块加载 three.js 与 GLTFLoader |
 
-vendor 目录里保留的是构建产物，没有改动任何源码，因此按 MIT 要求只需随仓库保留许可声明（见 `public/vendor/three.module.js` 文件头）。
+## 音效与字体回退
 
-## 没有引入的部分（以及原因）
-
-- **音效 / 音乐**：全部用 WebAudio 实时合成（见 `public/js/audio.js`），没有下载任何音频文件，避免版权与体积问题。
-- **图片素材**：汉堡图层、顾客、家具、房间、图标全部是 Canvas2D 程序化绘制（`art.js` / `decor.js` / `restaurant.js`）；3D 的贴图同理，见 `scene3d.js` 的 `makeTexture()` 系列函数。
-- **模型文件**：没有任何 glTF/OBJ，桌椅柜台烤盘都是 `BoxGeometry` / `CylinderGeometry` / `PlaneGeometry` 拼的。
-- **着色器**：GLSL 全部手写（`gl.js`），没有使用任何后处理库。
-
-如果想继续替换成美术资源，推荐这些 CC0 来源：
-
-- [Kenney.nl](https://kenney.nl/assets)（CC0，含 UI、家具、食物图标）
-- [OpenGameArt](https://opengameart.org/)（注意逐项确认许可）
-- [Google Fonts](https://fonts.google.com/)（OFL，字体）
-- [Freesound](https://freesound.org/)（CC0 筛选，音效）
+`public/js/audio.js` 使用 Web Audio 实时合成点击、煎烤、计时和结算等音效。中文文本优先使用操作系统字体。

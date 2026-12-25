@@ -5,11 +5,11 @@
 ```
 ┌──────────────────────────── Browser ────────────────────────────┐
 │                                                                  │
-│  #scene (Canvas2D, 1280×760)          #gl (WebGL2, 满屏)         │
+│  #scene (Canvas2D)                    #gl (WebGL2)               │
 │  ┌────────────────────────┐  纹理    ┌─────────────────────────┐ │
 │  │ Game.render()          │ ───────▶ │ ShaderStage.render()    │ │
-│  │  · HUD / 小票 / 烤台    │          │  1 BG  2 SCENE 3 BRIGHT │ │
-│  │  · 装配 / 配料 / 特效   │          │  4 BLUR 5 COMPOSITE     │ │
+│  │  · HUD / 小票 / 烤台    │          │  1 SCENE  2 BRIGHT      │ │
+│  │  · 装配 / 配料 / 特效   │          │  3 BLUR   4 COMPOSITE   │ │
 │  └────────────────────────┘          └─────────────────────────┘ │
 │            ▲                                     ▲               │
 │            │ 状态                                │ uniforms      │
@@ -30,39 +30,43 @@
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-关键约束：`Game` 不接触 DOM，也不接触 WebGL；它只维护状态、产出绘制指令和 `fx` 参数。
-`main.js` 是唯一的装配层，负责把三者连接起来。这样单机 / 联机 / 训练模式可以共用同一套逻辑。
+营业、练习、竞速由 `Game` 统一更新，`main.js` 协调界面、网络与渲染。`portrait.js` 复用同一批状态、点击指令和计分方法。手绘场景由 `counter.js`、`diner.js`、`guests.js`、`kitchen.js` 和 `plating.js` 合成。横屏用户启用三维模式时才加载 `scene3d.js`。
+
+中途存档由 `shift.js` 实现。只序列化营业数据和顾客的订单、座位标识，恢复时将顾客重新关联到运行中的订单与座位对象。菜单、练习、竞速和叠堡不修改当前店铺的进度。
+
+限时叠堡使用独立的 `RushScreen`。浏览器与服务器运行相同的 `shared/rush.js`，根据北京时间的日期生成配方。每局只提交落料时刻，服务器重放动作并计算得分。
 
 ## 2. 一帧的生命周期
 
-1. `requestAnimationFrame` 回调，`dt` 上限 0.05s（避免切后台后一次跳太多）。
-2. `game.update(dt)`：烤制进度、订单耐心、粒子、特效、天数结束判定。
-3. `sceneCtx.clearRect()` → `game.render(sceneCtx)`（仅在 `game.running` 时，菜单/结算页只留着色器背景）。
-4. `stage.render(sceneCanvas, uniforms)`：把 2D 画布当纹理上传，跑 5 个 pass。
-5. `stage.quality` 跟随 `game.quality`（低画质跳过 Bloom 两个 pass）。
+1. 主循环使用 `requestAnimationFrame`，单次模拟步长最高 0.1 秒。主菜单和结算页跳过游戏渲染。
+2. `game.update(dt)` 更新烤制进度、订单耐心、顾客、特效和当天结算。
+3. `game.render(sceneCtx)` 从不透明地砖开始绘制场景，并刷新可点击区域。
+4. `stage.render(sceneCanvas, uniforms)` 更新纹理。高清档走四个阶段，流畅档跳过两次辉光采样。
+5. 无 WebGL2 时，页面直接显示 Canvas2D 画布。
 
 ## 3. 着色器 uniform 与游戏状态的绑定
 
 | uniform | 来源 | 视觉表现 |
 | --- | --- | --- |
-| `uTime` | `game.time` | 云团流动、火星上升、热浪相位 |
-| `uHeat` | 烤台上饼的数量 / 4（0.25~1.4） | 烤盘区域热浪强度、炉底余烬亮度 |
+| `uTime` | `game.time` | 热浪相位和颗粒 |
+| `uHeat` | 横屏厨房正在烤制的肉饼数 | 烤盘区域热浪强度 |
 | `uHeatRect` | 烤盘矩形换算到 UV | 限定热浪只发生在烤盘附近 |
-| `uChroma` | `0.45 + shake*2.6` | 出餐/翻面瞬间的 RGB 分离 |
-| `uShake` | 翻面 0.25、出餐 0.5、失误 0.9，指数衰减 | UV 抖动 + Canvas 层位移 |
+| `uChroma` | `0.02 + shake * 0.24` | 出餐或翻面瞬间的 RGB 分离 |
+| `uShake` | 翻面 0.25、出餐 0.5、配方出错交付 0.9，每秒衰减 3.2 | UV 抖动 + Canvas 层位移 |
 | `uFlash` / `uFlashColor` | 成功金色 / 失败红色 | 全屏闪光叠加 |
-| `uMood` | `rep / 100` | 背景暖光亮度（声望高更热闹） |
 
 ## 4. 玩法状态机
 
 ```
-pending(待生成) ──spawn──▶ waiting(排队中) ──serve──▶ 结算 → 完成
-                              │
-                              └──patience=0──▶ 顾客离开（声望 -6，连击清零）
+pending(待进店) → reserved(进店与点单) → waiting(已接单) → 交付 → 结算
+                                          ├─ 营业超时 → 顾客离开，声望下降，连击清零
+                                          ├─ 竞速超时 → 速度分归零，保留小票
+                                          └─ 练习不限时
 
 生肉饼 ──点击──▶ 烤台(a面加热) ──点击──▶ 翻面(b面加热) ──点击──▶ 保温盘 ──点击──▶ 汉堡层
 
-配料格 ──按下──▶ 拿在手上（drag） ──拖到面包上──▶ 松手落位（记录 offset / align）
+配料格 ──轻点──▶ 快捷加料
+   ├──按住──▶ 拿在手上（drag） ──拖到面包上──▶ 松手落位（记录 offset / align）
    │                                   └──没拖到面包上──▶ 退回配料台，不扣料
    └──酱 / 松露酱──▶ 按住横抹 ──▶ coverage 0~1 ──▶ 松手按覆盖度记一层
 ```
@@ -98,12 +102,12 @@ A                     Server                      B
 
 ## 6. 数据库
 
-单文件 SQLite（`data/burgeria.db`，WAL 模式），通过 `node:sqlite` 的同步 API 访问，
-所有 SQL 与语句预编译集中在 `server/db.js` 顶部，方便日后迁移到 MySQL/PostgreSQL。
+`server/sql.js` 定义建表与查询语句，`server/db.js` 封装数据访问。默认在 `data/burgeria.db` 使用 SQLite，外部数据库可选 PostgreSQL 或 MySQL。
 
 - `runs`：每局（每天）一条，含分数、收入、单数、连击、准确率、升级列表。
 - `players`：按名字聚合（`runs` / `best_score` / `total_money`），用 `ON CONFLICT` 累加。
 - `matches`：联机对战结果，用于「对战排行榜」与服务端统计。
+- `rush_scores` 按日期和玩家名保留当日叠堡最高分，和营业、对战榜分开。
 - `events`：埋点，只记 `boot` / `start` / `day` / `bankrupt` 四个节点（`kind`、`day`、`value`、`player`、`created_at`）。
   用它算今日开局数、近七天「开局 → 日结 → 倒闭」漏斗，以及按「进店的不同自然日」算的回访率 ——
   不追踪点击、不存任何身份信息，也不接第三方统计；写在同一张 SQLite 里，`/api/stats` 一并返回。
