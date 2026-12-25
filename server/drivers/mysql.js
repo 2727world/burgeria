@@ -20,7 +20,7 @@ export async function createMysqlStore({ url }) {
 
   return {
     kind: 'mysql',
-    label: url.replace(/:[^:@/]+@/, ':***@'),
+    label: new URL(url).hostname + new URL(url).pathname,
     async exec(sql) {
       await pool.query(sql);
     },

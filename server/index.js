@@ -6,9 +6,10 @@ import { createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  addRun, saveRush, rushBoard, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind,
+  addRun, saveRush, rushBoard, saveVoyage, voyageBoard, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind,
   addEvent, eventSummary, todayFlow,
 } from './db.js';
+import { validRoute, replayVoyage, VOYAGE_VERSION } from '../public/js/shared/voyage.js';
 import { replayRush, rushDay, ROUND_MS } from '../public/js/shared/rush.js';
 import { currentSeason } from '../public/js/shared/season.js';
 
@@ -142,6 +143,27 @@ export async function createServer() {
         return sendJSON(res, 200, {
           ok: true, ...base, today, events, recent: await recentMatches(5),
         });
+      }
+
+      if (path === '/api/voyage' && req.method === 'GET') {
+        const key = url.searchParams.get('route') ?? '0';
+        const route = Number(key);
+        if (!validRoute(route) || String(route) !== key) {
+          return sendJSON(res, 400, { ok: false, error: '航线不存在' });
+        }
+        return sendJSON(res, 200, { ok: true, route, rows: await voyageBoard(route) });
+      }
+
+      if (path === '/api/voyage' && req.method === 'POST') {
+        if (!allow('voyage:' + req.socket.remoteAddress, 12, 60_000)) {
+          return sendJSON(res, 429, { ok: false, error: '提交过于频繁' });
+        }
+        const input = await readBody(req);
+        const result = input?.version === VOYAGE_VERSION && typeof input.player === 'string' &&
+          replayVoyage(input.route, input.gear, input.inputs);
+        if (!result) return sendJSON(res, 400, { ok: false, error: '无效或未过关的航行记录' });
+        const placement = await saveVoyage(input.route, input.player, result);
+        return sendJSON(res, 201, { ok: true, route: input.route, ...result, ...placement });
       }
 
       if (path === '/api/rush' && req.method === 'GET') {

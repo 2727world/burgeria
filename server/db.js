@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { currentSeason, isSeason } from '../public/js/shared/season.js';
 import { MAX_LEVEL } from '../public/js/shared/progress.js';
-import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql, upsertRushSql } from './sql.js';
+import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql, upsertRushSql, upsertVoyageSql } from './sql.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = resolve(__dirname, '..', 'data');
@@ -65,13 +65,9 @@ export const dbLabel = store.label;
 
 /* ------------------------------------------------------------------ 建表 / 迁移 */
 
-for (const sql of schemaStatements(dialect)) {
-  try {
-    await store.exec(sql);
-  } catch (err) {
-    // MySQL 不支持 CREATE INDEX IF NOT EXISTS，重复建索引直接忽略
-    if (!/Duplicate key name|already exists/i.test(err.message)) throw err;
-  }
+const schema = schemaStatements(dialect);
+for (const sql of schema) {
+  if (sql.startsWith('CREATE TABLE')) await store.exec(sql);
 }
 
 /** 老库补列：缺什么补什么，不删档 */
@@ -83,7 +79,8 @@ async function ensureColumns() {
     } else {
       const row = await store.get(
         `SELECT COUNT(*) AS n FROM information_schema.columns
-         WHERE table_name = ? AND column_name = ?`,
+         WHERE table_schema = ${store.kind === 'mysql' ? 'DATABASE()' : 'current_schema()'}
+           AND table_name = ? AND column_name = ?`,
         [table, column]
       );
       const n = Number(row?.n ?? 0);
@@ -99,6 +96,17 @@ async function ensureColumns() {
   }
 }
 await ensureColumns();
+
+// Old databases may not have runs.season until the migration above has completed.
+for (const sql of schema) {
+  if (!sql.startsWith('CREATE INDEX')) continue;
+  try {
+    await store.exec(dialect.indexIfNotExists
+      ? sql.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS') : sql);
+  } catch (err) {
+    if (err.code !== 'ER_DUP_KEYNAME') throw err;
+  }
+}
 
 console.log(`  🗄  数据库：${store.kind}  →  ${store.label}`);
 
@@ -122,6 +130,15 @@ export async function saveRush(day, name, score) {
 }
 
 export const rushBoard = (day) => store.all(SQL.dailyBoard, [day]);
+
+export const voyageBoard = route => store.all(SQL.voyageBoard, [route]);
+
+export async function saveVoyage(route, name, result) {
+  const player = cleanName(name);
+  await store.run(upsertVoyageSql(dialect), [route, player, result.score, result.stars]);
+  const row = await store.get(SQL.voyageRank, [route, player]);
+  return { rank: Number(row.place), best: Number(row.score), bestStars: Number(row.stars) };
+}
 
 /** 提交一局战绩，返回本局在本赛季的排名 */
 export async function addRun(payload = {}) {

@@ -22,6 +22,10 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/api/health'),
   stats: () => request('/api/stats'),
+  voyageBoard: route => request('/api/voyage?route=' + encodeURIComponent(route), { signal: AbortSignal.timeout(6500) }),
+  submitVoyage: payload => request('/api/voyage', {
+    method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(6500),
+  }),
   rushBoard: () => request('/api/rush'),
   submitRush: (payload) =>
     request('/api/rush', { method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(6500) }),

@@ -78,6 +78,14 @@ export function schemaStatements(d) {
       PRIMARY KEY (played_on, player)
     )`,
     'CREATE INDEX idx_rush_day ON rush_scores(played_on, score)',
+    `CREATE TABLE IF NOT EXISTS voyage_scores (
+      route       ${d.int} NOT NULL,
+      player      ${d.text} NOT NULL,
+      score       ${d.int} NOT NULL,
+      stars       ${d.int} NOT NULL,
+      PRIMARY KEY (route, player)
+    )`,
+    'CREATE INDEX idx_voyage_route ON voyage_scores(route, score)',
     `CREATE TABLE IF NOT EXISTS matches (
       id          ${d.pk},
       room        ${d.text} NOT NULL,
@@ -128,7 +136,24 @@ export function upsertRushSql(d) {
     : `ON CONFLICT (played_on, player) DO UPDATE SET score = ${d.max}(rush_scores.score, excluded.score)`);
 }
 
+/** Best score and stars are independent milestones. Neither should ever regress. */
+export function upsertVoyageSql(d) {
+  const insert = 'INSERT INTO voyage_scores (route, player, score, stars) VALUES (?, ?, ?, ?) ';
+  const merge = column => d.upsert === 'onDuplicate'
+    ? `${column} = GREATEST(${column}, VALUES(${column}))`
+    : `${column} = ${d.max}(voyage_scores.${column}, excluded.${column})`;
+  const update = d.upsert === 'onDuplicate'
+    ? 'ON DUPLICATE KEY UPDATE '
+    : 'ON CONFLICT (route, player) DO UPDATE SET ';
+  return insert + update + [merge('score'), merge('stars')].join(', ');
+}
+
 export const SQL = {
+  voyageBoard: `SELECT player, score, stars FROM voyage_scores
+    WHERE route = ? ORDER BY score DESC, stars DESC, player ASC LIMIT 10`,
+  voyageRank: `SELECT s.score, s.stars, 1 + (SELECT COUNT(*) FROM voyage_scores rival
+      WHERE rival.route = s.route AND rival.score > s.score) AS place
+    FROM voyage_scores s WHERE s.route = ? AND s.player = ?`,
   dailyBoard: 'SELECT player, score FROM rush_scores WHERE played_on = ? ORDER BY score DESC, player ASC LIMIT 10',
   dailyRank: `SELECT s.score, 1 + (SELECT COUNT(*) FROM rush_scores other
       WHERE other.played_on = s.played_on AND other.score > s.score) AS place
