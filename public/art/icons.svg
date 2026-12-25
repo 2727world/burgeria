@@ -71,4 +71,34 @@
   </symbol>
   <symbol id="pause" viewBox="0 0 40 40"><path stroke="#5f3029" stroke-linecap="round" stroke-width="8" d="M13 10v20m14-20v20"/></symbol>
   <symbol id="home" viewBox="0 0 48 48"><path fill="#ffb149" stroke="#633429" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" d="M4 22 24 5l20 17h-5v19H29V28H19v13H9V22Z"/></symbol>
+  <symbol id="boat" viewBox="0 0 68 56">
+    <g stroke="#60302a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#fff7dc" d="M13 33l4-13h25l9 9-13 9z"/>
+      <path fill="#6fddeb" d="M24 21v-9h13l9 11z"/>
+      <path fill="#e34d35" d="M22 21V4L8 9l14 5"/>
+      <path fill="#fc6342" d="M8 30l55-7-15 22H15z"/>
+      <path fill="#fff9e9" d="M8 30l55-7-5 7-47 6z"/>
+      <path fill="#45c6ee" d="M3 39q9 9 19 1 11 6 19-1 10 7 21-1-3 15-21 11-10 5-20 0Q8 54 3 39z"/>
+      <path fill="none" d="M9 23H4m8-5H9"/>
+    </g>
+  </symbol>
+  <symbol id="ring" viewBox="0 0 48 48">
+    <circle cx="24" cy="24" r="15" fill="none" stroke="#643029" stroke-width="16"/>
+    <circle cx="24" cy="24" r="15" fill="none" stroke="#ff5036" stroke-width="11"/>
+    <circle cx="24" cy="24" r="15" fill="none" stroke="#fffada" stroke-width="11" stroke-dasharray="11.78 11.78" transform="rotate(-22.5 24 24)"/>
+  </symbol>
+  <symbol id="magnet" viewBox="0 0 48 48">
+    <g stroke="#643029" stroke-width="2.8" stroke-linejoin="round">
+      <path fill="#ef5141" d="M5 6h12v19a7 7 0 0 0 14 0V6h12v19A19 19 0 0 1 5 25z"/>
+      <path fill="#b7efff" d="M5 6h12v9H5zm26 0h12v9H31z"/>
+    </g>
+  </symbol>
+  <symbol id="turbo" viewBox="0 0 48 48">
+    <path fill="#ffbc22" stroke="#643029" stroke-width="3.2" stroke-linejoin="round" d="M23 3h15L28 19h14L14 45l6-18H6z"/>
+    <path fill="none" stroke="#fffeaf" stroke-width="3" stroke-linecap="round" d="M16 21l9-13h6"/>
+  </symbol>
+  <symbol id="medal" viewBox="0 0 48 48">
+    <path fill="#ffc229" stroke="#632d23" stroke-width="3" stroke-linejoin="round" d="M24 3l7 13 15 3-11 10 2 15-13-7-13 7 2-15L2 19l15-3z"/>
+    <path fill="none" stroke="#fff694" stroke-width="3" stroke-linecap="round" d="M13 22l8-2 4-8"/>
+  </symbol>
 </svg>

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/css/app.css" />
 <link rel="stylesheet" href="/css/bay.css" />
 <link rel="stylesheet" href="/css/rush.css" />
+<link rel="stylesheet" href="/css/voyage.css" />
 <link rel="icon" href="/art/miso.svg" />
 </head>
 <body class="cover">
@@ -82,10 +83,78 @@
             <button class="play-key play-key--start" id="btn-solo">
               <svg class="ico" aria-hidden="true"><use href="/art/icons.svg#store"/></svg><span class="btn--hero__label">开始营业</span><i class="play-triangle"></i>
             </button>
-            <button class="play-key play-key--rush" id="btn-rush"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#clock"/></svg><span>限时叠堡</span><small>60 秒</small></button>
+            <button class="play-key play-key--rush" id="btn-voyage"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#boat"/></svg><span>海湾快送</span><small>新 · 5 关</small></button>
             <button class="play-key" id="btn-practice"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#hat"/></svg><span>练习厨房</span></button>
+            <button class="play-key" id="btn-rush" title="60 秒限时挑战"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#clock"/></svg><span>限时叠堡</span></button>
             <button class="play-key" id="btn-duel"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#duel"/></svg><span>联机对战</span></button>
           </div>
+        </div>
+      </section>
+
+      <section class="screen screen--voyage" id="screen-voyage" aria-label="海湾快送">
+        <div id="v-map">
+          <header class="voyage-top">
+            <button class="round-key" id="v-home" aria-label="返回主菜单"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#home"/></svg></button>
+            <h2><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#boat"/></svg>海湾快送</h2>
+            <div class="v-stars"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#medal"/></svg><span id="v-total">0 / 15</span></div>
+          </header>
+          <div class="v-chart">
+            <canvas id="v-chart-art" aria-hidden="true"></canvas>
+            <nav id="v-routes" aria-label="选择航线"></nav>
+          </div>
+          <aside class="v-paper v-detail">
+            <div class="v-destination">
+              <div>
+                <span id="v-stage"></span>
+                <h3 id="v-place"></h3>
+              </div>
+              <button class="round-key" id="v-ranks" aria-label="本关排行榜" title="本关排行榜"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#trophy"/></svg></button>
+            </div>
+            <p id="v-story"></p>
+            <div class="v-stripe"><span id="v-goal"></span><span id="v-best"></span></div>
+            <div class="v-loadout" aria-label="装备，任选一件">
+              <button data-gear="0"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#ring"/></svg><b></b><small></small></button>
+              <button data-gear="1"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#magnet"/></svg><b></b><small></small></button>
+              <button data-gear="2"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#turbo"/></svg><b></b><small></small></button>
+            </div>
+            <div class="v-dock">
+              <canvas id="v-boat" width="280" height="235" aria-hidden="true"></canvas>
+              <div>
+                <div id="v-colors" aria-label="船身涂装"></div>
+                <span id="v-reward"></span>
+              </div>
+            </div>
+            <button id="v-go" class="play-key play-key--start">开船出发<i class="play-triangle"></i></button>
+          </aside>
+        </div>
+        <div id="v-race" hidden>
+          <canvas id="v-water" aria-hidden="true"></canvas>
+          <canvas id="v-world" aria-label="点击航道或左右滑动换道，接住汉堡，开到客人面前交餐"></canvas>
+          <div class="v-ticker"><i></i></div>
+          <div class="v-hud">
+            <div class="v-status">
+              <div><span id="v-health"></span><b id="v-score">0</b></div>
+              <span id="v-combo"></span>
+            </div>
+            <div class="v-next"><b id="v-orders"></b><span id="v-cargo"></span></div>
+            <button id="v-pause" class="round-key" aria-label="暂停"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#pause"/></svg></button>
+          </div>
+          <div id="v-coach"></div>
+          <div class="v-controls">
+            <button class="round-key" aria-label="向左换道" id="v-left"><i></i></button>
+            <button class="play-key" id="v-boost" aria-label="超级冲浪"><i></i><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#turbo"/></svg><span></span></button>
+            <button class="round-key" aria-label="向右换道" id="v-right"><i></i></button>
+          </div>
+        </div>
+        <div id="v-shade" hidden>
+          <section class="v-paper v-panel" role="dialog" aria-modal="true" aria-labelledby="v-title">
+            <h2 id="v-title"></h2>
+            <div id="v-summary"></div>
+            <p id="v-note" role="status"></p>
+            <button id="v-ok" class="play-key play-key--start"></button>
+            <button id="v-retry" class="play-key">再来一局</button>
+            <button id="v-return" class="text-key">返回海图</button>
+          </section>
         </div>
       </section>
 

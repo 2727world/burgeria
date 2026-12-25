@@ -3,6 +3,7 @@
  */
 import { LESSONS } from './guidance.js';
 import { drawMiniBurger } from './art.js';
+import { VoyageScreen } from './voyage.js';
 import { RushScreen } from './rush.js';
 import { ShaderStage } from './gl.js';
 import { Game, VIEW } from './game.js';
@@ -40,6 +41,14 @@ const game = new Game({
   onBankrupt: handleBankrupt,
 });
 const duel = new DuelClient();
+const voyage = new VoyageScreen({
+  audio,
+  leave: () => {
+    currentMode = 'solo';
+    showScreen('screen-menu');
+    $('#btn-voyage').focus({ preventScroll: true });
+  },
+});
 const rush = new RushScreen({
   audio,
   leave: () => {
@@ -299,7 +308,7 @@ glCanvas.addEventListener('pointerleave', (ev) => {
 });
 
 window.addEventListener('keydown', (ev) => {
-  if (rush.key(ev)) return;
+  if (voyage.key(ev) || rush.key(ev)) return;
   // 模态层开着时 Esc 只关模态：不然会把底下的游戏悄悄解冻（经营面板是暂停态的）
   const modalOpen = $$('.modal.is-active').length > 0;
   if (ev.key === 'Escape' && modalOpen) {
@@ -345,7 +354,7 @@ document.addEventListener('visibilitychange', () => {
 function showScreen(id) {
   $('#toast').classList.remove('is-on');
   $$('.screen').forEach((el) => el.classList.toggle('is-active', el.id === id));
-  document.body.classList.toggle('cover', ['screen-menu','screen-rush','screen-practiced'].includes(id));
+  document.body.classList.toggle('cover', ['screen-menu','screen-rush','screen-practiced','screen-voyage'].includes(id));
   if (id === 'screen-menu') {
     syncMenuButtons();
     syncSound();
@@ -406,6 +415,13 @@ function bindUI() {
       showScreen('screen-menu');
       selectLesson();
     }
+  });
+  $('#btn-voyage').addEventListener('click', () => {
+    audio.unlock();
+    store.name = $('#player-name').value.trim() || randomName();
+    currentMode = 'voyage';
+    showScreen('screen-voyage');
+    voyage.open(store.name);
   });
   $('#btn-rush').addEventListener('click', () => {
     audio.unlock();
@@ -1830,4 +1846,4 @@ function escapeHtml(s) {
 boot();
 
 // 调试 / 自动化测试钩子
-window.__burgeria = { game, duel, rush, api, stage: () => stage };
+window.__burgeria = { game, duel, rush, voyage, api, stage: () => stage };
