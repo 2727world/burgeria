@@ -15,6 +15,7 @@ import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { fitMiso, poseMiso } from './miso3d.js';
 import { LAYERS } from './shared/recipes.js';
+import { TABLES } from './restaurant.js';
 
 const TILT = THREE.MathUtils.degToRad(55); // 从正上方往下压的角度
 const SIN = Math.sin(TILT);
@@ -44,14 +45,6 @@ const SLOT_CY = 220;
 const wallZ = (y2d) => wz(y2d) + 18;
 /** 墙 box 厚 10，半厚 10/cos55° ≈ 8.7 —— 挂墙上的东西必须超过这个 z，否则会陷进墙里 */
 const WALL_FACE = wallZ(262) + 9;
-
-const TABLES = [
-  { x: 300, y: 352, r: 46, zone: 'window' },
-  { x: 452, y: 330, r: 42, zone: 'window' },
-  { x: 330, y: 540, r: 48, zone: 'hall' },
-  { x: 140, y: 640, r: 46, zone: 'hall' },
-  { x: 300, y: 704, r: 42, zone: 'hall' },
-];
 
 function slotX(i) {
   const pad = 18;
@@ -488,6 +481,24 @@ function boxMesh(w, h, d, mat) {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** A single lightweight prototype. The ten place settings share the same meshes. */
+function makeTableMeal() {
+  const tray=new THREE.Group();
+  const mat=color=>new THREE.MeshStandardMaterial({color,roughness:.66,emissive:color,emissiveIntensity:.12});
+  const bun=mat(0xf19332);
+  for(const [y,h,r,m] of [
+    [1.4,2.8,10,bun], [4.2,3,10.6,mat(0x76371f)], [6.1,1.2,11.2,mat(0xffbf00)],
+    [7.5,1.65,10.4,mat(0xe44121)], [8.8,1.7,11.4,mat(0x83bf25)],
+  ]) {
+    const layer=cylMesh(r,h,m,16);
+    layer.position.y=wy(y); tray.add(layer);
+  }
+  const crown=new THREE.Mesh(new THREE.SphereGeometry(10.5,18,10),bun);
+  crown.scale.y=.68; crown.position.y=wy(10.4);
+  tray.add(crown);
+  return tray;
 }
 
 function cylMesh(r, h, mat, seg = 20) {
@@ -1331,6 +1342,7 @@ export class Scene3d {
 
     // 桌子 + 椅子
     this.tableGroups = [];
+    const mealTemplate=makeTableMeal();
     const tableTopMat = M.table();
     const tableLegMat = M.darkWood();
     // 椅子：深胡桃木框 + 米色坐垫。原来通体一个棕色，落在同样偏棕的地板上
@@ -1404,6 +1416,15 @@ export class Scene3d {
       menuCard.rotation.z = 0.12;
       ware.add(p1, p2, wareCup, ketchup, ketchupCap, napkin, menuCard);
       g.add(ware);
+
+      g.userData.meals=[p1,p2].map(p=>{
+        const meal=mealTemplate.clone();
+        meal.position.copy(p.position);
+        meal.position.y+=wy(1.35);
+        meal.visible=false;
+        g.add(meal);
+        return meal;
+      });
 
       // 脏餐具
       const dishes = new THREE.Group();
@@ -1651,6 +1672,11 @@ export class Scene3d {
       g.userData.cloth.visible = !!decor.plaid;
       const dirty = restaurant.seats.some((s) => s.table === t && s.dirty > 0);
       g.userData.dishes.visible = dirty;
+      for(const [k,meal] of g.userData.meals.entries()){
+        const guest=restaurant.walkers.find(w=>w.stage==='eat' && w.seat?.table===t && w.seat.face===(k?-1:1));
+        meal.visible=!!guest;
+        if (guest) meal.scale.setScalar(guest.eating < 2.5 ? 0.58 : guest.eating < 5 ? 0.8 : 1);
+      }
     });
 
     // 挂钟
@@ -1736,25 +1762,15 @@ export class Scene3d {
         leg.rotation.x = k === 0 ? legSwing : -legSwing;
       });
       if (u.armL) u.armL.rotation.x = -legSwing * 0.8;
-      if (u.armR) u.armR.rotation.x = legSwing * 0.8;
+      if (u.armR) u.armR.rotation.x = sit ? -1.33-.55*Math.cos(w.t*3.2) : legSwing * 0.8;
       let variation = 0;
       for (const char of String(w.id ?? '')) variation = (variation * 31 + char.charCodeAt(0)) >>> 0;
       const scale = CUSTOMER_SCALE * (0.96 + (variation % 9) * 0.01);
       mesh.scale.set(scale, sit ? scale * 0.92 : scale, scale);
     });
 
-    // 厨师：呼吸待机，烤盘有工作时加上更明显的翻煎动作
-    if (this.chefModel) {
-      const t = restaurant.time || 0;
-      const cooking = this.game.grill.some((patty) => patty && patty.active === 0);
-      const armSwing = cooking ? 0.2 : 0.055;
-      this.chefModel.position.y = wy(Math.sin(t * 1.6) * 0.5);
-      if (this.chefHead) this.chefHead.rotation.y = Math.sin(t * 0.42) * 0.13;
-      this.chefArms?.forEach((arm, i) => {
-        arm.rotation.x = Math.sin(t * (cooking ? 3.2 : 1.25) + i * Math.PI) * armSwing;
-      });
-    }
-
+    // 通过真实的营业时钟驱动动作。
+    if(this.chefModel) this.chefModel.position.y=wy(Math.sin(t*1.6)*.5);
     if(this.miso) {
       poseMiso(this.miso, t, restaurant.walkers.some(w=>w.stage==='order_chat'),
         this.game.grill.some(Boolean), this.chefArms);

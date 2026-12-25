@@ -85,6 +85,19 @@ try {
     return uv.length > 0 && uv.every(Number.isFinite) && stage().gl.getError() === 0;
   }));
   await page.screenshot({ path: 'shots/3d-serve.png' });
+  assert.deepEqual(await page.evaluate(()=>{
+    const {scene3d:s,restaurant:r}=window.__burgeria.game;
+    const guest=r.walkers[0], old={...guest}, seat=r.seats[0], table=s.tableGroups[0].userData;
+    Object.assign(guest,{stage:'eat',seat,eating:7}); s.syncLobby(r);
+    const served=table.meals[0].visible&&!table.meals[1].visible;
+    guest.eating=1.5; s.syncLobby(r);
+    const bite=table.meals[0].scale.x<1;
+    Object.assign(guest,old,{seat:old.seat}); seat.dirty=8; s.syncLobby(r);
+    const dirty=table.dishes.visible&&!table.meals[0].visible;
+    seat.dirty=0; s.syncLobby(r);
+    return [served,bite,dirty,!table.dishes.visible];
+  }),[true,true,true,true]);
+  console.log('✓ 三维桌位按堂食状态显示汉堡、进餐、待收餐具和空桌');
   await click('toggle3d');
   await page.waitForFunction(() => !window.__burgeria.game.is3d());
   await click('r:hand:' + await page.evaluate(() => window.__burgeria.game.serving.customerId));

@@ -48,7 +48,7 @@ const TAKEOUT_SLOTS = [
  * - window 靠窗区（左上，离窗近、光线好）
  * - hall   大厅（中下，离门近、进出方便）
  */
-const TABLES = [
+export const TABLES = [
   { x: 300, y: 352, r: 46, zone: 'window' },
   { x: 452, y: 330, r: 42, zone: 'window' },
   { x: 330, y: 540, r: 48, zone: 'hall' },
