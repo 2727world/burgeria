@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { BestBoat, validTrace } from '../public/js/ghost.js';
 import { Voyage, ROUTES, GEAR, makeCourse, MAX_INPUTS, MOVE_MS, replayVoyage } from '../public/js/shared/voyage.js';
 
 for (const [route, config] of ROUTES.entries()) {
@@ -38,8 +39,24 @@ for (const [route, config] of ROUTES.entries()) {
     assert(assisted.boosts > 0);
     assert.deepEqual(replayVoyage(route, gear, assisted.inputs), assisted.result());
     assert(assisted.score > race.score);
+
+    const record = { score: assisted.score, trace: {gear, inputs:assisted.inputs} };
+    assert.equal(validTrace(route, {...record,score:0}), null);
+    assert.equal(validTrace(route, {...record,score:assisted.score-1}), null);
+    assert.equal(validTrace(route, {...record,trace:{gear,inputs:'bad'}}),null);
+    const ghost = new BestBoat(route, validTrace(route, record));
+    for(let at=0; at<assisted.duration; at+=451) {
+      ghost.advance(at);
+      const pos=ghost.position();
+      assert(pos>=0 && pos<=2);
+      ghost.advance(at); // a redraw while paused cannot create an extra move
+      assert.equal(ghost.position(), pos);
+    }
+    ghost.advance(assisted.duration);
+    assert.deepEqual(ghost.rival.result(),assisted.result());
+    assert.equal(ghost.difference(assisted.score),'平分');
   }
-  console.log('✓ ' + config.name + '  三套装备可满星，粗粒度时钟与回放一致');
+  console.log('✓ ' + config.name + '  三套装备可满星，粗粒度时钟、纪录艇与回放一致');
 }
 
 const steering = new Voyage(0);

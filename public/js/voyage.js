@@ -5,6 +5,7 @@ import { Seascape } from './seascape.js';
 import { drawChart, medal } from './chart.js';
 import { api } from './net.js';
 import { RegattaClient } from './regatta.js';
+import { BestBoat, validTrace } from './ghost.js';
 
 const $ = id => document.getElementById('v-'+id);
 const saveKey = 'burgeria.voyage.v'+VOYAGE_VERSION;
@@ -19,11 +20,14 @@ function loadProgress() {
   try { saved=JSON.parse(localStorage.getItem(saveKey)); } catch { /* fresh chart */ }
   const progress=ROUTES.map((_,i)=>{
     const record=saved?.progress?.[i];
-    return {score:clamp(record?.score,0,999999),stars:clamp(record?.stars,0,3)};
+    return {
+      score:clamp(record?.score,0,999999), stars:clamp(record?.stars,0,3),
+      trace:validTrace(i,record),
+    };
   });
   const total=progress.reduce((sum,r)=>sum+r.stars,0);
   const paint=clamp(saved?.paint,0,PAINTS.length-1);
-  return {progress,paint:total>=PAINTS[paint].stars?paint:0,gear:clamp(saved?.gear,0,GEAR.length-1)};
+  return {progress,ghost:saved?.ghost!==false,paint:total>=PAINTS[paint].stars?paint:0,gear:clamp(saved?.gear,0,GEAR.length-1)};
 }
 
 export class VoyageScreen {
@@ -69,6 +73,12 @@ export class VoyageScreen {
     $('home').onclick=()=>this.close();
     $('go').onclick=()=>this.start();
     $('duo').onclick=()=>this.challenge();
+    $('ghost').onclick=()=>{
+      this.settings.ghost=!this.settings.ghost;
+      this.save();
+      $('ghost').setAttribute('aria-pressed',String(this.settings.ghost));
+      this.audio.click();
+    };
     $('pause').onclick=()=>this.pause();
     $('return').onclick=()=>this.chart();
     $('retry').onclick=()=>this.start();
@@ -133,7 +143,9 @@ export class VoyageScreen {
     // A second tab may have just improved an earlier stage.
     const other=loadProgress();
     this.settings.progress.forEach((r,i)=>{
-      r.score=Math.max(r.score,other.progress[i].score);
+      const best=other.progress[i];
+      if(best.score>r.score || (best.score===r.score && !r.trace)) r.trace=best.trace;
+      r.score=Math.max(r.score,best.score);
       r.stars=Math.max(r.stars,other.progress[i].stars);
     });
     try {localStorage.setItem(saveKey,JSON.stringify(this.settings)); this.stored=true;}
@@ -185,7 +197,9 @@ export class VoyageScreen {
     $('stage').textContent='第 '+(id+1)+' 站  /  共 5 站';
     $('place').textContent=route.name;
     $('story').textContent=route.story;
-    $('goal').textContent='送达 '+route.goal+' / '+route.stops+' 单过关';
+    $('ghost').hidden=!current.trace || locked;
+    $('ghost').setAttribute('aria-pressed',String(this.settings.ghost));
+    $('goal').textContent=current.trace?'过关 '+route.goal+'/'+route.stops+' 单':'送达 '+route.goal+' / '+route.stops+' 单过关';
     $('best').textContent=current.score?'最佳 '+current.score:'尚未通关';
     $('duo').disabled=$('go').disabled=locked;
     $('go').textContent=locked?'先完成「'+ROUTES[id-1].name+'」':current.stars?'再闯一次':'开船出发';
@@ -225,6 +239,9 @@ export class VoyageScreen {
     $('map').hidden=$('shade').hidden=true;
     $('race').hidden=false;
     this.game=new Voyage(this.live?.route??this.id,this.live?.gear??this.settings.gear);
+    const trace=this.settings.progress[this.id].trace;
+    this.ghost=(!this.live && this.settings.ghost && trace) ? new BestBoat(this.id,trace) : null;
+    $('race').classList.toggle('has-ghost',!!this.ghost);
     this.scene ??= new Seascape($('world'),$('water'));
     this.lastEvent=null;
     this.slow=0;
@@ -260,7 +277,8 @@ export class VoyageScreen {
 
   draw() {
     const g=this.game;
-    this.scene.draw(g,this.settings.paint,this.live);
+    this.ghost?.advance(g.time);
+    this.scene.draw(g,this.settings.paint,this.live || this.ghost);
     const last=g.events.at(-1);
     if(last && last!==this.lastEvent) {
       const sounds={hit:'burn',delivery:'perfect',food:'add',star:'money',boost:'start',block:'flip',
@@ -289,6 +307,7 @@ export class VoyageScreen {
       else if(g.time<11100) hint='避开浮箱，捡星星攒能量';
       else if(g.energy===100 && !g.boosts) hint='点冲浪或按空格，短暂无敌并自动接餐';
     } else if(g.id!==4 && g.time<2700) hint=g.route.story;
+    if(this.ghost) hint='纪录艇 '+this.ghost.rival.delivered+' 单 · '+this.ghost.difference(g.score);
     if(this.live) hint=this.phase==='lineup'?this.live.opponent+' 已就位':this.live.hint();
     write($('coach'),hint);
   }
@@ -386,6 +405,12 @@ export class VoyageScreen {
     $('summary').innerHTML='<strong>'+g.score+' 分</strong><div class="v-trio">'+
       marks.map(([label,won])=>'<div>'+medal(won)+label+'</div>').join('')+
       '</div>送达 '+g.delivered+' / '+g.route.stops+' 单　最高 '+g.longest+' 连击';
+    if(this.ghost) {
+      const comparison=document.createElement('div');
+      comparison.className='v-comparison';
+      comparison.textContent=(g.lives?'与纪录艇相比':'失事时与纪录艇相比')+' · '+this.ghost.difference(g.score);
+      $('summary').appendChild(comparison);
+    }
     if(!passed) {
       this.audio.lose();
       $('note').textContent=g.lives?'先攒汉堡，按订单数量送到挥手的客人面前。':'试试救生圈，或留着冲浪穿过障碍。';
@@ -394,6 +419,7 @@ export class VoyageScreen {
     this.audio.win();
     const old=this.total, current=this.settings.progress[g.id];
     const improved=g.score>current.score;
+    if(improved || (g.score===current.score && !current.trace)) current.trace={gear:g.gear,inputs:g.inputs};
     current.stars=Math.max(g.stars,current.stars);
     current.score=Math.max(g.score,current.score);
     this.save();

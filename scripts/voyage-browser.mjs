@@ -26,11 +26,12 @@ for(webgl of [true,false]){
     await p.locator('#player-name').fill('航线测试');
     await click('#btn-voyage');
     await visible('#v-go');
+    assert(await p.isHidden('#v-ghost'));
     await shot('chart');
     for (const [width,height] of [[320,568],[390,844],[844,390],[1280,760]]) {
       await p.setViewportSize({width,height});
       await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-      const clipped=await p.evaluate(()=>[...document.querySelectorAll('#v-map button')].filter(b=>{
+      const clipped=await p.evaluate(()=>[...document.querySelectorAll('#v-map button:not([hidden])')].filter(b=>{
         const r=b.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
         return !b.contains(document.elementFromPoint(x,y));
       }).map(b=>b.id||b.title||b.textContent));
@@ -152,10 +153,47 @@ for(webgl of [true,false]){
     await click('#btn-voyage');
     assert.equal(await p.textContent('#v-total'),'15 / 15');
     assert.equal(await p.getAttribute('#v-colors button:last-child','aria-pressed'),'true');
+    await p.waitForTimeout(400);
     await shot('chart-complete');
+    await visible('#v-ghost');
+    const atBest=await p.evaluate(()=>window.__burgeria.voyage.settings.progress[4].score);
+    assert(atBest>0);
+    for (const [width,height] of [[320,568],[390,844],[844,390],[1040,760],[1280,760]]) {
+      await p.setViewportSize({width,height});
+      await p.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
+      assert.equal(await p.evaluate(()=>{
+        const stripe=document.querySelector('.v-stripe');
+        const button=document.querySelector('#v-ghost'), box=button.getBoundingClientRect();
+        return stripe.scrollWidth <= stripe.clientWidth+1 &&
+          button.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+      }),true,width+' px 的纪录艇开关');
+    }
+    await click('#v-ghost');
+    await click('#v-go');
+    assert.equal(await p.evaluate(()=>window.__burgeria.voyage.ghost),null);
+    await p.keyboard.press('Escape');
+    await click('#v-return');
+    assert.equal(await p.getAttribute('#v-ghost','aria-pressed'),'false');
+    await click('#v-ghost');
+    await click('[data-gear="0"]');
+    await click('#v-go');
+    await p.evaluate(()=>{
+      const v=window.__burgeria.voyage;
+      cancelAnimationFrame(v.raf);
+      v.game.advance(8740); v.draw();
+    });
+    await shot('ghost');
+    assert.match(await p.textContent('#v-coach'),/纪录艇/);
+    assert.deepEqual(await p.evaluate(()=>{
+      const v=window.__burgeria.voyage, g=v.ghost.rival;
+      v.ghost.advance(g.duration);
+      return [g.score,g.gear,v.game.gear,v.settings.progress[4].score];
+    }),[atBest,2,0,atBest]);
+    await p.keyboard.press('Escape');
+    await click('#v-return');
     await p.keyboard.press('Escape');
     await visible('#screen-menu.is-active');
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
 }
-console.log('✓ 横竖屏、键盘、触控、失焦、切换水面、失败重试、逐关三星、计分存储和涂装解锁');
+console.log('✓ 横竖屏、键盘、触控、失焦、切换水面、失败重试、逐关三星、计分存储、纪录艇复赛与涂装解锁');

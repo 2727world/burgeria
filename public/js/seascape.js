@@ -232,7 +232,8 @@ export class Seascape {
       c.globalAlpha=.96;
       c.fillStyle='#763774'; c.strokeStyle='#fff6d3'; c.lineWidth=4*s;
       c.font='900 '+Math.max(10,16*s)+'px "Microsoft YaHei",sans-serif'; c.textAlign='center';
-      c.strokeText('对手',rivalX,ghostY+31*s); c.fillText('对手',rivalX,ghostY+31*s);
+      const label=live.label || '对手';
+      c.strokeText(label,rivalX,ghostY+31*s); c.fillText(label,rivalX,ghostY+31*s);
       c.restore();
     }
     const flight=g.jumping?Math.sin(Math.PI*(g.airEnd-g.time)/1350):0;
