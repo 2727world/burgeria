@@ -120,6 +120,9 @@ jobs:
       - name: 竖屏、练习厨房与中途存档
         run: npm run test:seaside
 
+      - name: 海湾快送 WebGL 2 与手绘两种模式端到端通关
+        run: npm run test:sea
+
       - name: 三维模型加载、切换和出餐
         run: npm run test:3d
 
