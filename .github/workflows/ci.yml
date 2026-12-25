@@ -70,7 +70,9 @@ jobs:
           npm run test:storage
 
       - name: WebSocket 协议回归
-        run: npm run test:duel
+        run: |
+          npm run test:duel
+          npm run test:regatta
 
       - name: 安装无头浏览器
         run: npx playwright install --with-deps chromium

@@ -2,6 +2,7 @@
  * 联机对战房间（WebSocket）
  * 匹配 → 双方收到同一份种子订单 → 各自本地做菜 → 实时互通进度 → 先完成者胜
  */
+import { Regattas } from './regatta.js';
 import { Invitations, INVITE_MS } from './invites.js';
 import { WebSocketServer } from 'ws';
 import { makeOrderSeries, hashSeed } from '../public/js/shared/recipes.js';
@@ -360,8 +361,11 @@ export function attachRooms(server) {
   // 上行只收小消息；下行不受影响
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_PAYLOAD });
   let seq = 0;
+  const races=new Regattas(invites,send,match=>recordMatch(match)
+    .catch(err=>console.warn('[db] 保存快送对决失败',err.message)));
 
   wss.on('connection', (ws, req) => {
+    const racing=new URL(req.url,'http://localhost').searchParams.get('race')==='1';
     let queryToken = '';
     try {
       queryToken = cleanToken(new URL(req.url, 'http://localhost').searchParams.get('token'));
@@ -377,7 +381,7 @@ export function attachRooms(server) {
       score: 0,
       finished: false,
       alive: true,
-      token: queryToken || null,
+      token: racing ? null : queryToken || null,
       ip: req.socket.remoteAddress,
       rate: { count: 0, reset: Date.now() + RATE_WINDOW_MS, warned: false },
     };
@@ -423,6 +427,8 @@ export function attachRooms(server) {
       if (!msg || typeof msg.t !== 'string') return;
       info.alive = true;
 
+      // A racing socket never joins the kitchen queue or a spectator session.
+      if(racing) { races.message(ws,msg,now); return; }
       switch (msg.t) {
         case 'hello': {
           info.name = String(msg.name || '匿名厨师').replace(/[<>&"']/g, '').slice(0, 16) || '匿名厨师';
@@ -549,6 +555,7 @@ export function attachRooms(server) {
       if (!me) return;
       me.alive = false;
       me.disconnected = true;
+      if(racing) races.leave(ws);
       removeFromQueue(ws);
 
       const room = me.room && rooms.get(me.room);
@@ -611,6 +618,7 @@ export function attachRooms(server) {
     }
   }, 1000);
 
+  const raceTimer=setInterval(()=>{ if(races.races.size) races.step(); },60);
   const heartbeat = setInterval(() => {
     for (const [ws, info] of clients) {
       if (!info.alive) {
@@ -627,6 +635,7 @@ export function attachRooms(server) {
   }, 25000);
   wss.on('close', () => {
     clearInterval(heartbeat);
+    clearInterval(raceTimer);
     clearInterval(tick);
   });
 
