@@ -1,11 +1,10 @@
 /**
  * WebGL2 着色器管线（全部手写 GLSL，无第三方库）
  *
- *  Pass 1  BG      : fbm 噪声 + 流光 + 炉火余晖，生成厨房氛围背景
- *  Pass 2  SCENE   : 把 2D 场景画布当纹理采样，做热浪扰动 / 色散 / 抖动
- *  Pass 3  BRIGHT  : 亮度阈值提取 + 水平高斯模糊（1/4 分辨率）
- *  Pass 4  BLUR    : 垂直高斯模糊
- *  Pass 5  COMPOSITE: 合成 + Bloom 叠加 + 暗角 + 胶片颗粒 + 闪光
+ *  1. SCENE    烤台热浪、色散及震动。画布已完全不透明，可跳过背景绘制。
+ *  2. BRIGHT   亮度提取及横向高斯模糊（高清模式）。
+ *  3. BLUR     纵向高斯模糊（高清模式）。
+ *  4. COMPOSITE 合成辉光、暗角、颗粒与反馈闪光。
  */
 
 const VERT = /* glsl */ `#version 300 es
@@ -17,97 +16,12 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-const FRAG_BG = /* glsl */ `#version 300 es
-precision highp float;
-in vec2 vUv;
-out vec4 fragColor;
-
-uniform vec2  uRes;
-uniform vec2  uMouse;
-uniform float uTime;
-uniform float uHeat;
-uniform float uMood;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x),
-             mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
-}
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < 5; i++) {
-    v += a * noise(p);
-    p *= 2.03;
-    a *= 0.5;
-  }
-  return v;
-}
-
-void main() {
-  vec2 uv = vUv;
-  vec2 p = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-
-  // 底：深咖色厨房
-  vec3 col = mix(vec3(0.045, 0.028, 0.032), vec3(0.10, 0.055, 0.045), smoothstep(0.0, 1.0, uv.y));
-
-  // 缓慢流动的暖光云团
-  float t = uTime * 0.05;
-  float f1 = fbm(p * 2.2 + vec2(t, -t * 0.55));
-  float f2 = fbm(p * 4.6 - vec2(t * 1.3, t * 0.8) + f1 * 0.6);
-  vec3 warm = vec3(1.0, 0.40, 0.12);
-  vec3 pink = vec3(0.95, 0.18, 0.32);
-  col += warm * pow(f1, 2.2) * (0.52 + 0.32 * uMood);
-  col += pink * pow(f2, 3.0) * 0.20;
-
-  // 上方吊灯锥形光
-  float lamp = smoothstep(0.95, 0.0, length((uv - vec2(0.5, 1.05)) * vec2(1.5, 2.4)));
-  col += vec3(1.0, 0.72, 0.42) * lamp * 0.22;
-
-  // 底部烤炉余烬（随 uHeat 呼吸）
-  float ember = smoothstep(0.35, 0.0, uv.y) * (0.55 + 0.45 * sin(uTime * 2.1));
-  float flick = fbm(vec2(uv.x * 12.0, uv.y * 6.0 - uTime * 1.7));
-  col += vec3(1.0, 0.35, 0.08) * ember * (0.10 + 0.28 * flick) * (0.5 + uHeat);
-
-  // 上升的火星
-  vec2 gc = uv * vec2(30.0, 17.0);
-  gc.y -= uTime * 1.4;
-  vec2 gi = floor(gc);
-  vec2 gf = fract(gc);
-  float rnd = hash21(gi);
-  float spark = smoothstep(0.075, 0.0, length(gf - vec2(fract(rnd * 7.3), fract(rnd * 3.1))));
-  spark *= step(0.84, rnd) * (0.55 + 0.45 * sin(uTime * 3.0 + rnd * 21.0));
-  col += vec3(1.0, 0.62, 0.24) * spark * 1.1;
-
-  // 鼠标光晕（让着色器可交互）
-  vec2 mp = (uMouse - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-  col += vec3(1.0, 0.62, 0.30) * smoothstep(0.40, 0.0, length(p - mp)) * 0.12;
-
-  // 网格瓷砖暗示（很淡）
-  vec2 tiles = fract(uv * vec2(26.0, 14.0));
-  float grid = smoothstep(0.94, 1.0, tiles.x) + smoothstep(0.94, 1.0, tiles.y);
-  col += vec3(0.9, 0.75, 0.6) * grid * 0.012;
-
-  // 暗角
-  col *= 1.0 - 0.55 * smoothstep(0.35, 1.05, length(p * 1.15));
-
-  // 抖动，消除色带
-  col += (hash21(uv * uRes + uTime) - 0.5) / 255.0;
-  fragColor = vec4(col, 1.0);
-}`;
-
 const FRAG_SCENE = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uScene;
-uniform vec2  uRes;
 uniform float uTime;
 uniform float uHeat;
 uniform float uChroma;
@@ -119,24 +33,22 @@ void main() {
 
   // 烤盘区域的热浪：局部坐标 + 双向正弦扰动
   vec2 local = (uv - uHeatRect.xy) / max(uHeatRect.zw, vec2(1e-4));
-  float insideX = smoothstep(-0.15, 0.22, local.x) * smoothstep(1.15, 0.78, local.x);
-  float insideY = smoothstep(-0.35, 0.2, local.y) * smoothstep(1.35, 0.8, local.y);
+  float insideX = smoothstep(0.0, 0.12, local.x) * (1.0 - smoothstep(0.88, 1.0, local.x));
+  float insideY = smoothstep(0.0, 0.2, local.y) * (1.0 - smoothstep(0.82, 1.0, local.y));
   float inside = insideX * insideY;
 
   float wave = sin(uv.y * 140.0 + uTime * 7.0) * 0.0011
              + sin(uv.y * 61.0 - uTime * 4.7) * 0.0008;
-  uv.x += wave * uHeat * (0.4 + inside * 3.0);
+  uv.x += wave * uHeat * inside * 1.4;
   uv.y += sin(uv.x * 95.0 + uTime * 3.3) * 0.0009 * uHeat * inside;
 
   // 受击 / 失误抖动
   uv += vec2(sin(uTime * 43.0), cos(uTime * 51.0)) * uShake * 0.0022;
 
   float ca = uChroma * (0.0007 + inside * 0.0014);
-  vec4 c;
+  vec4 c = texture(uScene, uv);
   c.r = texture(uScene, uv + vec2(ca, 0.0)).r;
-  c.g = texture(uScene, uv).g;
   c.b = texture(uScene, uv - vec2(ca, 0.0)).b;
-  c.a = texture(uScene, uv).a;
 
   // 边缘轻微暗化，让画面更聚焦
   vec2 q = vUv - 0.5;
@@ -156,13 +68,12 @@ uniform float uThreshold;
 
 void main() {
   const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 5; i++) {
+  vec3 sum = texture(uSrc, vUv).rgb * w[0];
+  for (int i = 1; i < 5; i++) {
     float o = float(i) * uTexel.x;
     vec3 a = texture(uSrc, vUv + vec2(o, 0.0)).rgb;
     vec3 b = texture(uSrc, vUv - vec2(o, 0.0)).rgb;
-    vec3 c = i == 0 ? a : (a + b);
-    sum += c * w[i];
+    sum += (a + b) * w[i];
   }
   float lum = dot(sum, vec3(0.2126, 0.7152, 0.0722));
   fragColor = vec4(sum * smoothstep(uThreshold, uThreshold + 0.35, lum), 1.0);
@@ -177,12 +88,12 @@ uniform vec2 uTexel;
 
 void main() {
   const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-  vec3 sum = vec3(0.0);
-  for (int i = 0; i < 5; i++) {
+  vec3 sum = texture(uSrc, vUv).rgb * w[0];
+  for (int i = 1; i < 5; i++) {
     float o = float(i) * uTexel.y;
     vec3 a = texture(uSrc, vUv + vec2(0.0, o)).rgb;
     vec3 b = texture(uSrc, vUv - vec2(0.0, o)).rgb;
-    sum += (i == 0 ? a : (a + b)) * w[i];
+    sum += (a + b) * w[i];
   }
   fragColor = vec4(sum, 1.0);
 }`;
@@ -211,9 +122,11 @@ float hash21(vec2 p) {
 void main() {
   vec2 uv = vUv;
   vec3 col = texture(uScene, uv).rgb;
-  vec3 bloom = texture(uBloom, uv).rgb;
-  col += bloom * uBloomStrength;
-  col += bloom * bloom * 0.35;
+  if (uBloomStrength > 0.0) {
+    vec3 bloom = texture(uBloom, uv).rgb;
+    col += bloom * uBloomStrength;
+    col += bloom * bloom * uBloomStrength * 0.28;
+  }
 
   // 暖色调色
   col = pow(max(col, 0.0), vec3(0.97, 1.0, 1.05));
@@ -290,7 +203,6 @@ export class ShaderStage {
     this.gl = gl;
     this.canvas = canvas;
     this.progs = {
-      bg: program(gl, VERT, FRAG_BG, 'bg'),
       scene: program(gl, VERT, FRAG_SCENE, 'scene'),
       bright: program(gl, VERT, FRAG_BRIGHT, 'bright'),
       blur: program(gl, VERT, FRAG_BLUR, 'blur'),
@@ -353,8 +265,8 @@ export class ShaderStage {
   }
 
   /**
-   * @param source 2D canvas（已绘制好的场景，带透明区域）
-   * @param u { time, heat, heatRect:[x,y,w,h](uv), chroma, shake, flash, flashColor:[r,g,b], bloom, grain, mood }
+   * @param source 2D canvas（已绘制好的不透明场景）
+   * @param u { time, heat, heatRect:[x,y,w,h](uv), chroma, shake, flash, flashColor:[r,g,b], bloom, grain }
    */
   render(source, u) {
     const gl = this.gl;
@@ -362,30 +274,17 @@ export class ShaderStage {
     const T = this.progs;
 
     gl.bindTexture(gl.TEXTURE_2D, this.sceneTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
 
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
 
-    // ---- Pass 1: 背景
+    // The tile surround covers all pixels, even at maximum camera shake.
     this._bindTarget(scene);
-    gl.useProgram(T.bg.program);
-    gl.uniform2f(T.bg.uniforms.uRes, this.w, this.h);
-    const mouse = u.mouse || [0.5, 0.5];
-    gl.uniform2f(T.bg.uniforms.uMouse, mouse[0], mouse[1]);
-    gl.uniform1f(T.bg.uniforms.uTime, u.time);
-    gl.uniform1f(T.bg.uniforms.uHeat, u.heat ?? 0.5);
-    gl.uniform1f(T.bg.uniforms.uMood, u.mood ?? 0.5);
-    this._draw();
-
-    // ---- Pass 2: 场景（热浪/色散/抖动）
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(T.scene.program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.sceneTex);
     gl.uniform1i(T.scene.uniforms.uScene, 0);
-    gl.uniform2f(T.scene.uniforms.uRes, this.w, this.h);
     gl.uniform1f(T.scene.uniforms.uTime, u.time);
     gl.uniform1f(T.scene.uniforms.uHeat, u.heat ?? 0.5);
     gl.uniform1f(T.scene.uniforms.uChroma, u.chroma ?? 0.0);
@@ -394,8 +293,7 @@ export class ShaderStage {
     gl.uniform4f(T.scene.uniforms.uHeatRect, r[0], r[1], r[2], r[3]);
     this._draw();
 
-    // ---- Pass 3/4: Bloom
-    gl.disable(gl.BLEND);
+    // ---- Bloom
     if (this.quality > 0.5) {
       this._bindTarget(bright);
       gl.useProgram(T.bright.program);
@@ -414,7 +312,7 @@ export class ShaderStage {
       this._draw();
     }
 
-    // ---- Pass 5: 合成
+    // ---- 最终合成（高清第 4 步，流畅第 2 步）
     this._bindTarget(null);
     gl.useProgram(T.composite.program);
     gl.activeTexture(gl.TEXTURE0);

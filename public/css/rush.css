@@ -1,0 +1,102 @@
+/* The challenge uses logical food sizes with a responsive play area. */
+.screen--rush.is-active {
+  --key-size: clamp(40px, 4.5vw, 64px);
+  position: absolute; display: block; padding: 0; overflow: hidden;
+  isolation: isolate; background: #80dae1; color: var(--cocoa);
+  user-select: none; animation: none; touch-action: none;
+}
+.screen--rush .countercloth { top: 72%; }
+.rush-hud, .rush-clock, .rush-meter { display: flex; align-items: center; justify-content: center; }
+.rush-hud {
+  position: absolute; top: max(3.4%, env(safe-area-inset-top)); left: 3.5%; right: 3.5%;
+  gap: min(2vw, 30px); z-index: 2;
+}
+.rush-hud .round-key:first-child { margin-right: auto; }
+.rush-hud .round-key:last-child { margin-left: auto; }
+.rush-clock, .rush-meter, #rush-ticket, .rush-cheer b, .rush-card {
+  border-radius: 22px; background: #fff9e1; border: 3px solid var(--cocoa);
+  box-shadow: inset 0 -4px #f1c785, 0 5px var(--cocoa), 0 10px #63342d27;
+}
+.rush-clock, .rush-meter {
+  height: var(--key-size); padding: 0 1.1em; font-size: clamp(14px,1.6vw,25px); line-height: 1;
+  font-weight: 800; gap: .5em;
+}
+.rush-meter { flex-direction: row-reverse; }
+.rush-meter b, .rush-clock b { font-size: 1.54em; color: #d34b22; font-variant-numeric: tabular-nums; }
+.rush-clock b { width: 1.15em; text-align: center; }
+.rush-clock .ico { font-size: 1.75em; }
+.rush-clock div { border-radius: 99px; width: 16vw; height: .82em; background: #e0bf8a; overflow: hidden; }
+.rush-clock i { display: block; height: 100%; background: #24b594; transform-origin: left; border-radius: 99px; }
+.rush-clock.urgent i { background: #ff5237; }
+#rush-ticket {
+  position: absolute; left: 4%; top: 30%; width: 21%; padding: 1.35% 1%;
+  text-align: center; transform: rotate(-4deg); color: var(--cocoa);
+  background: repeating-linear-gradient(transparent 0 26px, #e5b59635 26px 28px), #fff9df;
+}
+#rush-ticket::before {
+  content: ""; position: absolute; width: 32%; height: 19%; top: -10%; left: 34%; transform: rotate(7deg);
+  background: #ffca4ee0; box-shadow: inset 0 -2px #e19d5094;
+}
+#rush-order { display: block; margin: .25em 0 .52em; font-size: min(1.84vw, 3.5vh); }
+#rush-recipe { display: block; width: 100%; }
+.rush-cheer { position: absolute; right: 3%; bottom: 19%; width: 22%; }
+.rush-cheer img { width: 95%; display: block; }
+.rush-cheer b {
+  display: block; position: relative; margin: -12% auto 0; width: 96%; padding: .38em; text-align: center;
+  font-size: min(2.1vw,3.9vh); line-height: 1.35; background: #ffd355; transform: rotate(4deg);
+}
+#rush-table { position: absolute; inset: 15% 21% 12%; width: 58%; height: 73%; pointer-events: none; }
+#rush-drop {
+  position: absolute; bottom: max(4%, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0;
+  font-size: min(4vh, 6vw); width: min(32vw,50vh); min-height: 0; height: clamp(44px,9vh,88px);
+}
+.rush-overlay {
+  position: absolute; inset: 0; display: grid; z-index: 4; place-items: center;
+  background: #22415270; backdrop-filter: blur(6px); overflow: auto;
+  padding: 44px 14px 20px; touch-action: pan-y;
+}
+.rush-card { position: relative; text-align: center; width: min(430px,100%); padding: 34px 26px 18px; }
+.rush-seal {
+  position: absolute; left: 50%; top: 0; translate: -50% -56%; width: 74px; aspect-ratio: 1;
+  border-radius: 50%; display: grid; place-items: center;
+  background: #ffd04b; border: 3px solid var(--cocoa); box-shadow: 0 3px var(--cocoa);
+}
+.rush-seal .ico { font-size: 50px; transform: rotate(-13deg); }
+.rush-card h2 { font-size: 32px; line-height: 1.3; margin: 8px 0; color: #a23922; }
+.rush-card p { margin: 6px 0; line-height: 1.7; font-size: 16px; font-weight: 650; text-wrap: balance; }
+.rush-card .rush-small { color: #8e523a; font-size: 14px; min-height: 1.7em; }
+#rush-metrics { display: flex; gap: 8px; margin: 16px auto; }
+#rush-metrics div { flex: 1; display: grid; padding: 10px 0; border-radius: 14px; background: #ffe7b3; font-size: 13px; font-weight: 800; }
+#rush-metrics b { font-size: 24px; line-height: 1.3; color: #a64523; }
+.rush-card .play-key { width: 100%; font-size: 21px; min-height: 54px; margin: 14px 0; border-radius: 17px; }
+.text-key { background: none; border: 0; padding: .55em 1em; font: 800 15px var(--sans); color: #784534; cursor: pointer; }
+.text-key:hover { text-decoration: underline; }
+@media (orientation: portrait), (max-aspect-ratio: 6/5) {
+  .screen--rush.is-active { --key-size: clamp(35px,9.5vw,54px); }
+  .rush-hud { left: 2.5%; right: 2.5%; top: max(2.6%,env(safe-area-inset-top)); gap: 1.2vw; }
+  .rush-clock, .rush-meter { border-width: 2px; gap: .6vw; border-radius: 13px; padding: 0 1.6vw; font-size: clamp(11px,3vw,18px); }
+  .rush-clock div { width: 11vw; }
+  .rush-meter b { font-size: 1.48em; }
+  #rush-ticket { left: 7%; top: 14%; width: 53%; padding: 2%; border-radius: 16px; }
+  #rush-order { font-size: min(4.2vw,2.3vh); }
+  #rush-recipe { height: min(8.9vw,5vh); object-fit: contain; }
+  .rush-cheer { top: 9.6%; right: 4%; width: min(32vw,20vh); bottom: auto; }
+  .rush-cheer b { font-size: min(3.6vw,2.4vh); border-radius: 14px; }
+  #rush-table { inset: 31% 0 15%; width: 100%; height: 54%; }
+  #rush-drop { width: 78%; height: 8%; font-size: min(6vw,3vh); border-radius: 20px; }
+  .screen--rush .countercloth { top: 73%; }
+}
+@media (max-height: 540px) and (orientation:landscape) {
+  .screen--rush.is-active { --key-size: 35px; }
+  .rush-card { padding: 10px 20px 6px; width: min(520px,96%); }
+  .rush-card h2 { font-size: 22px; margin: 3px auto; }
+  .rush-card p { font-size: 14px; margin: 0; }
+  .rush-seal { display: none; }
+  .rush-overlay { padding: 8px; }
+  #rush-metrics { margin: 7px auto; }
+  #rush-metrics div { padding: 3px 0; }
+  #rush-metrics b { font-size: 18px; }
+  .rush-card .play-key { min-height: 38px; font-size: 16px; margin: 5px 0; }
+  #rush-drop { height: 10%; min-height: 34px; bottom: 3%; }
+  .text-key { padding: .5em; }
+}

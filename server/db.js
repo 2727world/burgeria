@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { currentSeason, isSeason } from '../public/js/shared/season.js';
 import { MAX_LEVEL } from '../public/js/shared/progress.js';
-import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql } from './sql.js';
+import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql, upsertRushSql } from './sql.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = resolve(__dirname, '..', 'data');
@@ -112,6 +112,16 @@ const clampInt = (v, min, max) => {
 };
 const cleanName = (v) =>
   String(v ?? '匿名厨师').replace(/[<>&"']/g, '').trim().slice(0, 16) || '匿名厨师';
+
+/** 叠堡单独计榜，不给经营档加钱、涨经验或改动赛季排名。 */
+export async function saveRush(day, name, score) {
+  const player = cleanName(name);
+  await store.run(upsertRushSql(dialect), [day, player, score]);
+  const row = await store.get(SQL.dailyRank, [day, player]);
+  return { rank: Number(row.place), best: Number(row.score) };
+}
+
+export const rushBoard = (day) => store.all(SQL.dailyBoard, [day]);
 
 /** 提交一局战绩，返回本局在本赛季的排名 */
 export async function addRun(payload = {}) {

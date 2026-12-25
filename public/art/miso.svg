@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="520" viewBox="0 0 600 520">
+  <title>店长米酥</title>
+  <defs>
+    <linearGradient id="fur" x2=".13" y2="1">
+      <stop stop-color="#fffef3"/><stop offset=".74" stop-color="#fff9e7"/><stop offset="1" stop-color="#ffdfb0"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#ffce63"/><stop offset="1" stop-color="#ef8436"/></linearGradient>
+    <linearGradient id="hat" x2=".16" y2="1"><stop stop-color="#fff"/><stop offset=".63" stop-color="#fffdf5"/><stop offset="1" stop-color="#cce4e6"/></linearGradient>
+    <linearGradient id="metal" x2="1" y2=".3">
+      <stop stop-color="#95c1c8"/><stop offset=".21" stop-color="#f5fffa"/><stop offset=".39" stop-color="#b4d8de"/>
+      <stop offset=".8" stop-color="#e5fbf8"/><stop offset="1" stop-color="#8bafc6"/>
+    </linearGradient>
+    <g id="eye">
+      <ellipse cy="0" rx="16" ry="22" fill="#452633"/>
+      <path d="M-10 9q12 6 20-3c0 13-17 17-20 3" fill="#8e4838"/>
+      <ellipse cx="-5" cy="-9" rx="5" ry="6" fill="#fff"/>
+      <circle cx="7" cy="5" r="2.7" fill="#ffdf93"/>
+    </g>
+    <style>
+      @media (prefers-reduced-motion:no-preference) {
+        .eyes{transform-origin:342px 273px;animation:blink 4.8s ease-in-out infinite}
+        .flip{transform-origin:158px 394px;animation:flip 5.4s ease-in-out infinite}
+        @keyframes blink{0%,34%,39%,80%,85%,100%{transform:scaleY(1)}36%,83%{transform:scaleY(.06)}}
+        @keyframes flip{0%,12%,32%,100%{transform:rotate(0deg)}19%,25%{transform:rotate(-4deg)}22%,29%{transform:rotate(2deg)}}
+      }
+    </style>
+  </defs>
+  <g stroke="#572e29" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Apron, scarf and tail -->
+    <path d="M438 427c77 18 105-6 100-39-3-27-27-33-24-58 3-30 40-34 57-10 49 66 8 173-115 177Z" fill="url(#gold)"/>
+    <path d="M539 389q29 13 49-1m-66 38q20 21 48 18" stroke="#cb663f" stroke-width="12" fill="none"/>
+    <path d="M212 345Q130 387 159 510h351q18-132-77-167Z" fill="url(#hat)"/>
+    <path d="M220 379q-31 61-12 131h235q28-88-19-137Z" fill="#35a89c"/>
+    <path d="M229 396q-21 52-12 105m201-98q24 40 11 99" stroke="#ffe8a1" stroke-width="5" fill="none"/>
+    <path d="M205 348Q270 437 379 408l43-41Z" fill="#ff6443"/>
+    <path d="M394 380q81-12 96 45l-51-6-14 37q-48-16-40-68Z" fill="#ed4837"/>
+    <path d="M426 384q23-4 48 27m-72-14q-3 17 12 37" stroke="#ff9c52" fill="none"/>
+    <path d="M405 373q26 3 16 31-3 13-30 10-32-19 14-41" fill="#ff6640"/>
+    <circle cx="321" cy="408" r="24" fill="#f9b529"/>
+    <path d="M311 397q12-7 20 1m-8 27v-10" fill="none" stroke-width="5"/>
+    <path d="M307 406h29" stroke="#fff8b4" stroke-width="5"/>
+    <!-- Chocolate-lined ears -->
+    <path d="M182 241Q151 141 189 123q22-10 104 60m95-5q63-70 88-54 26 17 1 113" fill="url(#gold)"/>
+    <path d="M200 209q-16-63 6-56 16 4 41 39m183-7q41-48 39-18l-6 48" fill="#ff9b91" stroke="#a2483d" stroke-width="5"/>
+    <path d="M184 213q16-27 50-36 78-48 190-6 54 18 68 65 20 12 26 24l-16 5q13 14 19 28l-19-1c-3 77-94 94-164 96-101 1-163-35-168-92l-18-1q4-14 15-25l-15-4q0-10 21-26Z" fill="url(#fur)"/>
+    <path d="M176 298q18 67 151 68 113 3 167-50-29 67-162 68-131-2-156-86Z" fill="#f7c897" opacity=".64" stroke="none"/>
+    <path d="M182 222q16-37 64-44 29-18 73-20 22 60-29 91-17 12-27 33-23 24-67 9-11-3-22-19l-12-7 14-17Z" fill="url(#gold)" stroke="none"/>
+    <path d="M219 190q9 28 33 29m-55-12q0 19 13 27" stroke="#e78235" stroke-width="11" fill="none"/>
+    <path d="M393 174q29 2 47 15 38 14 48 51-25 6-56-22-23-11-39-44" stroke="none" fill="#ffb451"/>
+    <g stroke-width="5" fill="none">
+      <path d="M200 284l-52-8m49 26-46 8m317-27 52-10m-46 26 43 8"/>
+      <path d="M244 232q12-11 25-3m138-4q15-8 25 5"/>
+    </g>
+    <g stroke="none">
+      <ellipse cx="238" cy="302" rx="26" ry="13" fill="#ffa58a"/>
+      <ellipse cx="441" cy="299" rx="26" ry="13" fill="#ffa58a"/>
+      <g stroke="#e97867" stroke-width="4"><path d="m227 299-4 6m16-6-4 6m195-9-4 7m16-7-4 7"/></g>
+      <g class="eyes">
+        <use href="#eye" x="272" y="272"/><use href="#eye" x="402" y="269"/>
+      </g>
+    </g>
+    <path d="M310 308c5 44 58 46 54-3q-19-3-28-14-9 14-26 17Z" fill="#743539" stroke-width="5"/>
+    <path d="M322 326q16-15 33-2c-10 16-24 16-33 2" stroke="none" fill="#ff9182"/>
+    <path d="M296 297q19 25 40-7 23 30 42 4" fill="none" stroke-width="6"/>
+    <path d="M325 280q12-4 23 0 2 7-12 13-12-7-11-13Z" fill="#763931" stroke-width="3"/>
+    <!-- The toque has a turned-up band and an enamel star pin. -->
+    <g transform="rotate(-7 315 154)">
+      <path d="M213 151c-77-20-60-122 15-108 34-57 127-46 147 4 68-14 109 72 38 103l-4 39q-106-28-194 5Z" fill="url(#hat)"/>
+      <path d="M178 103Q207 141 254 135q44-12 105-6 56 3 79-24-9 36-49 41-110-9-165 10-41-7-46-53Z" fill="#a2c3d6" stroke="none" opacity=".5"/>
+      <path d="M225 59q-18 2-22 14M252 48q28-31 78-11" fill="none" stroke="#fff" stroke-width="10"/>
+      <path d="M255 145q-22-15-18-41m105 31q17-24 12-48m-55 48-4-21" fill="none" stroke="#a5c8cd" stroke-width="7"/>
+      <path d="M213 156q82-36 199-11l-3 46q-108-20-194 6Z" fill="url(#hat)"/>
+      <path d="M225 165q62-21 127-15" fill="none" stroke="#fff" stroke-width="7"/>
+      <path d="m380 139 7 11 14 3-10 10 1 15-14-7-13 5 3-14-10-11 15-2Z" fill="#ffc030" stroke-width="4"/>
+    </g>
+    <!-- Raised paw and slotted turner -->
+    <g class="flip">
+      <path d="M217 377q-59-8-82-50-33-19-58 24-8 47 57 81 70 39 99 3" fill="url(#hat)"/>
+      <g transform="translate(12) rotate(-13 120 310)">
+        <path d="M108 184h23v149h-23Z" fill="#9abaca"/>
+        <path d="M72 102q49-8 96 0c16 6 9 33 6 57l-8 38q-4 12-18 12H93q-17-2-20-16l-13-71q-2-15 12-20Z" fill="url(#metal)"/>
+        <path d="M92 129l6 49m21-50v50m28-49-6 49" stroke="#536479" stroke-width="10"/>
+        <rect x="100" y="269" width="39" height="124" rx="15" fill="#f46039"/>
+        <path d="M111 281v33" stroke="#ffb865" stroke-width="5"/>
+      </g>
+      <path d="M77 351c-15-18-12-36 2-45q27-22 54-3 21 9 11 40 4 35-37 31-22-4-30-23Z" fill="url(#fur)"/>
+      <path d="M93 354q-9-4-11-15m29-1q-5-2-9-14m27 8q-5-4-6-12" fill="none" stroke-width="4"/>
+    </g>
+  </g>
+</svg>

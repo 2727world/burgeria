@@ -1,6 +1,9 @@
 /**
  * 入口：装配 WebGL 舞台 / 游戏逻辑 / 界面流程 / 联机
  */
+import { LESSONS } from './guidance.js';
+import { drawMiniBurger } from './art.js';
+import { RushScreen } from './rush.js';
 import { ShaderStage } from './gl.js';
 import { Game, VIEW } from './game.js';
 import { Sfx } from './audio.js';
@@ -11,6 +14,8 @@ import {
   cartTotal, rentOf, inventoryValue, stockOf, freshnessOf, starterStock,
 } from './shared/business.js';
 import { titleOf, xpNeed } from './shared/progress.js';
+import { saveShift, restoreShift } from './shift.js';
+import { portraitLayout } from './portrait.js';
 import { currentSeason, seasonLabel, seasonDaysLeft } from './shared/season.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -20,7 +25,6 @@ const stageEl = $('#stage');
 const glCanvas = $('#gl');
 const sceneCanvas = $('#scene');
 const sceneCtx = sceneCanvas.getContext('2d', { alpha: true });
-const mouseUv = { x: 0.5, y: 0.5 };
 
 const audio = new Sfx();
 const game = new Game({
@@ -36,6 +40,14 @@ const game = new Game({
   onBankrupt: handleBankrupt,
 });
 const duel = new DuelClient();
+const rush = new RushScreen({
+  audio,
+  leave: () => {
+    currentMode = 'solo';
+    showScreen('screen-menu');
+    $('#btn-rush').focus({ preventScroll: true });
+  },
+});
 
 const UPGRADES = [
   { id: 'fastGrill', name: '速烤铁板', desc: '肉饼熟得更快 +45%', price: 48, icon: '🔥' },
@@ -77,7 +89,8 @@ let lastFrame = performance.now();
 const perf = { ema: 60, warmup: 6, forced: new URLSearchParams(location.search).has('gpu') };
 let downgraded = false;
 let currentMode = 'solo';
-let botTimer = null;
+let botSchedule = [];
+let nextSaveAt = 12;
 let matchOrders = null;
 
 /** 排行榜筛选状态 */
@@ -89,7 +102,8 @@ const EMOTES = ['🔥', '👏', '😭', '🙌', '😤', '🍔'];
 
 /* ------------------------------------------------------------------ 初始化 */
 
-async function boot() {
+function initStage() {
+  if (stage !== undefined) return;
   try {
     stage = new ShaderStage(glCanvas);
   } catch (err) {
@@ -100,6 +114,23 @@ async function boot() {
     console.warn('WebGL2 不可用，已降级为无着色器渲染：', err.message);
   }
 
+  if (!stage) {
+    // Leave the input canvas in place and put the rendered scene directly behind it.
+    glCanvas.before(sceneCanvas);
+    sceneCanvas.className = 'fallback-scene';
+  }
+  resize();
+}
+
+function syncSound() {
+  const btn = $('#btn-audio');
+  btn.setAttribute('aria-pressed', String(audio.enabled));
+  btn.title = audio.enabled ? '关闭音效' : '开启音效';
+  btn.querySelector('use').setAttribute('href', audio.enabled ? '/art/icons.svg#sound' : '/art/icons.svg#mute');
+  localStorage.setItem('burgeria.sound', audio.enabled ? 'on' : 'off');
+}
+
+function boot() {
   // 画布也要用到 Baloo 2，先主动触发字体加载
   if (document.fonts?.load) {
     document.fonts.load('700 16px "Baloo 2"');
@@ -108,12 +139,11 @@ async function boot() {
 
   $('#player-name').value = store.name || randomName();
   game.quality = localStorage.getItem('burgeria.quality') === 'low' ? 0.5 : 1;
-  if (stage) stage.quality = game.quality;
   bindUI();
   resize();
   window.addEventListener('resize', resize);
   audio.setEnabled(localStorage.getItem('burgeria.sound') !== 'off');
-  $('#btn-audio').textContent = `音效：${audio.enabled ? '开' : '关'}`;
+  syncSound();
 
   requestAnimationFrame(frame);
   setTimeout(() => $('#boot').classList.add('is-hidden'), 320);
@@ -121,7 +151,9 @@ async function boot() {
   track('boot', store.name || '匿名厨师');
   refreshMenuData();
   syncMenuButtons();
-  setInterval(refreshMenuData, 30000);
+  $('#player-name').addEventListener('change', (ev) => {
+    store.name = ev.target.value.trim().slice(0, 12);
+  });
 }
 
 function randomName() {
@@ -130,39 +162,54 @@ function randomName() {
 }
 
 function resize() {
-  const s = Math.min(window.innerWidth / VIEW.W, window.innerHeight / VIEW.H);
+  const w = window.innerWidth, h = window.innerHeight;
+  const phone = portraitLayout(w,h);
+  if (!!game.phone !== !!phone) {
+    game.pointerCancel();
+    game.hits = [];
+  }
+  game.phone = phone;
+  const {W,H} = phone || VIEW;
+  const s = Math.min(w/W, h/H);
   stageEl.style.setProperty('--stage-scale', String(s));
-
-  // 竖屏手机：1280×760 的舞台只能缩成中间一条，按键小到点不中。
-  // 不硬做一套竖屏布局（那是另一个界面的工作量），先给一个明确的横幅提示，
-  // 并允许用户选择继续竖屏玩。
-  const portrait = window.innerHeight > window.innerWidth * 1.08 && window.innerWidth < 920;
-  document.body.classList.toggle('is-portrait', portrait);
-  if (!portrait) document.body.classList.remove('is-portrait-skip');
-
+  stageEl.style.setProperty('--play-w', W*s+'px');
+  stageEl.style.setProperty('--play-h', H*s+'px');
+  document.body.classList.toggle('is-portrait', !!phone);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const cw = Math.max(2, Math.round(VIEW.W * s * dpr));
-  const ch = Math.max(2, Math.round(VIEW.H * s * dpr));
+  const cw = Math.max(2, Math.round(W*s*dpr));
+  const ch = Math.max(2, Math.round(H*s*dpr));
   if (stage) stage.resize(cw, ch);
   sceneCanvas.width = cw;
   sceneCanvas.height = ch;
-  sceneCtx.setTransform(cw / VIEW.W, 0, 0, ch / VIEW.H, 0, 0);
+  sceneCtx.setTransform(cw / W, 0, 0, ch / H, 0, 0);
 }
 
 /* ------------------------------------------------------------------ 主循环 */
 
 function frame(now) {
-  const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  const elapsed = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
-  watchPerf(dt);
+  // The cover is animated in CSS. Avoid uploading an empty scene or running the GPU post-processing passes.
+  if (!game.running) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  initStage();
+  const dt = Math.min(0.1, elapsed);
+  watchPerf(elapsed);
 
   game.update(dt);
+  if (currentMode==='solo' && game.running && game.elapsed >= nextSaveAt) persistSnapshot(game.day);
+  if (currentMode==='bot' && game.running && !game.paused) updateBot();
   if (stage && stage.quality !== game.quality) {
     stage.quality = game.quality;
     localStorage.setItem('burgeria.quality', game.quality > 0.5 ? 'high' : 'low');
   }
-  sceneCtx.clearRect(0, 0, VIEW.W, VIEW.H);
-  if (game.running) game.render(sceneCtx);
+  if (!game.running) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  game.render(sceneCtx);
 
   const pl = { x: 346, y: 108, w: 540, h: 214 };
   if (!stage) {
@@ -171,17 +218,15 @@ function frame(now) {
   }
   stage.render(sceneCanvas, {
     time: game.time,
-    heat: game.fx.heat,
-    mouse: [mouseUv.x, mouseUv.y],
+    heat: !game.phone && game.view === 'kitchen' && !game.paused ? Math.max(0, game.fx.heat - 0.25) : 0,
     heatRect: [pl.x / VIEW.W, 1 - (pl.y + pl.h) / VIEW.H, pl.w / VIEW.W, pl.h / VIEW.H],
     chroma: game.fx.chroma,
     shake: game.fx.shake,
     flash: game.fx.flash,
     flashColor: game.fx.flashColor,
-    mood: game.rep / 100,
-    bloom: game.quality > 0.5 ? 0.32 : 0,
-    grain: 0.004,
-    vignette: 0.2,
+    bloom: game.quality > 0.5 ? 0.065 : 0,
+    grain: 0.002,
+    vignette: 0.06,
   });
 
   requestAnimationFrame(frame);
@@ -190,7 +235,7 @@ function frame(now) {
 /** 3D 场景吃显卡：连续掉帧就自动切回 Canvas2D（可用 ?gpu=1 强制保留） */
 function watchPerf(dt) {
   if (downgraded || perf.forced || !game.running || game.paused) return;
-  if (!game.use3d || !game.scene3d || dt <= 0) return;
+  if (game.phone || !game.use3d || !game.scene3d || dt <= 0) return;
   const fps = 1 / dt;
   perf.ema = perf.ema * 0.92 + fps * 0.08;
   perf.warmup -= dt;
@@ -207,27 +252,26 @@ function watchPerf(dt) {
 
 function toLogical(ev) {
   const r = glCanvas.getBoundingClientRect();
+  const {W,H} = game.phone || VIEW;
   return {
-    x: ((ev.clientX - r.left) / r.width) * VIEW.W,
-    y: ((ev.clientY - r.top) / r.height) * VIEW.H,
+    x: ((ev.clientX - r.left) / r.width) * W,
+    y: ((ev.clientY - r.top) / r.height) * H,
   };
 }
 
 glCanvas.addEventListener('pointermove', (ev) => {
+  if (!ev.isPrimary) return;
   const p = toLogical(ev);
   game.pointerMove(p.x, p.y);
-  mouseUv.x = p.x / VIEW.W;
-  mouseUv.y = 1 - p.y / VIEW.H;
 });
 
-window.addEventListener('pointermove', (ev) => {
-  if (ev.target === glCanvas) return;
-  const r = glCanvas.getBoundingClientRect();
-  mouseUv.x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
-  mouseUv.y = 1 - Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
-});
-
+// Game controls act on pointerdown. Suppress the compatibility click after a
+// touch so it cannot activate a newly opened dialog or the menu underneath it.
+glCanvas.addEventListener('touchstart',ev=>ev.preventDefault(),{passive:false});
 glCanvas.addEventListener('pointerdown', (ev) => {
+  if (!ev.isPrimary || ev.button!==0) return;
+  ev.preventDefault();
+  glCanvas.setPointerCapture(ev.pointerId);
   audio.unlock();
   const p = toLogical(ev);
   game.pointerMove(p.x, p.y);
@@ -237,11 +281,12 @@ glCanvas.addEventListener('pointerdown', (ev) => {
 // 拖拽配料要能「松手落位」：抬起事件挂在 window 上，
 // 鼠标拖到画布外再松手也不会卡住一只「拿在手里」的配料
 const endPointer = (ev) => {
-  if (!game.drag) return;
+  if (!ev.isPrimary || !game.drag) return;
+  const {W,H} = game.phone || VIEW;
   const p = toLogical(ev);
   game.pointerUp(
-    Math.max(0, Math.min(VIEW.W, p.x)),
-    Math.max(0, Math.min(VIEW.H, p.y))
+    Math.max(0, Math.min(W, p.x)),
+    Math.max(0, Math.min(H, p.y))
   );
 };
 window.addEventListener('pointerup', endPointer);
@@ -254,6 +299,7 @@ glCanvas.addEventListener('pointerleave', (ev) => {
 });
 
 window.addEventListener('keydown', (ev) => {
+  if (rush.key(ev)) return;
   // 模态层开着时 Esc 只关模态：不然会把底下的游戏悄悄解冻（经营面板是暂停态的）
   const modalOpen = $$('.modal.is-active').length > 0;
   if (ev.key === 'Escape' && modalOpen) {
@@ -277,9 +323,18 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 
+function saveCurrentShift() {
+  if (currentMode!=='solo' || game.mode!=='solo' || game.bankrupt) return;
+  if (game.running) persistSnapshot(game.day);
+  else if (game.dayOver && $('#screen-dayend').classList.contains('is-active')) persistSnapshot(game.day+1);
+}
+
+window.addEventListener('pagehide',saveCurrentShift);
 // 切到后台自动暂停，回来不会因为客人生气而掉声望
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveCurrentShift();
   if (document.hidden && game.running && !game.paused) {
+    game.pointerCancel();
     game.paused = true;
     game.audio.setSizzle(0);
   }
@@ -288,11 +343,18 @@ document.addEventListener('visibilitychange', () => {
 /* ------------------------------------------------------------------ 界面 */
 
 function showScreen(id) {
+  $('#toast').classList.remove('is-on');
   $$('.screen').forEach((el) => el.classList.toggle('is-active', el.id === id));
-  if (id === 'screen-menu') syncMenuButtons();
+  document.body.classList.toggle('cover', ['screen-menu','screen-rush','screen-practiced'].includes(id));
+  if (id === 'screen-menu') {
+    syncMenuButtons();
+    syncSound();
+  }
+  if (id) audio.setSizzle(0);
 }
 
 function openModal(id) {
+  $('#toast').classList.remove('is-on');
   $('#' + id).classList.add('is-active');
 }
 
@@ -312,14 +374,10 @@ function toast(msg) {
 }
 
 function bindUI() {
-  // 竖屏提示上的「还是竖屏玩」：只是把横幅藏掉，画面照旧
-  $('#btn-rotate-skip')?.addEventListener('click', () => {
-    document.body.classList.add('is-portrait-skip');
-  });
   const beginSolo = () => {
     audio.unlock();
     const sv = store.save;
-    if (sv && sv.day > 1 && !window.confirm(`重新开业会让第 ${sv.day} 天的进度清零，确定吗？`)) return;
+    if (sv?.day && !window.confirm(`重新开业会让第 ${sv.day} 天的进度清零，确定吗？`)) return;
     if (localStorage.getItem('burgeria.tutorial') === 'done') {
       startSoloRun();
     } else {
@@ -339,8 +397,26 @@ function bindUI() {
   $$('[data-tutorial-close]').forEach((btn) =>
     btn.addEventListener('click', () => localStorage.setItem('burgeria.tutorial', 'done'))
   );
+  $('#btn-practice').addEventListener('click', selectLesson);
+  $('#practice-home').addEventListener('click', () => showScreen('screen-menu'));
+  $('#practice-again').addEventListener('click', () => startPractice(game.lesson));
+  $('#practice-next').addEventListener('click', () => {
+    if (game.lesson + 1 < LESSONS.length) startPractice(game.lesson + 1);
+    else {
+      showScreen('screen-menu');
+      selectLesson();
+    }
+  });
+  $('#btn-rush').addEventListener('click', () => {
+    audio.unlock();
+    store.name = $('#player-name').value.trim() || randomName();
+    currentMode = 'rush';
+    showScreen('screen-rush');
+    rush.open(store.name);
+  });
   $('#btn-duel').addEventListener('click', startDuelMatch);
   $('#btn-board').addEventListener('click', () => {
+    refreshMenuData();
     openModal('modal-board');
     loadBoard();
   });
@@ -353,8 +429,7 @@ function bindUI() {
   $('#btn-audio').addEventListener('click', () => {
     audio.unlock();
     audio.setEnabled(!audio.enabled);
-    localStorage.setItem('burgeria.sound', audio.enabled ? 'on' : 'off');
-    $('#btn-audio').textContent = `音效：${audio.enabled ? '开' : '关'}`;
+    syncSound();
   });
 
   $$('[data-close]').forEach((btn) => btn.addEventListener('click', closeModals));
@@ -369,6 +444,7 @@ function bindUI() {
     if (!tab) return;
     $$('#board-tabs .tab').forEach((t) => t.classList.toggle('is-active', t === tab));
     boardState.mode = tab.dataset.mode;
+    $('#season-tabs').hidden = boardState.mode === 'rush';
     loadBoard();
   });
 
@@ -466,8 +542,8 @@ function bindUI() {
     showScreen(null);
     audio.start();
     setEmoteDock(true);
-    game.room = msg.room || '';
     game.startDuel({ orders: msg.orders, target: msg.target, opponent: msg.opponent });
+    game.room = msg.room || '';
     track('start', store.name || '匿名厨师', { day: 1, value: 1 });
     toast(`对手：${msg.opponent?.name || '厨师'} · 先出餐 ${msg.target} 单者胜`);
   });
@@ -514,8 +590,8 @@ function bindUI() {
     showScreen(null);
     audio.start();
     setEmoteDock(true);
-    game.room = m.room;
     game.startDuel({ orders, target: m.target, opponent: rival || { name: '对手' } });
+    game.room = m.room;
     const done = Math.min(orders.length - 1, m.you?.served || 0);
     game.served = done;
     game.duel.you.served = done;
@@ -573,6 +649,63 @@ function bindUI() {
 
 /* ------------------------------------------------------------------ 单机流程 */
 
+function selectLesson() {
+  audio.unlock();
+  const list = $('#lesson-list');
+  list.replaceChildren();
+  LESSONS.forEach((lesson, i) => {
+    const best = Number(localStorage.getItem('burgeria.lesson.' + i)) || 0;
+    const btn = document.createElement('button');
+    btn.className = 'lesson-select';
+    btn.dataset.lesson = i;
+    btn.innerHTML = `<canvas width="190" height="164" aria-hidden="true"></canvas>
+      <span><small>第 ${i+1} 课 · ${lesson.skill}</small><b>${lesson.title}</b><span>${lesson.detail}</span></span>
+      <em>${best ? best + ' 分' : '开始'} ›</em>`;
+    const ctx = btn.querySelector('canvas').getContext('2d');
+    drawMiniBurger(ctx, ['bun_bottom', ...lesson.layers, 'bun_top'], 95, 146, 150, 17);
+    btn.addEventListener('click', () => startPractice(i));
+    list.append(btn);
+  });
+  openModal('modal-practice');
+}
+
+function startPractice(index) {
+  closeModals();
+  audio.unlock();
+  audio.start();
+  currentMode = 'practice';
+  setEmoteDock(false);
+  showScreen(null);
+  game.startPractice(index);
+}
+
+function finishPractice(summary) {
+  const i = game.lesson;
+  const lesson = LESSONS[i];
+  const stats = summary.breakdown;
+  const key = 'burgeria.lesson.' + i;
+  const previous = Number(localStorage.getItem(key)) || 0;
+  const score = summary.score;
+  localStorage.setItem(key, String(Math.max(score, previous)));
+  currentMode = 'solo';
+  showScreen('screen-practiced');
+  $('#practice-score').textContent = score + ' 分' + (score > previous && previous ? ' · 新纪录' : '');
+  $('#practice-title').textContent = lesson.title + ' · 练习完成';
+  const parts = [
+    ['叠料',stats.burger,'落在中间，酱汁从左抹到右。'],
+    ['肉饼',stats.patty,'两面都要等到绿色区再点。'],
+  ];
+  if (lesson.fries) parts.push(['薯条',stats.fries,'在金黄提示亮起时点炸篮起锅。']);
+  if (lesson.drink) parts.push(['饮料',stats.drink,'最后再接饮料，接好就出餐。']);
+  $('#practice-stats').innerHTML = parts.map(([name,value]) =>
+    `<div><b>${value}</b>${name}</div>`).join('');
+  const worst = parts.sort((a,b)=>a[1]-b[1])[0];
+  $('#practice-feedback').textContent = worst[1] < 96 ? '米酥提醒你，' + worst[2] : '火候和叠料都很稳！';
+  $('#practice-next').textContent = i + 1 < LESSONS.length ? '下一课' : '选择其他练习';
+  $('#practice-next').focus({preventScroll:true});
+  audio.win();
+}
+
 function startSoloRun() {
   audio.unlock();
   audio.start();
@@ -585,12 +718,12 @@ function startSoloRun() {
   const prev = store.save || {};
   const level = prev.level || 1;
   const xp = prev.xp ?? 0;
-  store.save = { day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp };
   showScreen(null);
   game.startSolo({
     day: 1, money: 120, rep: 72, upgrades: {}, decor: {}, level, xp,
     inv: starterStock(1), staff: [], hype: 0,
   });
+  persistSnapshot(1);
   track('start', store.name || '匿名厨师', { day: 1 });
   toast(`第 1 天开始营业${level > 1 ? ` · 沿用 Lv.${level} 的招牌` : ' · 客人马上进店'}`);
 }
@@ -618,14 +751,19 @@ function continueRun() {
     staff: sv.staff || [],
     hype: sv.hype ?? 0,
   });
+  const restored = restoreShift(game,sv.shift);
+  nextSaveAt = game.elapsed+12;
   track('start', store.name || '匿名厨师', { day: game.day });
-  if (sv.staff?.length) toast(`继续第 ${game.day} 天 · ${sv.staff.length} 位员工在岗`);
+  if (restored) toast('已恢复第 '+game.day+' 天的订单和火候，轻点继续');
+  else if (sv.staff?.length) toast(`继续第 ${game.day} 天 · ${sv.staff.length} 位员工在岗`);
   else toast(`继续第 ${game.day} 天 · Lv.${game.level} ${game.title}`);
 }
 
 /** 把下一家店的状态写进本地存档（关掉浏览器也还在） */
 function persistSnapshot(day, state = game) {
-  store.save = {
+  if (state.mode!=='solo' || state.bankrupt) return;
+  nextSaveAt = state.elapsed+12;
+  const snapshot = {
     day,
     money: state.money,
     rep: state.rep,
@@ -637,7 +775,15 @@ function persistSnapshot(day, state = game) {
     inv: state.inv,
     staff: state.staff,
     hype: state.hype,
+    shift: day===state.day ? saveShift(state) : undefined,
   };
+  try {
+    store.save = snapshot;
+    return true;
+  } catch {
+    toast('浏览器无法保存进度，请检查可用存储空间');
+    return false;
+  }
 }
 
 /** 菜单按钮跟随存档状态：有存档就把"开始营业"换成"继续第 N 天" */
@@ -659,7 +805,7 @@ function syncMenuButtons() {
     }
   };
 
-  if (sv && sv.day > 1) {
+  if (sv?.day) {
     cont.hidden = false;
     cont.textContent = `继续第 ${sv.day} 天`;
     setHeroLabel('重新开业', '从第 1 天重头再来');
@@ -932,6 +1078,7 @@ function renderUpgrades() {
       }
       game.money -= u.price;
       game.upgrades[u.id] = true;
+      saveCurrentShift();
       audio.money();
       renderUpgrades();
       toast(`${u.name} 已购入`);
@@ -1049,9 +1196,9 @@ function stockTabHtml() {
       <td class="num ${freshCls}">${freshTxt}</td>
       <td class="num">${price(it.price)}</td>
       <td class="step">
-        <button data-dec="${id}" ${cart ? '' : 'disabled'}>−</button>
+        <button aria-label="减少${it.name}" data-dec="${id}" ${cart ? '' : 'disabled'}>−</button>
         <span data-qty>${cart}</span>
-        <button data-inc="${id}">＋</button>
+        <button aria-label="增加${it.name}" data-inc="${id}">＋</button>
       </td>
       <td class="num" data-sub>${cart ? price(cart * it.price) : '—'}</td>
     </tr>`;
@@ -1213,6 +1360,7 @@ function bindManageUI() {
       }
       for (const [id, qty] of Object.entries(manage.cart)) game.buy(id, qty);
       manage.cart = {};
+      saveCurrentShift();
       audio.money();
       toast('食材已入库，明天到货前先吃这批');
       renderManage();
@@ -1235,6 +1383,7 @@ function bindManageUI() {
     const fire = t.closest('[data-fire]');
     if (fire) {
       game.fire(fire.dataset.fire);
+      saveCurrentShift();
       audio.click();
       renderManage();
       return;
@@ -1262,6 +1411,7 @@ function bindManageUI() {
       game.money -= fee;
       game.spent.hiring = (game.spent.hiring || 0) + fee;
       game.hire(c);
+      saveCurrentShift();
       manage.candidate = null;
       audio.money();
       toast(`${c.name} 入职了 · 日薪 ${money(c.wage)}`);
@@ -1337,66 +1487,52 @@ function startBotDuel() {
   game.startDuel({ orders, target: 3, opponent: { name: '练习对手·阿铁' } });
   toast('练习赛：先出餐 3 单者胜');
 
-  clearInterval(botTimer);
-  let botServed = 0;
-  let botScore = 0;
-  const tick = () => {
-    if (!game.running) return;
-    botServed += 1;
-    botScore += 62 + Math.round(Math.random() * 34);
-    if (game.duel) {
-      game.duel.opponent.served = botServed;
-      game.duel.opponent.score = botScore;
-    }
-    if (botServed >= 3) {
-      clearInterval(botTimer);
-      game.running = false;
-      onDuelResult({
-        youWon: false,
-        reason: '对手先完成 3 单',
-        you: { served: game.served, score: game.duel?.you.score || 0 },
-        opponent: { name: '练习对手·阿铁', served: botServed, score: botScore },
-      });
-    }
-  };
-  botTimer = setInterval(tick, 6200);
+  // The practice rival works on the game clock, with a longer first ticket for the walk in.
+  let due = 7;
+  botSchedule = orders.map(o => {
+    due += 15 + o.pattyCount*2 + (o.recipe.length-2)*.85 + (o.fries?3:0) + (o.drink?2.6:0);
+    return {due, score: 73 + Math.round(Math.random()*22)};
+  });
+}
+
+function updateBot() {
+  const other = game.duel?.opponent;
+  if (!other) return;
+  const ticket=botSchedule[other.served];
+  if (!ticket || game.elapsed<ticket.due) return;
+  other.served++;
+  other.score+=ticket.score;
+  if (other.served === game.duel.target) {
+    onDuelResult({
+      youWon:false, reason:'对手先完成了全部订单',
+      you:game.duel.you, opponent:other,
+    });
+  }
 }
 
 function handleQuit(summary) {
-  clearInterval(botTimer);
+  if (currentMode === 'practice' || currentMode === 'bot') {
+    currentMode = 'solo';
+    showScreen('screen-menu');
+    return;
+  }
   if (currentMode === 'duel') {
     duel.surrender();
     return;
   }
-  if (currentMode === 'solo' && summary.served > 0) {
-    api.submitRun({
-      player: store.name || '匿名厨师',
-      mode: 'solo',
-      score: summary.score,
-      money: summary.money,
-      orders: summary.served,
-      day: summary.day,
-      bestCombo: summary.bestCombo,
-      accuracy: summary.accuracy,
-      durationMs: summary.durationMs,
-      upgrades: summary.upgrades,
-      level: summary.level,
-      xp: summary.xp,
-      title: summary.title,
-    }).catch(() => {});
-  }
+  // A checkpoint is still in progress. Only finished days belong on the leaderboard.
+  const saved = currentMode === 'solo' && persistSnapshot(game.day);
   currentMode = 'solo';
-  persistSnapshot(game.day);
   showScreen('screen-menu');
   refreshMenuData();
   syncMenuButtons();
-  toast('已收工，明天再来');
+  if (saved) toast('营业进度已保存，下次可以接着做');
 }
 
 function handleFinish(info) {
+  if (currentMode === 'practice') return finishPractice(info);
   if (currentMode !== 'bot') return; // 联机结果由服务器裁决
   if (info?.quit) return;
-  clearInterval(botTimer);
   onDuelResult({
     youWon: true,
     reason: '你先完成了 3 单',
@@ -1410,7 +1546,6 @@ function onDuelResult(msg) {
 
   // 观战者的结果播报：不参与胜负，只播放结局
   if (msg.spectated) {
-    clearInterval(botTimer);
     currentMode = 'bot';
     showScreen('screen-result');
     const [a, b] = msg.players || [];
@@ -1435,7 +1570,6 @@ function onDuelResult(msg) {
     return;
   }
 
-  clearInterval(botTimer);
   game.running = false;
   showScreen('screen-result');
   $('#btn-again').hidden = false;
@@ -1448,7 +1582,7 @@ function onDuelResult(msg) {
   $('#result-title').textContent = win ? '胜 利' : '惜 败';
   $('#result-title').className = win ? 'win' : 'lose';
   $('#result-sub').textContent = msg.reason === 'race'
-    ? '你先完成了全部订单'
+    ? (win ? '你先完成了全部订单' : '对手先完成了全部订单')
     : msg.reason === 'both_done'
       ? '双方都完成了，按总分判定'
       : msg.reason || '';
@@ -1461,12 +1595,13 @@ function onDuelResult(msg) {
     </div>
     <div class="vs">VS</div>
     <div class="side">
-      <b>${opp.name || '对手'}</b>
+      <b>${escapeHtml(opp.name || '对手')}</b>
       <em>${opp.score}</em>
       <span>出餐 ${opp.served} 单</span>
     </div>`;
 
   win ? audio.win() : audio.lose();
+  if (currentMode === 'bot') return;
 
   api.submitRun({
     player: store.name || '匿名厨师',
@@ -1484,7 +1619,9 @@ function onDuelResult(msg) {
 
 /* ------------------------------------------------------------------ 排行榜 */
 
+let boardRequest = 0;
 async function loadBoard() {
+  const request = ++boardRequest;
   const list = $('#board-list');
   const line = $('#season-line');
   list.innerHTML = '<li class="empty">加载中…</li>';
@@ -1497,7 +1634,21 @@ async function loadBoard() {
   }
 
   try {
+    if (boardState.mode === 'rush') {
+      line.textContent = '限时叠堡 · 每日零点更新（北京时间）';
+      const { rows, day } = await api.rushBoard();
+      if (request !== boardRequest) return;
+      line.textContent = day + ' · 每个名字只保留当天最高分';
+      list.innerHTML = rows.length ? rows.map((r, i) => `
+        <li class="${r.player === store.name ? 'me' : ''}">
+          <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
+          <span class="name">${escapeHtml(r.player)}</span>
+          <span class="score">${r.score} 分</span>
+        </li>`).join('') : '<li class="empty">今天还没有成绩，来挑战第一个汉堡吧！</li>';
+      return;
+    }
     const { rows } = await api.leaderboard(boardState.mode, 8, season);
+    if (request !== boardRequest) return;
     list.innerHTML = rows.length
       ? rows
         .map((r, i) => `
@@ -1511,7 +1662,7 @@ async function loadBoard() {
         .join('')
       : `<li class="empty">${season === 'all' ? '还没有历史战绩' : '本赛季还没有战绩，去做第一个汉堡吧'}</li>`;
   } catch {
-    list.innerHTML = '<li class="empty">排行榜加载失败（后端未启动？）</li>';
+    if (request === boardRequest) list.innerHTML = '<li class="empty">排行榜暂时无法连接，可以稍后重试。</li>';
   }
 }
 
@@ -1657,16 +1808,7 @@ function pushEmote(from, emoji) {
 
 async function refreshMenuData() {
   try {
-    const [{ rows }, statsData] = await Promise.all([api.leaderboard('solo', 5), api.stats()]);
-    $('#board-preview').innerHTML = rows.length
-      ? rows.map((r, i) => `
-        <li class="${r.player === store.name ? 'me' : ''}">
-          <span class="rank ${i < 3 ? 'top' : ''}">${i + 1}</span>
-          <span class="name">${escapeHtml(r.player)}<small>${r.orders} 单</small></span>
-          <span class="score">${r.score}</span>
-        </li>`).join('')
-      : '<li class="empty">暂无记录</li>';
-
+    const statsData = await api.stats();
     // 今日开局来自埋点（/api/stats 的 today.started），比「总局数」更能说明今天有没有人在玩
     const todayStarts = statsData.today?.started ?? 0;
     $('#server-stats').innerHTML = `
@@ -1675,7 +1817,7 @@ async function refreshMenuData() {
       <div><b>${statsData.burgers ?? 0}</b><span>汉堡</span></div>
       <div><b>${todayStarts}</b><span>今日开局</span></div>`;
   } catch {
-    $('#board-preview').innerHTML = '<li class="empty">后端未连接</li>';
+    $('#server-stats').textContent = '统计暂时不可用';
   }
 }
 
@@ -1688,4 +1830,4 @@ function escapeHtml(s) {
 boot();
 
 // 调试 / 自动化测试钩子
-window.__burgeria = { game, duel, api, stage: () => stage };
+window.__burgeria = { game, duel, rush, api, stage: () => stage };

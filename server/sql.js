@@ -71,6 +71,13 @@ export function schemaStatements(d) {
       season      ${d.text} NOT NULL DEFAULT '',
       turnovers   ${d.int} NOT NULL DEFAULT 0
     )`,
+    `CREATE TABLE IF NOT EXISTS rush_scores (
+      played_on   ${d.text} NOT NULL,
+      player      ${d.text} NOT NULL,
+      score       ${d.int} NOT NULL,
+      PRIMARY KEY (played_on, player)
+    )`,
+    'CREATE INDEX idx_rush_day ON rush_scores(played_on, score)',
     `CREATE TABLE IF NOT EXISTS matches (
       id          ${d.pk},
       room        ${d.text} NOT NULL,
@@ -113,7 +120,19 @@ export const MIGRATION_COLUMNS = [
 
 /* ------------------------------------------------------------------ 查询 */
 
+/** A personal best is atomic even when the same player finishes on two devices. */
+export function upsertRushSql(d) {
+  const insert = 'INSERT INTO rush_scores (played_on, player, score) VALUES (?, ?, ?) ';
+  return insert + (d.upsert === 'onDuplicate'
+    ? 'ON DUPLICATE KEY UPDATE score = GREATEST(score, VALUES(score))'
+    : `ON CONFLICT (played_on, player) DO UPDATE SET score = ${d.max}(rush_scores.score, excluded.score)`);
+}
+
 export const SQL = {
+  dailyBoard: 'SELECT player, score FROM rush_scores WHERE played_on = ? ORDER BY score DESC, player ASC LIMIT 10',
+  dailyRank: `SELECT s.score, 1 + (SELECT COUNT(*) FROM rush_scores other
+      WHERE other.played_on = s.played_on AND other.score > s.score) AS place
+    FROM rush_scores s WHERE s.played_on = ? AND s.player = ?`,
   insertRun: `
     INSERT INTO runs (player, mode, score, money, orders, day, best_combo, accuracy, upgrades,
                       duration_ms, created_at, level, xp, title, season, turnovers)

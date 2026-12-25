@@ -22,6 +22,9 @@ async function request(path, options = {}) {
 export const api = {
   health: () => request('/api/health'),
   stats: () => request('/api/stats'),
+  rushBoard: () => request('/api/rush'),
+  submitRush: (payload) =>
+    request('/api/rush', { method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(6500) }),
   leaderboard: (mode = 'solo', limit = 8, season = 'current') =>
     request(`/api/leaderboard?mode=${mode}&limit=${limit}&season=${encodeURIComponent(season)}`),
   seasons: () => request('/api/seasons'),

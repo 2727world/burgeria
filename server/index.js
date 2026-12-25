@@ -6,9 +6,10 @@ import { createReadStream, statSync } from 'node:fs';
 import { extname, join, resolve, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  addRun, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind,
+  addRun, saveRush, rushBoard, leaderboard, stats, playerHistory, recentMatches, seasonList, dbKind,
   addEvent, eventSummary, todayFlow,
 } from './db.js';
+import { replayRush, rushDay, ROUND_MS } from '../public/js/shared/rush.js';
 import { currentSeason } from '../public/js/shared/season.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -141,6 +142,29 @@ export async function createServer() {
         return sendJSON(res, 200, {
           ok: true, ...base, today, events, recent: await recentMatches(5),
         });
+      }
+
+      if (path === '/api/rush' && req.method === 'GET') {
+        const day = rushDay();
+        return sendJSON(res, 200, { ok: true, day, rows: await rushBoard(day) });
+      }
+
+      if (path === '/api/rush' && req.method === 'POST') {
+        const ip = req.socket.remoteAddress || 'unknown';
+        if (!allow('rush:' + ip, 10, 60_000)) {
+          return sendJSON(res, 429, { ok: false, error: '提交过于频繁' });
+        }
+        const body = await readBody(req);
+        const day = body?.day;
+        // Allow a round that began just before midnight to finish on yesterday's board.
+        const now = Date.now();
+        const validDay = day === rushDay(now) || day === rushDay(now - ROUND_MS - 30_000);
+        const result = validDay && replayRush(day, body.drops);
+        if (!result || !result.score || typeof body.player !== 'string') {
+          return sendJSON(res, 400, { ok: false, error: '日期或落点记录无效' });
+        }
+        const placement = await saveRush(day, body.player, result.score);
+        return sendJSON(res, 201, { ok: true, day, ...result, ...placement });
       }
 
       if (path === '/api/leaderboard' && req.method === 'GET') {

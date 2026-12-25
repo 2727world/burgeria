@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="740" height="450" viewBox="0 0 740 450">
+  <title>招牌双层芝士堡、海盐薯条与冰汽水</title>
+  <defs>
+    <linearGradient id="rim" x2=".1" y2="1"><stop stop-color="#fff6d1"/><stop offset=".5" stop-color="#fff9e6"/><stop offset="1" stop-color="#83c6ca"/></linearGradient>
+    <radialGradient id="bread" cx=".36" cy=".17" r=".88">
+      <stop stop-color="#ffe88f"/><stop offset=".28" stop-color="#ffce5b"/><stop offset=".61" stop-color="#ff9b2e"/><stop offset=".86" stop-color="#e86221"/><stop offset="1" stop-color="#bf411e"/>
+    </radialGradient>
+    <linearGradient id="bottom" x2="0" y2="1"><stop stop-color="#aa3d20"/><stop offset=".42" stop-color="#ffab2c"/><stop offset=".68" stop-color="#f58424"/><stop offset="1" stop-color="#d94d20"/></linearGradient>
+    <linearGradient id="beef" x2="0" y2="1"><stop stop-color="#582521"/><stop offset=".4" stop-color="#ac4c26"/><stop offset=".8" stop-color="#7b3221"/><stop offset="1" stop-color="#4b2020"/></linearGradient>
+    <linearGradient id="cheese" x2=".15" y2="1"><stop stop-color="#ffb018"/><stop offset=".47" stop-color="#ffdf39"/><stop offset="1" stop-color="#ff9d0e"/></linearGradient>
+    <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff8c48"/><stop offset=".25" stop-color="#ff5836"/><stop offset="1" stop-color="#bb2130"/></linearGradient>
+    <linearGradient id="leaf" x2=".05" y2="1"><stop stop-color="#ffee73"/><stop offset=".4" stop-color="#ade539"/><stop offset="1" stop-color="#41a349"/></linearGradient>
+    <linearGradient id="cup" x2="1" y2=".25"><stop stop-color="#cd312b"/><stop offset=".28" stop-color="#ff6647"/><stop offset=".67" stop-color="#f44739"/><stop offset="1" stop-color="#bd2636"/></linearGradient>
+    <linearGradient id="chip" x2="1" y2=".15"><stop stop-color="#fff687"/><stop offset=".6" stop-color="#ffcd3d"/><stop offset=".66" stop-color="#ffab27"/><stop offset="1" stop-color="#ef7e1c"/></linearGradient>
+    <g id="fry">
+      <path d="M-10 0 -12-128l19-6 6 5-2 129Z" fill="url(#chip)" stroke="#ae491b" stroke-width="3"/>
+      <path d="M-9-126l15-4 3 4-15 6Z" fill="#fff9bd" stroke="none"/>
+      <path d="M-6-113v27" stroke="#fff3a0" stroke-width="3"/>
+    </g>
+    <g id="star">
+      <path d="m0-30 9 18 20 3-14 14 3 20-18-9-18 9 4-20-15-14 20-3Z" fill="#fff6c3" stroke="#9e3023" stroke-width="3"/>
+      <path d="m-12-6 9-2L0-16" fill="none" stroke="#fff" stroke-width="4"/>
+    </g>
+    <g id="steak">
+      <path d="M170 0q-10-7-20-3-34-19-62-4-36-20-69-5-39-16-76 4-37-14-64 0-38-3-49 7-23 17-8 36 7 11 25 10 34 11 65 5 27 10 53 5 43 9 70 0 32 6 57-4 42 3 63-11 27-11 15-40Z" fill="url(#beef)" stroke="#562123" stroke-width="6"/>
+      <path d="M-165 24q43 22 96 15 66 12 130 0 64 2 109-12-10 24-84 21-110 17-172-1-62 5-79-23Z" fill="#4b1f1f" stroke="none" opacity=".65"/>
+      <path d="M-154 13l12-1m9 11 5 1m23-6 17-6m12 19 19 2m26-16 13 3m32 8 20-5m13-7 8-2m21 15 17-7m29-3 11-4m10 9 11-6" stroke="#dd8541" stroke-width="5" fill="none"/>
+      <path d="M-115 27h4m15 10h11m44-10h8m40-14h4m31 28 10-3m46-6 17-3m28-24h5" stroke="#572522" stroke-width="6" fill="none"/>
+    </g>
+    <g id="salad">
+      <path d="M-167-8c-29 2-39 35-14 33 22-3 27-11 38 4 16 24 32-21 60 1 35 31 40-30 72 0 23 22 36-14 62-1 34 28 37-23 65-5s31-8 43-7c20 0 51 5 27-21q-40-32-168-20Z" fill="url(#leaf)" stroke="#3b612b" stroke-width="5"/>
+      <path d="M-175 10q23-14 39 5m37-1q16 0 23 8m32-10q21-9 37 7m32-3q16-9 33 5m35-10q10-7 24-2m39-8 16 3" fill="none" stroke="#f7f67e" stroke-width="6"/>
+      <path d="M-161 21q20-7 25 3m42 2q14 1 24 6m90-8 10-3m85-3q15 8 27 3" fill="none" stroke="#559e30" stroke-width="5"/>
+    </g>
+    <g id="melt">
+      <path d="M-180-4c0 26 39 10 59 24 24 18 44-11 66-6 19 4 22 16 19 37s23 22 22 1c-2-24 3-31 20-33 30-1 42 21 63 13 20-6 17-28 46-20 30 11 38-8 57-7q17-3 6-19-173-30-358 10Z" fill="url(#cheese)" stroke="#9b4019" stroke-width="4"/>
+      <path d="M-159 0q35 1 54 13m45-12q36 2 33 28m0 10v7M24 9q23 2 34 11m59-18q15 8 23 1" stroke="#fffa8e" stroke-width="6" fill="none"/>
+    </g>
+    <g id="seed">
+      <path d="M-9 0Q-7-6 8 0 0 9-9 4Z" fill="#bd581d" stroke="none" opacity=".63"/>
+      <path d="M-9-3Q-4-9 9-3-3 6-9 1Z" fill="#fff7bf" stroke="none"/>
+    </g>
+    <g id="shine"><path d="M0-28Q2-4 22 0 2 4 0 28-2 4-22 0-2-4 0-28" fill="#fffbd4" stroke="#f5a537" stroke-width="2"/></g>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="361" cy="387" rx="320" ry="44" fill="#891e23" opacity=".25"/>
+    <ellipse cx="372" cy="383" rx="296" ry="33" fill="#701c21" opacity=".25"/>
+    <g transform="rotate(8 621 258)" stroke="#572e29" stroke-width="6">
+      <path d="M607 130 626 31l72-22 6 14-62 22-15 85" fill="#fffbec"/>
+      <path d="M619 68l17 17m-11-47 16 15m22-31 10 11m-61 68 15 16" fill="none" stroke="#ed4533" stroke-width="10"/>
+      <path d="M538 127Q618 102 696 126l-17 209c-3 28-112 34-117 5Z" fill="url(#cup)"/>
+      <path d="M548 203q65 20 141-3l-6 69q-62 20-128 4Z" fill="#fff2cc" stroke="none"/>
+      <path d="M674 145q-12 106-12 184l-14 20 26-6 17-202Z" opacity=".17" stroke="none" fill="#75334b"/>
+      <path d="M562 149l13 177" stroke="#fffadc" opacity=".52" stroke-width="8"/>
+      <circle cx="620" cy="241" r="49" fill="#fff7da" stroke="#d0442c" stroke-width="5"/>
+      <circle cx="620" cy="241" r="40" fill="#ffa823" stroke="#f05732" stroke-width="3"/>
+      <use href="#star" x="620" y="242"/>
+      <path d="M529 125q-3-12 12-15l6-15q70-20 140-2l7 17q12 2 11 15v9q-85 25-176 2Z" fill="url(#rim)"/>
+      <ellipse cx="618" cy="97" rx="69" ry="12" fill="#fffdf2" stroke-width="4"/>
+      <ellipse cx="618" cy="97" rx="12" ry="4" fill="#c38760" stroke="none"/>
+      <path d="M611 95l3-13 20 4-3 11" fill="#fff9dc" stroke-width="4"/>
+      <path d="M544 119q80 15 142-2" stroke="#6992a0" stroke-width="4" fill="none"/>
+    </g>
+    <g transform="rotate(-10 115 305)">
+      <use href="#fry" transform="translate(107 262) rotate(-24) scale(1.1)"/>
+      <use href="#fry" transform="translate(114 232) rotate(-7)"/>
+      <use href="#fry" transform="translate(143 236) rotate(5) scale(1.11)"/>
+      <use href="#fry" transform="translate(171 233) rotate(22)"/>
+      <use href="#fry" transform="translate(151 254) rotate(12) scale(1.09)"/>
+      <use href="#fry" transform="translate(98 246) rotate(-11)"/>
+      <use href="#fry" transform="translate(136 271) rotate(-8)"/>
+      <use href="#fry" transform="translate(149 261) rotate(29)"/>
+      <use href="#fry" transform="translate(80 273) rotate(-21)"/>
+      <use href="#fry" transform="translate(100 272) rotate(9)"/>
+      <path d="M45 185q65 52 166 0l-14 170q-71 29-132-3Z" fill="url(#cup)" stroke="#61282a" stroke-width="6"/>
+      <path d="M52 199q72 47 153-1m-135 137q63 22 121 1" fill="none" stroke="#ffb556" stroke-width="6"/>
+      <path d="M63 221l10 87" stroke="#ffb192" stroke-width="6"/>
+      <use href="#star" x="122" y="277"/>
+    </g>
+    <path d="M97 355q2-56 260-56 263 0 271 56-8 67-271 66Q109 420 97 355Z" fill="url(#rim)" stroke="#60342c" stroke-width="6"/>
+    <ellipse cx="362" cy="352" rx="263" ry="48" fill="#fffce8" stroke="#844735" stroke-width="4"/>
+    <ellipse cx="362" cy="353" rx="242" ry="40" fill="#ffe8b8" stroke="#3cb2ae" stroke-width="5"/>
+    <ellipse cx="364" cy="353" rx="200" ry="32" fill="#be6132" opacity=".44"/>
+    <g transform="translate(353 0)">
+      <path d="M-169 289q-23 35 8 63c40 33 274 35 321-3q29-16 10-63Z" fill="url(#bottom)" stroke="#652526" stroke-width="7"/>
+      <path d="M-162 331q18 21 77 23m19 3 16 2" stroke="#ffcb54" fill="none" stroke-width="7"/>
+      <use href="#salad" transform="translate(0 284) scale(.98 .85)"/>
+      <use href="#steak" y="254"/>
+      <use href="#melt" transform="translate(0 239) scale(-1 .81)"/>
+      <use href="#steak" transform="translate(0 205) scale(1.01 .96)"/>
+      <use href="#melt" y="195"/>
+      <path d="M-175 168q-12 19 12 28 67 20 157 4 92 29 176-3 19-10 3-31Z" fill="url(#red)" stroke="#8a2520" stroke-width="5"/>
+      <path d="M-150 184q50 17 102 3m86 4q46 12 116-9" fill="none" stroke="#ff9c6b" stroke-width="6"/>
+      <path d="M-150 150q30 29 104 10t169 5q32 2 48-23" stroke="#8d426b" stroke-width="20" fill="none"/>
+      <path d="M-150 149q30 29 104 10t169 5q32 2 48-23" stroke="#ffb9d5" stroke-width="11" fill="none"/>
+      <use href="#salad" y="142"/>
+      <path d="M-173 125C-148-7 150-7 175 124q4 26-17 29c-69 10-103 3-157 5-65-3-91 8-160-5q-24-6-14-28Z" fill="url(#bread)" stroke="#672725" stroke-width="7"/>
+      <path d="M-167 120q4 11 20 11 176 18 316-6 3 20-11 23-152 13-311 1-24-5-14-29Z" fill="#ffb528" opacity=".65"/>
+      <path d="M-146 94q29-36 83-44m14-4 14-2" stroke="#fff7a8" stroke-width="9" fill="none"/>
+      <path d="M83 51q64 19 77 68" fill="none" stroke="#ffb642" stroke-width="6"/>
+      <use href="#seed" transform="translate(-117 99) rotate(-34)"/><use href="#seed" transform="translate(-90 75) rotate(15)"/>
+      <use href="#seed" transform="translate(-63 110) rotate(21)"/><use href="#seed" transform="translate(-28 79) rotate(-25)"/>
+      <use href="#seed" transform="translate(3 48) rotate(16)"/><use href="#seed" transform="translate(53 62) rotate(-6)"/>
+      <use href="#seed" transform="translate(-6 122) rotate(-12)"/><use href="#seed" transform="translate(24 94) rotate(15)"/>
+      <use href="#seed" transform="translate(79 102) rotate(-21)"/><use href="#seed" transform="translate(107 82) rotate(21)"/>
+      <use href="#seed" transform="translate(134 117) rotate(28)"/><use href="#seed" transform="translate(44 130) rotate(-27)"/>
+      <use href="#seed" transform="translate(-139 129) rotate(-20)"/>
+    </g>
+    <path d="M548 375q31-28 68-5l-3 25q-33 21-61 0Z" fill="url(#rim)" stroke="#613029" stroke-width="5"/>
+    <ellipse cx="582" cy="372" rx="33" ry="12" fill="#fff1ca" stroke="#683127" stroke-width="4"/>
+    <ellipse cx="582" cy="372" rx="26" ry="8" fill="url(#red)"/><path d="M566 370q5-4 13-3" fill="none" stroke="#ffc18b" stroke-width="3"/>
+    <use href="#shine" x="168" y="66"/><use href="#shine" x="527" y="91"/>
+    <use href="#shine" transform="translate(185 316) scale(.61)"/><use href="#shine" transform="translate(543 291) scale(.64)"/>
+  </g>
+</svg>

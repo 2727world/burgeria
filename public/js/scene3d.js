@@ -98,17 +98,17 @@ function makeTexture(size, paint, repeatX = 1, repeatY = 1) {
 function woodFloorTexture() {
   return makeTexture(256, (c, s) => {
     const base = c.createLinearGradient(0, 0, 0, s);
-    base.addColorStop(0, '#6a4632');
-    base.addColorStop(1, '#4a3025');
+    base.addColorStop(0, '#ffbe76');
+    base.addColorStop(1, '#d28757');
     c.fillStyle = base;
     c.fillRect(0, 0, s, s);
     // 横向木板 + 错缝
     const plank = s / 4;
     for (let i = 0; i < 4; i += 1) {
       const y = i * plank;
-      c.fillStyle = `rgba(${30 + i * 6}, ${18 + i * 4}, ${12 + i * 3}, 0.28)`;
+      c.fillStyle = `rgba(${140 + i * 6}, ${66 + i * 4}, ${44 + i * 3}, 0.12)`;
       c.fillRect(0, y, s, plank - 1);
-      c.strokeStyle = 'rgba(18,10,8,0.55)';
+      c.strokeStyle = 'rgba(96,38,14,0.43)';
       c.lineWidth = 2;
       c.beginPath();
       c.moveTo(0, y + plank - 1);
@@ -138,9 +138,9 @@ function woodFloorTexture() {
 function wallTexture() {
   return makeTexture(256, (c, s) => {
     const g = c.createLinearGradient(0, 0, 0, s);
-    g.addColorStop(0, '#3a2520');
-    g.addColorStop(0.55, '#542f26');
-    g.addColorStop(1, '#2b1b17');
+    g.addColorStop(0, '#ffe4a9');
+    g.addColorStop(0.55, '#e7a865');
+    g.addColorStop(1, '#b85d3b');
     c.fillStyle = g;
     c.fillRect(0, 0, s, s);
     for (let i = 0; i < 900; i += 1) {
@@ -152,7 +152,7 @@ function wallTexture() {
 
 function counterTexture() {
   return makeTexture(256, (c, s) => {
-    c.fillStyle = '#8a5a3a';
+    c.fillStyle = '#c7824d';
     c.fillRect(0, 0, s, s);
     for (let i = 0; i < 5; i += 1) {
       c.strokeStyle = `rgba(40,22,14,${0.25 + Math.random() * 0.2})`;
@@ -444,10 +444,10 @@ const M = {
   }),
   // 桌沿的深色收边：有了这道边，桌面才有厚度，不是一张纸
   lacquer: () => new THREE.MeshStandardMaterial({ color: 0x38201a, roughness: 0.34, metalness: 0.12, envMapIntensity: 1.1 }),
-  darkWood: () => new THREE.MeshStandardMaterial({ color: 0x3a241c, roughness: 0.7 }),
+  darkWood: () => new THREE.MeshStandardMaterial({ color: 0x754029, roughness: 0.7 }),
   steel: () => new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.42, metalness: 0.6 }),
   blackSteel: () => new THREE.MeshStandardMaterial({ color: 0x3a322e, roughness: 0.5, metalness: 0.45 }),
-  cream: () => new THREE.MeshStandardMaterial({ color: 0xc9ab84, roughness: 0.82 }),
+  cream: () => new THREE.MeshStandardMaterial({ color: 0xffd29d, roughness: 0.82 }),
   glass: () => new THREE.MeshStandardMaterial({
     color: 0x9fd8ff, roughness: 0.12, metalness: 0.1,
     emissive: 0x7fc4ff, emissiveIntensity: 0.22, transparent: true, opacity: 0.7,
@@ -457,51 +457,25 @@ const M = {
 const boxCache = new Map();
 const cylCache = new Map();
 
-/** 直接按「屏幕像素」造几何体：宽 w、高 h、进深 d 都按屏幕观感给 */
-/** 窗外的夜色：深蓝渐变 + 远处楼群剪影 + 几点暖黄的窗，玻璃后面一贴就不像贴了张蓝纸 */
-function nightViewTexture() {
-  return makeTexture(256, (ctx, size) => {
-    const g = ctx.createLinearGradient(0, 0, 0, size);
-    g.addColorStop(0, '#0b1626');
-    g.addColorStop(0.52, '#173650');
-    g.addColorStop(1, '#0a121c');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-
-    // 楼群：两层剪影，后面的淡一点，做出纵深
-    const rng = (() => { let s2 = 7; return () => { s2 = (s2 * 9301 + 49297) % 233280; return s2 / 233280; }; })();
-    for (const [cy, alpha, hMin, hMax] of [[0.62, 0.55, 40, 110], [0.7, 0.85, 60, 140]]) {
-      ctx.fillStyle = `rgba(8, 14, 24, ${alpha})`;
-      let x = -10;
-      while (x < size + 10) {
-        const w = 18 + rng() * 34;
-        const h = hMin + rng() * (hMax - hMin);
-        ctx.fillRect(x, size * cy - h, w, h);
-        x += w + 4 + rng() * 10;
-      }
-    }
-
-    // 楼上的窗灯
-    for (let i = 0; i < 70; i += 1) {
-      const x = rng() * size;
-      const y = size * 0.3 + rng() * size * 0.4;
-      ctx.fillStyle = `rgba(255, 208, 130, ${0.25 + rng() * 0.6})`;
-      ctx.fillRect(x, y, 3 + rng() * 3, 4 + rng() * 4);
-    }
-
-    // 街灯的光晕
-    for (const [lx, ly] of [[size * 0.22, size * 0.78], [size * 0.72, size * 0.74]]) {
-      const glow = ctx.createRadialGradient(lx, ly, 1, lx, ly, 46);
-      glow.addColorStop(0, 'rgba(255, 196, 110, 0.55)');
-      glow.addColorStop(1, 'rgba(255, 196, 110, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 46, 0, Math.PI * 2);
-      ctx.fill();
-    }
+function harborTexture() {
+  const tex = makeTexture(512,(c,s)=>{
+    c.fillStyle='#91dfe1';
+    c.fillRect(0,0,s,s);
   });
+  const art = new Image();
+  art.onload = () => {
+    tex.image.getContext('2d').drawImage(art,0,88,1600,562,0,0,512,512);
+    tex.needsUpdate=true;
+  };
+  art.src='/art/bay.svg';
+  return tex;
 }
 
+function walkLook(w) {
+  return w.stage==='order_chat' ? -0.34 + Math.sin(w.t*4)*0.09 : Math.sin(w.t*1.8)*.08;
+}
+
+/** 按屏幕像素构造几何体。 */
 function boxMesh(w, h, d, mat) {
   const key = `${w}|${h}|${d}`;
   let geo = boxCache.get(key);
@@ -571,7 +545,7 @@ function planeMesh(w, d, mat) {
 
 /* ------------------------------------------------------------------ 顾客网格 */
 
-const CUSTOMER_SCALE = 1.24;
+const CUSTOMER_SCALE = 1.4;
 
 function buildCustomer() {
   const g = new THREE.Group();
@@ -701,7 +675,7 @@ export class Scene3d {
     this.renderer.setPixelRatio(this._dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.19;
     // 真阴影：之前全靠贴在地面的假影子，桌椅和柜台看着像浮在地板上
     this.shadows = (game.quality ?? 1) > 0.5;
     this.renderer.shadowMap.enabled = this.shadows;
@@ -803,11 +777,34 @@ export class Scene3d {
     for (const m of swap.values()) byName[m.name] = m;
     const find = (n) => g.getObjectByName(n);
 
+    // Child accessories use the local coordinates of the imported Head bone.
+    const head = find('Head');
+    const lock = new THREE.SphereGeometry(1,16,10);
+    const fringe = new THREE.Mesh(lock,byName.Hair);
+    fringe.scale.set(7.2,2.7,3.2);
+    fringe.position.set(-3.4,5,7.7);
+    fringe.rotation.z=.27;
+    const visor = new THREE.Mesh(lock,byName.Shirt.clone());
+    visor.scale.set(11,1.4,6);
+    visor.position.set(.2,5.7,8.7);
+    const glasses = new THREE.Group();
+    const rim = new THREE.TorusGeometry(3.3,.42,6,20);
+    const acetate = new THREE.MeshStandardMaterial({color:0x412728,roughness:.42});
+    for(const direction of [-1,1]) {
+      const lens = new THREE.Mesh(rim,acetate);
+      lens.position.set(direction*3.9,1,10.4);
+      lens.rotation.y=direction*.20;
+      glasses.add(lens);
+    }
+    const bridge = boxMesh(2.1,.6,.65,acetate);
+    bridge.position.set(0,1.5,11.1);
+    glasses.add(bridge);
+    head.add(fringe,visor,glasses);
     const shadow = blobShadow(40, 26, 0.72);
     g.add(shadow);
 
     g.userData = {
-      glb: true,
+      glb: true, fringe, visor, glasses,
       legs: [find('LegL'), find('LegR')].filter(Boolean),
       armL: find('ArmL'),
       armR: find('ArmR'),
@@ -837,8 +834,23 @@ export class Scene3d {
       this.camera.top = ORIGIN_Y - r.y;
       this.camera.bottom = ORIGIN_Y - (r.y + r.h);
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(r.w, r.h, false);
+      // The grill and the preparation board share one backing buffer.
+      // Changing the drawing buffer size twice every frame stalls the GPU.
+      const w = r.w > 540 ? r.w : 540;
+      const h = r.h > PREP_VIEW.h ? r.h : PREP_VIEW.h;
+      if (this.bufferW !== w || this.bufferH !== h) {
+        this.renderer.setSize(w,h,false);
+        this.bufferW=w;
+        this.bufferH=h;
+      }
+      this.renderer.setViewport(0,0,r.w,r.h);
     }
+  }
+
+  copyStation(ctx,rect) {
+    const w=Math.floor(rect.w*this._dpr);
+    const h=Math.floor(rect.h*this._dpr);
+    ctx.drawImage(this.canvas,0,this.canvas.height-h,w,h,rect.x,rect.y,rect.w,rect.h);
   }
 
   /** 世界点 → 当前取景框内的像素坐标（直接用相机投影，避免手算漂移） */
@@ -916,19 +928,19 @@ export class Scene3d {
     // 灯光：整体压暗，只留几处暖光，贴住 2D 手绘的「暗房里暖光」气质
     // 环境光给太多会把所有明暗差抹平（画面就「糊成一片」），
     // 这里故意降到 0.62，把反差交给主光和桌面上方的吊灯
-    const hemi = new THREE.HemisphereLight(0xffdcb8, 0x4a2e22, 0.72);
+    const hemi = new THREE.HemisphereLight(0xfff9ee, 0xffd8ae, 1.62);
     scene.add(hemi);
 
     // 空气感：远处的东西略微沉进暖褐色里，画面才有纵深，而不是一张平铺的贴图
     scene.fog = new THREE.FogExp2(0x1c100c, 0.00021);
 
     // 面向镜头的补光：让柜体、墙面的正面不至于死黑
-    const fill = new THREE.DirectionalLight(0xffe4c4, 0.3);
+    const fill = new THREE.DirectionalLight(0xd8f0ff, 0.84);
     fill.position.set(wx(560), wy(520), wz(1500));
     fill.target.position.set(wx(500), wy(40), wz(420));
     scene.add(fill, fill.target);
 
-    const key = new THREE.DirectionalLight(0xffd9a8, 0.98);
+    const key = new THREE.DirectionalLight(0xffe9cb, 1.67);
     key.position.set(wx(420), wy(760), wz(120));
     key.target.position.set(wx(420), 0, wz(480));
     if (this.shadows) {
@@ -1070,16 +1082,18 @@ export class Scene3d {
     const smallWindows = new THREE.Group();
     scene.add(smallWindows);
     this.smallWindows = smallWindows;
-    const winWood = new THREE.MeshStandardMaterial({ color: 0x3a2620, roughness: 0.72 });
-    const nightTex = nightViewTexture();
+    const winWood = new THREE.MeshStandardMaterial({ color: 0x95432a, roughness: 0.72 });
+    const bayTex = harborTexture();
     for (const cx of [232, 396]) {
       const fx = wx(cx);
       const fy = wy(136);
-      // 窗外的夜色（贴在窗洞最里侧）
+      // 两扇窗使用同一幅海湾全景的相邻区域。
       const view = new THREE.Mesh(
         new THREE.PlaneGeometry(126, 94),
-        new THREE.MeshBasicMaterial({ map: nightTex })
+        new THREE.MeshBasicMaterial({ map: bayTex, toneMapped:false })
       );
+      const uv = view.geometry.getAttribute('uv');
+      for (let i=0; i<uv.count; i++) uv.setX(i, uv.getX(i)/2 + (cx===232 ? 0 : .5));
       view.position.set(fx, fy, WALL_FACE + 0.5);
       smallWindows.add(view);
 
@@ -1130,7 +1144,7 @@ export class Scene3d {
     // 挂钟
     const clockBody = cylMesh(22, 6, new THREE.MeshStandardMaterial({ color: 0xf4e6cc, roughness: 0.6 }));
     clockBody.rotation.x = Math.PI / 2;
-    clockBody.position.set(wx(470), wy(158), WALL_FACE + 3);
+    clockBody.position.set(wx(484), wy(158), WALL_FACE + 12);
     scene.add(clockBody);
     const handMat = new THREE.MeshStandardMaterial({ color: 0x1d1412, roughness: 0.6 });
     const handH = boxMesh(3, 13, 2, handMat);
@@ -1138,7 +1152,7 @@ export class Scene3d {
     const handM = boxMesh(2.4, 18, 2, handMat);
     handM.position.set(0, wy(8), wy(2));
     const handPivot = new THREE.Group();
-    handPivot.position.set(wx(470), wy(158), WALL_FACE + 7);
+    handPivot.position.set(wx(484), wy(158), WALL_FACE + 16);
     handPivot.add(handH, handM);
     scene.add(handPivot);
     this.hands = { h: handH, m: handM };
@@ -1227,13 +1241,13 @@ export class Scene3d {
     scene.add(counterBrass);
 
     // 台面细节：正面分格木板 + 金属边条 + 底部踢脚，别再看成一块纯色方块
-    const panelMat = new THREE.MeshStandardMaterial({ color: 0xc4ae8c, roughness: 0.8 });
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0x278f81, roughness: 0.8 });
     const panelTrim = new THREE.MeshStandardMaterial({ color: 0xb03a2e, roughness: 0.62 });
     for (let i = 0; i < 5; i += 1) {
       const px = 741 - 148 + i * 74;
       const panel = boxMesh(64, 38, 3, panelMat);
       panel.position.set(wx(px), wy(23), wz(500) + wd(48) + 1);
-      const inner = boxMesh(52, 26, 1.6, new THREE.MeshStandardMaterial({ color: 0xd3bd9c, roughness: 0.84 }));
+      const inner = boxMesh(52, 26, 1.6, new THREE.MeshStandardMaterial({ color: 0x34b6a3, roughness: 0.84 }));
       inner.position.set(wx(px), wy(23), wz(500) + wd(48) + 2.6);
       scene.add(panel, inner);
     }
@@ -1323,7 +1337,7 @@ export class Scene3d {
       color: 0x6d452c, roughness: 0.58, envMapIntensity: 1.0,
     });
     const chairSeatMat = new THREE.MeshStandardMaterial({
-      color: 0xc2a077, roughness: 0.78, envMapIntensity: 0.7,
+      color: 0xee5b3a, roughness: 0.78, envMapIntensity: 0.7,
     });
     const chairBrass = new THREE.MeshStandardMaterial({
       color: 0xb08a4e, roughness: 0.3, metalness: 0.82, envMapIntensity: 1.3,
@@ -1460,7 +1474,7 @@ export class Scene3d {
     // 卡座沙发：靠背 + 坐垫 + 深色木底座
     this.booth = new THREE.Group();
     const boothMat = new THREE.MeshStandardMaterial({ color: 0x54262a, roughness: 0.92 });
-    const cushionMat = new THREE.MeshStandardMaterial({ color: 0x7c3a36, roughness: 0.95 });
+    const cushionMat = new THREE.MeshStandardMaterial({ color: 0xe45039, roughness: 0.95 });
     const boothBase = boxMesh(150, 14, 84, M.darkWood());
     boothBase.position.set(0, wy(7), wd(6));
     const back = boxMesh(150, 46, 12, boothMat);
@@ -1533,8 +1547,8 @@ export class Scene3d {
     const bwGlass = new THREE.Mesh(
       new THREE.PlaneGeometry(180, 124),
       new THREE.MeshStandardMaterial({
-        color: 0x7fa8c8, emissive: 0x6fb6ff, emissiveIntensity: 0.28,
-        transparent: true, opacity: 0.55, roughness: 0.1, side: THREE.DoubleSide,
+        map: bayTex, emissiveMap: bayTex, emissive: 0xffffff, emissiveIntensity: 0.48,
+        roughness: 0.2, side: THREE.DoubleSide,
       })
     );
     const bwBarV = boxMesh(4, 124, 3, M.darkWood());
@@ -1578,7 +1592,7 @@ export class Scene3d {
     // 厨师（吧台后）
     this.chef = this.buildChef();
     this.chef.position.set(wx(742), 0, wz(432));
-    this.chef.scale.setScalar(1.34);
+    this.chef.scale.setScalar(1.49);
     scene.add(this.chef);
 
     // 顾客池
@@ -1666,10 +1680,16 @@ export class Scene3d {
       u.matHair.color.set(c.hair || '#3b2a22');
       // 发型：0 短发 / 1 中分 / 2 长发 / 3 丸子头
       const hs = c.hairstyle ?? 0;
-      u.cap.visible = hs !== 3;
+      u.cap.visible = true;
       u.tail.visible = hs === 2;
       u.bun.visible = hs === 3;
-      if (hs === 1) u.cap.scale.set(1.0, 1.14, 1.0);
+      if (u.glb) {
+        u.fringe.visible = hs===1 || hs===2;
+        u.visor.visible = c.kind==='student';
+        u.visor.material.color.copy(u.matShirt.color);
+        u.glasses.visible = c.kind==='critic'||c.kind==='regular'||c.face===2;
+        u.cap.scale.set(1.06,1.17,1.05);
+      } else if (hs === 1) u.cap.scale.set(1.0, 1.14, 1.0);
       else if (hs === 2) u.cap.scale.set(1.05, 1.02, 1.09);
       else u.cap.scale.set(1.02, 1.05, 1.02);
 
@@ -1678,20 +1698,23 @@ export class Scene3d {
       const walking = w.stage === 'enter' || w.stage === 'toSeat' || w.stage === 'leave'
         || Math.hypot((w.tx ?? w.x) - w.x, (w.ty ?? w.y) - w.y) > 4;
       const sit = w.stage === 'eat';
-      const bob = walking ? Math.abs(Math.sin(w.t * 9)) * 4.5 : (sit ? 0 : Math.sin(w.t * 2.2) * 0.7);
+      const bob = walking ? Math.abs(Math.sin(w.walkPhase)) * 4.1 : (sit ? 0 : Math.sin(w.t * 2.2) * 0.7);
       mesh.position.y = wy(bob);
-      if (u.head) u.head.rotation.x = sit ? Math.sin(w.t * 3.2) * 0.08 : 0;
+      if (u.head) {
+        u.head.rotation.x = sit ? Math.sin(w.t*3.2)*.10 : -.12;
+        u.head.rotation.y = walkLook(w);
+      }
 
       // 朝向：走路朝移动方向，站定朝柜台（背对镜头略侧身），坐下朝桌心
       let yawTarget;
       if (sit && w.seat) {
         yawTarget = (w.seat.face || 1) > 0 ? Math.PI * 0.52 : -Math.PI * 0.52;
       } else if (w.stage === 'ordering') {
-        yawTarget = Math.PI;
+        yawTarget = this.game.serving ? -.15 : Math.PI * .83;
       } else if (w.stage === 'queue' || w.stage === 'order_chat') {
         yawTarget = Math.PI * 0.87;
       } else if (w.stage === 'enter' || w.stage === 'leave') {
-        yawTarget = 0;
+        yawTarget = w.stage === 'enter' ? Math.PI : 0;
       } else {
         const dx = (w.tx ?? w.x) - w.x;
         const dz = ((w.ty ?? w.y) - w.y) / COS;
@@ -1704,7 +1727,7 @@ export class Scene3d {
       u.yaw = (u.yaw ?? yawTarget) + diff * 0.16;
       mesh.rotation.y = u.yaw;
 
-      const legSwing = walking ? Math.sin(w.t * 9) * 0.44 : 0;
+      const legSwing = walking ? Math.sin(w.walkPhase) * 0.44 : 0;
       // 程序化模型给的是 Group（子节点是两条腿），Blender 模型直接给的两根枢轴
       const legs = u.legs.isGroup ? u.legs.children : u.legs;
       legs.forEach((leg, k) => {
@@ -1745,7 +1768,7 @@ export class Scene3d {
     scene.environment = this.env;
     scene.environmentIntensity = 0.7;
 
-    scene.add(new THREE.HemisphereLight(0xffd0a0, 0x241014, 0.95));
+    scene.add(new THREE.HemisphereLight(0xffedce, 0xf1c7b5, 1.38));
 
     const key = new THREE.DirectionalLight(0xffd9a8, 1.45);
     key.position.set(wx(500), wy(700), wz(60));
@@ -1876,7 +1899,7 @@ export class Scene3d {
       c.set('#e8a08e').lerp(new THREE.Color('#5a2f1c'), Math.min(1, cook / 1.05));
       if (cook > 1.15) c.lerp(new THREE.Color('#1d120c'), Math.min(1, (cook - 1.15) * 2));
       slot.meat.material.color.copy(c);
-      slot.meat.material.emissive = new THREE.Color('#ff5a1e');
+      slot.meat.material.emissive.set('#ff5a1e');
       slot.meat.material.emissiveIntensity = patty.flipped ? 0.06 : 0.16 * heat;
 
       // 翻面：转 180°
@@ -1905,10 +1928,10 @@ export class Scene3d {
     scene.environment = this.env;
     scene.environmentIntensity = 0.6;
 
-    scene.add(new THREE.HemisphereLight(0xffd8b4, 0x2a1712, 0.9));
+    scene.add(new THREE.HemisphereLight(0xfff5dd, 0xffd4b1, 1.72));
 
     // 主光从镜头右上前方压下来，让不锈钢台沿有高光、汉堡有立体感
-    const key = new THREE.DirectionalLight(0xffd7a6, 1.55);
+    const key = new THREE.DirectionalLight(0xffe4bb, 1.9);
     key.position.set(wx(520), wy(520), wz(120));
     key.target.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h), wz(PREP_BASE.y));
     if (this.shadows) {
@@ -1927,7 +1950,7 @@ export class Scene3d {
     warm.position.set(wx(PREP_BASE.x), wy(126), wz(232));
     scene.add(warm);
     // 正面极轻的补光，只为了让食材背面不至于死黑
-    const fill = new THREE.DirectionalLight(0xfff0dc, 0.34);
+    const fill = new THREE.DirectionalLight(0xd1eeff, 0.67);
     fill.position.set(wx(760), wy(300), wz(760));
     fill.target.position.set(wx(PREP_BASE.x), wy(PREP_BASE.h), wz(PREP_BASE.y));
     scene.add(fill, fill.target);
@@ -1963,7 +1986,6 @@ export class Scene3d {
     // 汉堡：每次栈变化才重建（见 syncAssembly）
     this.prepBurger = new THREE.Group();
     scene.add(this.prepBurger);
-    this.prepSig = '';
     this.prepTopH = PREP_BASE.h;
 
     return scene;
@@ -1984,7 +2006,6 @@ export class Scene3d {
       g.add(mesh);
       return mesh;
     };
-    const H = PREP_LAYER_H[type] ?? 6;
 
     switch (type) {
       case 'bun_bottom': {
@@ -2110,51 +2131,50 @@ export class Scene3d {
     return g;
   }
 
-  /** 把 2D 的 stack 同步成 3D 叠层 —— 只在栈变化时重建，平时一帧都不动 */
+  // makePrepLayer owns these meshes. The kitchen behind the burger shares
+  // its GLB assets with the lobby and must not be disposed here.
+  trimAssembly(count) {
+    const layers = this.prepBurger.children;
+    while (layers.length > count) {
+      const old = layers.at(-1);
+      this.prepBurger.remove(old);
+      old.traverse(o => {
+        if (!o.isMesh) return;
+        o.geometry.dispose();
+        o.material.dispose();
+      });
+    }
+  }
+
+  /** 保留未变化的底层，只重建从第一处变化到顶部的配料。 */
   syncAssembly(game) {
     const stack = game.stack || [];
-    const drag = game.drag;
-    const live = drag && drag.mode === 'squeeze' ? drag.coverage : -1;
-    const sig = stack.map((l) => `${l.type}:${Math.round((l.offset ?? 0) * 12)}:${Math.round((l.coverage ?? 0.86) * 10)}`).join('|')
-      + '#' + Math.round(live * 10);
-    if (sig === this.prepSig) return;
-    this.prepSig = sig;
-
-    for (let i = this.prepBurger.children.length - 1; i >= 0; i -= 1) {
-      const c = this.prepBurger.children[i];
-      this.prepBurger.remove(c);
-      c.traverse?.((o) => { if (o.isMesh) o.geometry.dispose?.(); });
-    }
-
+    const live = game.drag?.mode === 'squeeze' ? game.drag : null;
+    const layers = this.prepBurger.children;
+    const length = 1 + stack.length + (live ? 1 : 0);
     let h = PREP_BASE.h;
-    const bottom = this.makePrepLayer('bun_bottom', {});
-    bottom.position.y = wy(h);
-    this.prepBurger.add(bottom);
-    h += PREP_LAYER_H.bun_bottom;
-
-    for (const layer of stack) {
-      const g = this.makePrepLayer(layer.type, layer);
-      g.position.y = wy(h);
-      this.prepBurger.add(g);
-      h += PREP_LAYER_H[layer.type] ?? 6;
+    for (let i = 0; i < length; i++) {
+      const preview = i > stack.length;
+      const layer = i === 0 ? { type: 'bun_bottom' } : preview ? live : stack[i - 1];
+      const key = preview
+        ? 'preview:' + layer.type + ':' + Math.round(layer.coverage * 20)
+        : [layer.type, layer.offset, layer.coverage, layer.cook].join(':');
+      if (layers[i]?.userData.prepKey !== key) {
+        this.trimAssembly(i);
+        const group = this.makePrepLayer(layer.type, layer);
+        group.userData.prepKey = key;
+        group.position.y = wy(h);
+        if (preview) group.traverse(o => {
+          if (o.isMesh) {
+            o.material.transparent = true;
+            o.material.opacity = 0.8;
+          }
+        });
+        this.prepBurger.add(group);
+      }
+      h += this.layerHeight(layer.type);
     }
-
-    // 正在挤的酱：半透明先摆上去，手一松就定形
-    if (live >= 0) {
-      const g = this.makePrepLayer('sauce', { coverage: live });
-      g.position.y = wy(h);
-      g.traverse((o) => {
-        if (o.isMesh && o.material) {
-          o.material.transparent = true;
-          o.material.opacity = 0.8;
-        }
-      });
-      this.prepBurger.add(g);
-      h += PREP_LAYER_H.sauce;
-    }
-
-    // 顶堡不画虚影：半透明的圆顶扣在上面，看着像「已经盖好了」，
-    // 反而分不清还差这一层。缺什么交给右侧的步骤轨道去说。
+    this.trimAssembly(length);
     this.prepTopH = h;
   }
 
@@ -2164,7 +2184,7 @@ export class Scene3d {
     this.frame(PREP_VIEW);
     this.syncAssembly(game);
     this.renderer.render(this.preps, this.camera);
-    ctx.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
+    this.copyStation(ctx,rect);
   }
 
   /**
@@ -2209,7 +2229,7 @@ export class Scene3d {
     this.frame(rect);
     this.syncGrill(game);
     this.renderer.render(this.grill, this.camera);
-    ctx.drawImage(this.canvas, rect.x, rect.y, rect.w, rect.h);
+    this.copyStation(ctx,rect);
   }
 
   /** 3D 烤位中心（屏幕坐标），让 2D 的熟度弧、点击热区跟着 3D 走 */
