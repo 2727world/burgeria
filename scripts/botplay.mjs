@@ -84,9 +84,6 @@ const report = await page.evaluate(async (day) => {
       const i = g.fryers.findIndex((b) => !b);
       if (i >= 0) g.clickFry(i);
     }
-    // 饮料也是点上才做：接一杯放着，装配的时候正好满
-    if (order.drink && !g.drinkReady(order)) g.clickDrink(order.drink);
-
     tick = pollFries;
     const need = order.recipe.slice(1, -1);
     for (const type of need) {
@@ -107,6 +104,8 @@ const report = await page.evaluate(async (day) => {
       if (!friesOk) throw new Error('薯条没炸好');
     }
     if (order.drink) {
+      // 最后再接，避免在烤双面肉饼的十几秒里溢杯。
+      if (!g.drinkReady(order)) g.clickDrink(order.drink);
       const drinkOk = await waitFor(() => g.drinkReady(order), 12000);
       if (!drinkOk) throw new Error('饮料没接好');
     }
@@ -132,10 +131,13 @@ const report = await page.evaluate(async (day) => {
     dayOver: g.dayOver,
     orders,
     breakdown: g.summary().breakdown,
+    fireUps: g.summary().fireUps,
+    goldTickets: g.summary().goldTickets,
     lastHint: g.hint,
   };
 }, DAY);
 
 console.log(JSON.stringify({ report, errors }, null, 2));
 await browser.close();
-process.exit(errors.length || report.served === 0 ? 1 : 0);
+const complete = report.dayOver && report.served > 0 && report.orders.every(o => o.ok);
+process.exit(errors.length || !complete ? 1 : 0);
