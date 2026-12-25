@@ -7,6 +7,10 @@
  */
 import { spawn } from 'node:child_process';
 import { WebSocket } from 'ws';
+import { Invitations, INVITE_MS } from '../server/invites.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const PORT = Number(process.env.DUEL_PORT) || 5199;
 const BASE = `http://localhost:${PORT}`;
@@ -21,8 +25,10 @@ function ok(cond, label, extra) {
   console.log(`  ✓ ${label}`);
 }
 
+const temp = mkdtempSync(join(tmpdir(), 'burgeria-duel-'));
 const server = spawn(process.execPath, ['server/index.js'], {
-  env: { ...process.env, PORT: String(PORT), BURGERIA_LOG: 'quiet' },
+  env: { ...process.env, PORT: String(PORT), BURGERIA_LOG: 'quiet',
+    DATABASE_URL:'', BURGERIA_DB_URL:'', BURGERIA_DB_PATH:join(temp,'duel.db') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 server.stdout.on('data', () => {});
@@ -159,6 +165,42 @@ async function main() {
   const specEnd = await waitType(c, 'result', 2500);
   ok(specEnd.spectated === true, '观战者单独收到结局播报');
 
+  // ---------- 好友房、公开队列隔离与一次性房间码 ----------
+  const tempInvites=new Invitations();
+  const expired=tempInvites.open('a','kitchen',{},0);
+  ok(!tempInvites.claim('b','kitchen',expired.code,INVITE_MS),'房间码过期后拒绝入房');
+  ok(tempInvites.expire(INVITE_MS).length===1&&!tempInvites.byCode.size,'过期记录两端都已释放');
+  send(a2,{t:'queue'});
+  await waitType(a2,'queued');
+  send(a2,{t:'invite_host'});
+  const first=await waitType(a2,'invite_ready');
+  ok(/^[1-9]\d{5}$/.test(first.code),'生成六位房间码');
+  send(a2,{t:'cancel'});
+  await waitType(a2,'cancelled');
+  send(b,{t:'invite_join',code:first.code});
+  ok((await waitType(b,'invite_error')).msg,'取消后拒绝旧码');
+  send(a2,{t:'invite_host'});
+  const invite=await waitType(a2,'invite_ready');
+  send(c,{t:'queue'}); await waitType(c,'queued');
+  send(b,{t:'invite_join',name:'厨师B',code:invite.code});
+  const [pa,pb]=await Promise.all([waitType(a2,'matched'),waitType(b,'matched')]);
+  ok(pa.room===pb.room&&pa.privateMatch&&pa.opponent.name==='厨师B','好友匹配独立于公开队列');
+  ok(JSON.stringify(pa.orders)===JSON.stringify(pb.orders),'好友双方使用完全相同的订单');
+  send(c,{t:'cancel'}); await waitType(c,'cancelled');
+  send(c,{t:'invite_join',code:invite.code});
+  ok((await waitType(c,'invite_error')).msg,'房间码用后失效');
+  const active=await (await fetch(BASE+'/api/rooms')).json();
+  ok(!active.rows.some(row=>row.id===pa.room),'好友房不会出现在观战大厅');
+  send(c,{t:'spectate',room:pa.room});
+  ok((await waitType(c,'spec_end')).reason==='room_closed','禁止旁观私人房');
+  b.msgs=b.msgs.filter(m=>m.t!=='opp');
+  send(a2,{t:'progress',served:1,score:96});
+  const live=await waitType(b,'opp');
+  ok(live.room===pa.room&&live.score===96,'好友对战同步成绩');
+  send(b,{t:'surrender'});
+  const [qa,qb]=await Promise.all([waitType(a2,'result'),waitType(b,'result')]);
+  ok(qa.youWon&&!qb.youWon&&qa.reason==='surrender','好友对战结束并结算');
+
   // ---------- 7. 上行限流 ----------
   const d = await connect('tokD123456');
   await waitType(d, 'welcome');
@@ -176,13 +218,14 @@ async function main() {
   console.log(`\n✅ WebSocket 传输层全部通过：${passed} 项断言\n`);
 }
 
-main()
-  .then(() => {
-    server.kill();
-    process.exit(0);
-  })
-  .catch((err) => {
-    console.error(`\n❌ ${err.message}\n`);
-    server.kill();
-    process.exit(1);
-  });
+try {
+  await main();
+} catch(err) {
+  console.error('❌ '+err.message);
+  process.exitCode=1;
+} finally {
+  if(server.exitCode===null&&server.signalCode===null) {
+    await new Promise(resolve=>{server.once('exit',resolve);server.kill();});
+  }
+  rmSync(temp,{recursive:true,force:true});
+}

@@ -2,6 +2,7 @@
  * 联机对战房间（WebSocket）
  * 匹配 → 双方收到同一份种子订单 → 各自本地做菜 → 实时互通进度 → 先完成者胜
  */
+import { Invitations, INVITE_MS } from './invites.js';
 import { WebSocketServer } from 'ws';
 import { makeOrderSeries, hashSeed } from '../public/js/shared/recipes.js';
 import { recordMatch } from './db.js';
@@ -21,6 +22,7 @@ const RATE_WINDOW_MS = 1000;
 export const MAX_PAYLOAD = 4096;
 
 const clients = new Map(); // ws -> { id, name, room, watching, served, score, finished, alive, token }
+const invites = new Invitations();
 const queue = []; // 等待匹配的 ws
 const rooms = new Map(); // roomId -> { id, players:[ws], spectators:[ws], seed, orders, startedAt, ended }
 const sessions = new Map(); // token -> { token, name, ws, room, watching, served, score, timer }
@@ -60,7 +62,7 @@ function roomSnapshot(room) {
 
 /** 正在进行的房间列表（REST / 观战弹窗用） */
 export function listRooms() {
-  return [...rooms.values()].map((room) => {
+  return [...rooms.values()].filter(room=>!room.privateMatch).map((room) => {
     const snap = roomSnapshot(room);
     return {
       id: snap.room,
@@ -93,6 +95,7 @@ function broadcastOnline() {
 }
 
 function removeFromQueue(ws) {
+  invites.cancel(ws);
   const i = queue.indexOf(ws);
   if (i >= 0) queue.splice(i, 1);
 }
@@ -130,6 +133,8 @@ function resumeSession(ws, info, token) {
 
   const oldWs = s.ws;
   if (oldWs && oldWs !== ws) {
+    removeFromQueue(oldWs);
+    leaveSpectate(oldWs);
     clients.delete(oldWs);
     try {
       if (oldWs.readyState === 1) oldWs.close(4000, 'replaced');
@@ -182,6 +187,9 @@ function bindSession(ws, roomId) {
   const s = sessionOf(ws);
   if (!s) return;
   s.room = roomId;
+  s.served = 0;
+  s.score = 0;
+  s.name = clients.get(ws).name;
   s.watching = null;
   if (s.timer) clearTimeout(s.timer);
   s.timer = null;
@@ -248,39 +256,41 @@ function leaveRoom(ws, reason = 'left', meOverride) {
 }
 
 function tryMatch() {
-  while (queue.length >= 2) {
-    const a = queue.shift();
-    const b = queue.shift();
-    if (!a || !b || a.readyState !== a.OPEN || b.readyState !== b.OPEN) {
-      if (b && b.readyState === b.OPEN) queue.unshift(b);
-      continue;
-    }
-    const id = roomId();
-    const seed = hashSeed(id);
-    const orders = makeOrderSeries(seed, TARGET_ORDERS, { day: 2 });
-    const room = { id, players: [a, b], spectators: [], seed, orders, startedAt: Date.now(), ended: false };
-    rooms.set(id, room);
-
-    for (const [idx, ws] of [a, b].entries()) {
-      const me = clients.get(ws);
-      const rival = clients.get(idx === 0 ? b : a);
-      me.room = id;
-      me.served = 0;
-      me.score = 0;
-      me.finished = false;
-      bindSession(ws, id);
-      send(ws, {
-        t: 'matched',
-        room: id,
-        seed,
-        target: TARGET_ORDERS,
-        orders,
-        you: { name: me.name },
-        opponent: { name: rival?.name || '对手' },
-      });
-    }
-    broadcastOnline();
+  // Remove stale sockets without losing a waiting opponent.
+  for(let i=queue.length-1;i>=0;i--) {
+    const ws=queue[i];
+    if(!clients.has(ws)||ws.readyState!==ws.OPEN) queue.splice(i,1);
   }
+  while(queue.length>=2) createMatch(queue.shift(),queue.shift(),false);
+}
+
+function createMatch(a,b,privateMatch) {
+  const id = roomId();
+  const seed = hashSeed(id);
+  const orders = makeOrderSeries(seed, TARGET_ORDERS, { day: 2 });
+  const room = { id, privateMatch, players: [a, b], spectators: [], seed, orders, startedAt: Date.now(), ended: false };
+  rooms.set(id, room);
+
+  for (const [idx, ws] of [a, b].entries()) {
+    const me = clients.get(ws);
+    const rival = clients.get(idx === 0 ? b : a);
+    me.room = id;
+    me.served = 0;
+    me.score = 0;
+    me.finished = false;
+    bindSession(ws, id);
+    send(ws, {
+      t: 'matched',
+      privateMatch,
+      room: id,
+      seed,
+      target: TARGET_ORDERS,
+      orders,
+      you: { name: me.name },
+      opponent: { name: rival?.name || '对手' },
+    });
+  }
+  broadcastOnline();
 }
 
 function finishRoom(room, winnerWs, reason) {
@@ -423,8 +433,25 @@ export function attachRooms(server) {
           send(ws, { t: 'hello_ok', name: info.name, id: info.id, token: info.token || null });
           break;
         }
+        case 'invite_host':
+        case 'invite_join': {
+          if(info.room || info.watching) return send(ws,{t:'invite_error',msg:'请先离开当前对局'});
+          removeFromQueue(ws);
+          info.name=String(msg.name||info.name).replace(/[<>&"']/g,'').trim().slice(0,16)||'匿名厨师';
+          if(msg.t==='invite_host') {
+            const {code}=invites.open(ws,'kitchen');
+            send(ws,{t:'invite_ready',code,ttlMs:INVITE_MS});
+          } else {
+            const slot=invites.claim(ws,'kitchen',msg.code);
+            if(!slot || !clients.has(slot.host) || slot.host.readyState!==slot.host.OPEN) {
+              return send(ws,{t:'invite_error',msg:'房间码无效或已过期，请检查后重试'});
+            }
+            createMatch(slot.host,ws,true);
+          }
+          break;
+        }
         case 'queue': {
-          if (info.room) return send(ws, { t: 'error', msg: 'already in room' });
+          if (info.room||info.watching) return send(ws, { t: 'error', msg: '请先离开当前对局' });
           info.name = String(msg.name || info.name).replace(/[<>&"']/g, '').slice(0, 16) || info.name;
           removeFromQueue(ws);
           queue.push(ws);
@@ -444,7 +471,7 @@ export function attachRooms(server) {
           const score = Math.max(0, Math.min(999999, Number(msg.score) || 0));
           info.served = served;
           info.score = score;
-          broadcast(room, { t: 'opp', served, score, lastScore: Number(msg.lastScore) || 0 }, ws);
+          broadcast(room, { t: 'opp', room: room.id, served, score, lastScore: Number(msg.lastScore) || 0 }, ws);
           // 观战者需要知道是谁在涨分
           broadcastSpec(room, {
             t: 'spec',
@@ -467,7 +494,8 @@ export function attachRooms(server) {
         case 'spectate': {
           if (info.room) return send(ws, { t: 'error', msg: '对战中不能观战' });
           const room = rooms.get(String(msg.room || ''));
-          if (!room) return send(ws, { t: 'spec_end', reason: 'room_closed' });
+          if (!room || room.privateMatch) return send(ws, { t: 'spec_end', reason: 'room_closed' });
+          removeFromQueue(ws);
           if (room.ended) return send(ws, { t: 'spec_end', reason: 'ended' });
           if (info.watching === room.id) return send(ws, { t: 'spectate_ok', ...roomSnapshot(room) });
           if (info.watching) leaveSpectate(ws);
@@ -559,6 +587,7 @@ export function attachRooms(server) {
   // 服务端每秒给所有进行中的房间推一次权威快照：
   // 客户端即使漏掉一条 opp / spec，也能在一个 tick 内对齐
   const tick = setInterval(() => {
+    for(const host of invites.expire()) send(host,{t:'invite_expired'});
     for (const room of rooms.values()) {
       if (room.ended) continue;
       const snapshot = roomSnapshot(room);
