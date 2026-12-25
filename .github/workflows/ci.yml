@@ -32,6 +32,9 @@ jobs:
       - name: 每日目标与倒闭判定（纯 Node）
         run: npm run test:goals
 
+      - name: 叠堡判定与每日排行
+        run: npm run test:rush
+
       - name: WebSocket 协议回归
         run: npm run test:duel
 
@@ -59,7 +62,7 @@ jobs:
         run: |
           test -f smoke.log || exit 0
           post() {
-            jq -n --arg d "$2" '{state:"failure",context:$1,description:$d}' > status.json
+            jq -n --arg name "$1" --arg d "$2" '{state:"failure",context:$name,description:$d}' > status.json
             curl -s -X POST \
               -H "Authorization: Bearer ${{ github.token }}" \
               -H "Accept: application/vnd.github+json" \
@@ -79,6 +82,12 @@ jobs:
 
       - name: 目标与倒闭流程回归
         run: npm run test:bankrupt
+
+      - name: 竖屏、练习厨房与中途存档
+        run: npm run test:seaside
+
+      - name: 三维模型加载、切换和出餐
+        run: npm run test:3d
 
       - name: 上传截图
         if: always()
