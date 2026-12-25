@@ -126,7 +126,10 @@
                 <span id="v-reward"></span>
               </div>
             </div>
-            <button id="v-go" class="play-key play-key--start">开船出发<i class="play-triangle"></i></button>
+            <div class="v-starts">
+              <button id="v-go" class="play-key play-key--start">开船出发<i class="play-triangle"></i></button>
+              <button id="v-duo" class="play-key">双人赛</button>
+            </div>
           </aside>
         </div>
         <div id="v-race" hidden>
@@ -142,6 +145,7 @@
             <button id="v-pause" class="round-key" aria-label="暂停"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#pause"/></svg></button>
           </div>
           <div id="v-coach"></div>
+          <div id="v-count" hidden></div>
           <div class="v-controls">
             <button class="round-key" aria-label="向左换道" id="v-left"><i></i></button>
             <button class="play-key" id="v-boost" aria-label="超级冲浪"><i></i><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#turbo"/></svg><span></span></button>

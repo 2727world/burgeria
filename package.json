@@ -26,6 +26,7 @@
     "test:room": "node scripts/room.mjs",
     "test:watch": "node scripts/watch.mjs",
     "test:friends": "node scripts/friends.mjs",
+    "test:race": "node scripts/regatta-browser.mjs",
     "test:regatta": "node scripts/regatta.mjs",
     "test:duel": "node scripts/duel.mjs",
     "shots": "node scripts/shots.mjs",

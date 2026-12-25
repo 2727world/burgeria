@@ -131,6 +131,9 @@ jobs:
       - name: 海湾快送 WebGL 2 与手绘两种模式端到端通关
         run: npm run test:sea
 
+      - name: 两台浏览器同步快送对决、战绩核验与退赛
+        run: npm run test:race
+
       - name: 三维模型加载、切换和出餐
         run: npm run test:3d
 

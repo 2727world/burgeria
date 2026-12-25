@@ -4,6 +4,7 @@ import { PAINTS, speedboat } from './speedboat.js';
 import { Seascape } from './seascape.js';
 import { drawChart, medal } from './chart.js';
 import { api } from './net.js';
+import { RegattaClient } from './regatta.js';
 
 const $ = id => document.getElementById('v-'+id);
 const saveKey = 'burgeria.voyage.v'+VOYAGE_VERSION;
@@ -67,6 +68,7 @@ export class VoyageScreen {
     });
     $('home').onclick=()=>this.close();
     $('go').onclick=()=>this.start();
+    $('duo').onclick=()=>this.challenge();
     $('pause').onclick=()=>this.pause();
     $('return').onclick=()=>this.chart();
     $('retry').onclick=()=>this.start();
@@ -110,8 +112,9 @@ export class VoyageScreen {
       if(this.phase==='chart'||this.phase==='board') this.mapArt();
       if(this.phase==='pause'||this.phase==='end') this.draw();
     });
-    document.addEventListener('visibilitychange',()=>{ if(document.hidden) this.pause(); });
-    window.addEventListener('blur',()=>this.pause());
+    document.addEventListener('visibilitychange',()=>{ if(!this.live&&document.hidden) this.pause(); });
+    window.addEventListener('blur',()=>{if(!this.live) this.pause();});
+    window.addEventListener('pagehide',()=>{ if(this.live) this.chart(); });
     document.addEventListener('storage',e=>{
       if(e.key===saveKey && ['closed','chart'].includes(this.phase)) {
         this.settings=loadProgress(); this.menuHint();
@@ -163,7 +166,15 @@ export class VoyageScreen {
     this.leave();
   }
 
+  challenge() {
+    this.live?.reset();
+    this.live=new RegattaClient(this);
+    this.live.open();
+  }
+
   chart() {
+    this.live?.reset();
+    this.live=null;
     this.stop();
     this.phase='chart';
     $('map').hidden=false;
@@ -176,7 +187,7 @@ export class VoyageScreen {
     $('story').textContent=route.story;
     $('goal').textContent='送达 '+route.goal+' / '+route.stops+' 单过关';
     $('best').textContent=current.score?'最佳 '+current.score:'尚未通关';
-    $('go').disabled=locked;
+    $('duo').disabled=$('go').disabled=locked;
     $('go').textContent=locked?'先完成「'+ROUTES[id-1].name+'」':current.stars?'再闯一次':'开船出发';
     if(!locked) {
       const arrow = document.createElement('i');
@@ -213,17 +224,18 @@ export class VoyageScreen {
     this.audio.unlock(); this.audio.start();
     $('map').hidden=$('shade').hidden=true;
     $('race').hidden=false;
-    this.game=new Voyage(this.id,this.settings.gear);
+    this.game=new Voyage(this.live?.route??this.id,this.live?.gear??this.settings.gear);
     this.scene ??= new Seascape($('world'),$('water'));
     this.lastEvent=null;
     this.slow=0;
+    if(this.live) this.phase='lineup';
     this.draw();
-    this.run();
+    if(!this.live) this.run();
   }
 
-  run() {
+  run(delay=0) {
     this.phase='race';
-    this.origin=performance.now()-this.game.time;
+    this.origin=performance.now()+delay-this.game.time;
     this.raf=requestAnimationFrame(this.frame);
   }
 
@@ -232,19 +244,23 @@ export class VoyageScreen {
   frame() {
     if(this.phase!=='race') return;
     const g=this.game, time=this.elapsed();
-    if(time-g.time>1400) { this.pause(); return; }
+    if(!this.live && time-g.time>1400) { this.pause(); return; }
     if(time-g.time>42 && this.scene.sea.cap>290000) {
       if(++this.slow>12) { this.scene.sea.cap=285000; this.slow=0; }
     } else this.slow=Math.max(0,this.slow-1);
     g.advance(time);
     this.draw();
-    if(g.ended) { this.finish(); return; }
+    if(g.ended) {
+      if(this.live) { this.phase='referee'; $('coach').textContent='等待裁判确认…'; }
+      else this.finish();
+      return;
+    }
     this.raf=requestAnimationFrame(this.frame);
   }
 
   draw() {
     const g=this.game;
-    this.scene.draw(g,this.settings.paint);
+    this.scene.draw(g,this.settings.paint,this.live);
     const last=g.events.at(-1);
     if(last && last!==this.lastEvent) {
       const sounds={hit:'burn',delivery:'perfect',food:'add',star:'money',boost:'start',block:'flip',
@@ -257,7 +273,8 @@ export class VoyageScreen {
     write($('score'),String(g.score));
     write($('combo'),g.combo>=2?g.combo+' 连击  ×'+g.multiplier:'');
     const next=g.nextPier;
-    write($('orders'),'送达 '+g.delivered+' / '+g.route.goal+' 单');
+    const showGoal=!this.live && g.delivered<g.route.goal;
+    write($('orders'),(showGoal?'目标 ':'送达 ')+g.delivered+' / '+(showGoal?g.route.goal:g.route.stops)+' 单');
     write($('cargo'),'汉堡 '+g.cargo+'/3'+(next?'  ·  下站需 '+next.count+' 个':'  ·  已到港'));
     const percent=g.active?(g.boostEnd-g.time)/BOOST_MS:g.energy/100;
     $('boost').firstElementChild.style.transform='scaleX('+percent+')';
@@ -272,13 +289,16 @@ export class VoyageScreen {
       else if(g.time<11100) hint='避开浮箱，捡星星攒能量';
       else if(g.energy===100 && !g.boosts) hint='点冲浪或按空格，短暂无敌并自动接餐';
     } else if(g.id!==4 && g.time<2700) hint=g.route.story;
+    if(this.live) hint=this.phase==='lineup'?this.live.opponent+' 已就位':this.live.hint();
     write($('coach'),hint);
   }
 
   input(code) {
     if(this.phase!=='race') return;
     const g=this.game;
+    if(this.live && performance.now()<this.origin) return;
     if(g.input(this.elapsed(),code)) {
+      if(this.live) this.live.send({t:'race_move',at:g.time,code});
       if(code!==3) this.audio.click();
     } else if(code===3&&!g.active) this.audio.error();
   }
@@ -303,6 +323,7 @@ export class VoyageScreen {
   }
 
   pause() {
+    if(this.live && ['lineup','race','referee'].includes(this.phase)) return this.live.withdraw();
     if(this.phase!=='race') return;
     this.panel('pause','暂停航行','继续航行',true);
     const sea=this.scene.sea;
@@ -317,6 +338,8 @@ export class VoyageScreen {
   }
 
   accept() {
+    if(this.phase==='duo') return this.live.connect();
+    if(this.phase==='waiting'||this.phase==='duoEnd') return this.challenge();
     if(this.phase==='pause') {
       $('race').inert=false;
       $('shade').hidden=true; this.run();
@@ -392,7 +415,7 @@ export class VoyageScreen {
     if(this.phase==='closed') return false;
     const code=event.code;
     if(code==='Escape') {
-      if(this.phase==='race') this.pause();
+      if(['lineup','race','referee'].includes(this.phase)) this.pause();
       else if(this.phase==='chart') this.close();
       else if(this.phase==='pause') this.accept();
       else this.chart();

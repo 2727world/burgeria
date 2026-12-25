@@ -180,7 +180,7 @@ export class Seascape {
     this.motion=!matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  draw(game,paintId) {
+  draw(game,paintId,live=null) {
     const {canvas,c,motion,sea}=this;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h) return;
@@ -220,6 +220,21 @@ export class Seascape {
       }
     }
     c.globalAlpha=1;
+    if(live) {
+      // A smaller ghost lets both players share a lane without hiding a pickup.
+      const laneX=w/2+(live.position()-1)*step;
+      const together=clamp(1-Math.abs(laneX-boatX)/(step*.87));
+      const offset=Math.min(step*.47,116*s)*together;
+      const rivalX=laneX+(live.rival.lane===2?-offset:offset);
+      const ghostY=y-37*s;
+      c.save(); c.globalAlpha=.73;
+      speedboat(c,rivalX,ghostY,s*.57,t,0,(paintId+2)%4,false,live.rival.active);
+      c.globalAlpha=.96;
+      c.fillStyle='#763774'; c.strokeStyle='#fff6d3'; c.lineWidth=4*s;
+      c.font='900 '+Math.max(10,16*s)+'px "Microsoft YaHei",sans-serif'; c.textAlign='center';
+      c.strokeText('对手',rivalX,ghostY+31*s); c.fillText('对手',rivalX,ghostY+31*s);
+      c.restore();
+    }
     const flight=g.jumping?Math.sin(Math.PI*(g.airEnd-g.time)/1350):0;
     wake(c,boatX,y,s,t,power);
     const bob=motion?Math.sin(t*7)*2+flash*Math.sin(t*76)*8:0;
