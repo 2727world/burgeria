@@ -1,21 +1,33 @@
 # Burgeria · 汉堡工坊
 
-在汉堡湾接手一家海边餐厅，和猫店长米酥一起开店。手绘前厅里有两条队伍，堂食顾客会入座用餐，赶时间的客人从外带窗口取餐。按小票煎肉、叠料、配薯条和饮料，再把餐交给对应的客人。
+和猫店长米酥一起经营海边餐厅。白天煎肉、叠料、抢限时金牌单，出海时驾驶快艇把汉堡送到五座岛。可以单人闯关、追赶自己的最佳航迹，也可以用六位码约朋友比做菜或赛快艇。
+
+[在线试玩](https://burgeria.app.workbuddy.host/?sharecode=KJBW7CT47Y) · [课程验收指南](docs/COURSE.md) · [着色器详解](docs/SHADERS.md) · [系统架构](docs/ARCHITECTURE.md) · [自动化测试](https://github.com/2727world/burgeria/actions)
 
 ![汉堡湾主菜单](docs/screenshots/menu.jpg)
 
 | 想玩什么 | 从主菜单进入 | 目标 |
 | --- | --- | --- |
 | 开店经营 | 开始营业 / 继续第 N 天 | 接单、出餐、收桌，在打烊前达成目标，赚取升级和装修资金 |
+| 五岛闯关 | 海湾快送 | 换道、收汉堡、冲浪和送餐。拿 15 颗星，解锁涂装，挑战纪录艇 |
+| 双人快送 | 海湾快送 → 双人赛 | 同图、同装备，比存活、送达单数和得分 |
 | 短局挑战 | 限时叠堡 | 60 秒内对准移动的配料，保持连击，冲击每日排行榜 |
 | 从头学习 | 练习厨房 | 不限时练习三套配方，结算后查看各工位得分与改进建议 |
-| 实时竞速 | 联机对战 | 两位玩家做同一组订单，先交付 3 单获胜。等候匹配时也能与练习对手比赛 |
+| 厨房对战 | 好友房 / 联机对战 | 六位码约战或随机匹配。两人同单，先交付 3 单获胜。等候随机匹配时也能与练习对手比赛 |
+
+| 五岛海图 | 椰风码头 | 章鱼海峡 |
+| --- | --- | --- |
+| ![海图](docs/screenshots/chart.jpg) | ![实时水面](docs/screenshots/voyage.jpg) | ![章鱼与跳板](docs/screenshots/kraken.jpg) |
+
+| 双人快送 | 个人纪录艇 | 厨房火力全开 |
+| --- | --- | --- |
+| ![双人赛](docs/screenshots/regatta.jpg) | ![挑战纪录](docs/screenshots/ghost.jpg) | ![金牌单](docs/screenshots/heat.jpg) |
 
 | 新手练习 | 限时叠堡 | 手机竖屏 |
 | --- | --- | --- |
 | ![三课选择](docs/screenshots/lessons.jpg) | ![限时叠堡](docs/screenshots/rush.jpg) | <img alt="竖屏厨房" src="docs/screenshots/portrait.jpg" width="170"> |
 
-**运行本版**　使用 Node.js 22.13 或更新版本，执行 `npm ci` 和 `npm start`，打开 [本地游戏](http://localhost:5173)。Windows 也可运行仓库中的 `start.bat`。[WorkBuddy 分享页](https://burgeria.app.workbuddy.host/?sharecode=KJBW7CT47Y) 由另一个环境托管，页面版本取决于该环境的部署进度。
+**运行本版**　使用 Node.js 22.13 或更新版本，执行 `npm ci` 和 `npm start`，打开 [本地游戏](http://localhost:5173)。Windows 也可运行仓库中的 `start.bat`。联机时让两个浏览器连接同一个服务。
 
 ### 营业实景
 
@@ -45,7 +57,7 @@
 | --- | --- |
 | ![3D 烤台](docs/screenshots/grill3d.jpg) | ![3D 装配台](docs/screenshots/kitchen3d.jpg) |
 
-| 观战大厅：列出所有人的进行中对局 | 观战界面：实时比分 + 送表情 | 排行榜：按赛季结算 |
+| 观战大厅 · 随机厨房公开对局 | 观战界面：实时比分 + 送表情 | 排行榜：按赛季结算 |
 | --- | --- | --- |
 | ![观战大厅](docs/screenshots/watch.jpg) | ![观战](docs/screenshots/spectate.jpg) | ![赛季](docs/screenshots/season.jpg) |
 
@@ -55,11 +67,11 @@
 
 | 要求 | 实现情况 | 代码位置 |
 | --- | --- | --- |
-| **实时渲染** | WebGL2 后处理在高清档走四个阶段，在流畅档关闭两次辉光采样。包含局部热浪、色散、暗角与闪光 | `public/js/gl.js` |
-| **必做项：完整可交互系统** | **前厅空间**（顾客走动 / 双动线排队 / 点单 / 就座用餐 / 外带窗口 / 脏桌翻台）+ 厨房（双面煎烤与熟度判定 / 按单炸薯条 / 水吧接饮料 / 顺序装配 / 评分）+ **经营系统**（每日按需进货 / 批次库存与保质期 / 缺货自动下架 / 三档渠道招聘与三岗员工 / 每日食材·人工·房租结算 / 网红探店事件 / **每日目标与倒闭判定**）+ **装修商店**（10 件家具 + 3 套风格套系加成）+ 天数难度曲线 / 顾客类型与食材解锁 / **等级经验** / 排行榜与赛季 | `public/js/restaurant.js`、`public/js/game.js`、`public/js/main.js`、`public/js/decor.js`、`public/js/shared/business.js`、`public/js/shared/progress.js` |
-| **数据存储** | 本地营业存档，服务端保存战绩、玩家汇总、对战结果、事件和叠堡日榜。默认使用 SQLite，可配置 PostgreSQL 或 MySQL | `server/db.js`、`server/sql.js`、`server/drivers/` |
-| **版本管理** | 用 `git log --oneline` 查看功能、测试、文档和截图提交 | Git |
-| **终极加分项：联机对战** | WebSocket 匹配房间，双方拿到同一份种子订单实时竞速，服务端裁决胜负并落库；带**观战**（第三方实时看比分）、**表情**（白名单校验的双向广播）、**赛季**排行榜。传输层另有**心跳 RTT**、**12 秒断线重连**、**每秒服务端权威 tick** 与**上行限流** | `server/rooms.js`、`public/js/net.js`、`public/js/shared/season.js` |
+| **着色器效果** | WebGL 2 水面随日月位置、快艇转向和冲浪变化。厨房有局部热浪、色散、辉光和技能流光 | [sea.js](public/js/sea.js) · [gl.js](public/js/gl.js) |
+| **完整交互系统** | 餐厅接单、料理与经营结算，三维堂食、练习和每日叠堡，五条快送航线与装备、星章和纪录艇 | [game.js](public/js/game.js) · [scene3d.js](public/js/scene3d.js) · [voyage.js](public/js/voyage.js) |
+| **Git 提交** | 查看每个功能、修复、测试与文档的变更。完整克隆后用 `git rev-list --count HEAD` 统计次数 | [提交历史](https://github.com/2727world/burgeria/commits/master/) |
+| **数据库与后端** | Node.js、六张业务表、MySQL 8.4 集成测试、默认 SQLite、旧库迁移与只读检查 | [db.js](server/db.js) · [sql.js](server/sql.js) · [集成测试](scripts/storage.mjs) |
+| **WebSocket 对战** | 厨房支持好友房、随机匹配、观战、表情和掉线重连。双人快送由服务器同步模拟两船并判胜 | [rooms.js](server/rooms.js) · [regatta.js](server/regatta.js) · [invites.js](server/invites.js) |
 
 ---
 
@@ -89,7 +101,7 @@ npm run dev
 # PostgreSQL（先 npm i pg，建好库 burgeria）
 DATABASE_URL=postgres://user:pass@localhost:5432/burgeria npm start
 
-# MySQL / MariaDB（先 npm i mysql2，建好库 burgeria）
+# MySQL（驱动已安装，先建好库 burgeria）
 DATABASE_URL=mysql://user:pass@localhost:3306/burgeria npm start
 
 # 也可以指定 SQLite 文件位置
@@ -106,7 +118,14 @@ BURGERIA_DB_PATH=/tmp/demo.db npm start
 | `server/drivers/mysql.js` | `mysql2` 连接池 |
 | `server/db.js` | 门面：按环境变量选驱动、建表迁移、对外导出 async 业务函数 |
 
-> `pg` / `mysql2` 故意**没有**写进 `dependencies`：默认方案（SQLite）不需要它们，装上只会让 `npm install` 变慢、也让「单端口部署到云」多一个被拦的理由。要切库时先装驱动（`npm install pg`、`npm install mysql2`，或一次 `npm run db:drivers`），驱动没装时程序会给出明确提示而不是崩在启动阶段。
+MySQL 驱动 `mysql2` 随 `npm ci` 安装。PostgreSQL 需要额外执行 `npm i pg`。上面的环境变量写法适用于 Bash。在 Windows PowerShell 中可以这样启动 MySQL 版，请使用自己的数据库配置。
+
+```powershell
+$env:DATABASE_URL = 'mysql://user:pass@localhost:3306/burgeria'
+npm start
+```
+
+在相同环境中运行 `npm run db:inspect`，只读查看六张业务表的记录数、快送分榜和最近五场比赛。`/api/health` 可核对当前的数据库类型。切库不会复制已有战绩。测试使用独立的 MySQL 8.4 服务，见 [CI 配置](.github/workflows/ci.yml)。
 
 ### 部署到云（单端口）
 
@@ -121,7 +140,7 @@ PORT=8080 npm start        # 平台注入 PORT 即可
 
 部署后用 `/api/health` 确认服务状态，浏览器与 WebSocket 使用相同域名。
 
-> 联机对战需要两个浏览器窗口（或两台设备）都访问同一个地址，分别在菜单点「联机对战」。
+> 本机可用普通和无痕窗口分别进入游戏。跨设备请打开同一线上链接。房间和一次性邀请码在服务进程内维护。
 
 ### 画质与触屏
 
@@ -130,6 +149,33 @@ PORT=8080 npm start        # 平台注入 PORT 即可
 - 浏览器未提供 WebGL2 时直接显示 Canvas2D 场景。主菜单与限时叠堡也可独立运行。
 
 ## 三、玩法
+
+### 海湾快送
+
+第一关先留在中间接汉堡，第一位客人在右道。船舱能放三个汉堡，码头上的气泡会标出需求数量。连击加分，满能量开 3.1 秒超级冲浪，自动收集三路道具、拾取双倍得分、免伤并在有足够汉堡时自动交餐。绿色跳板可跃过障碍。
+
+| 航线 | 达标单数 | 挑战 |
+| --- | --- | --- |
+| 椰风码头 | 2 / 3 | 认清汉堡和挥手的客人，练习换道 |
+| 落日灯塔 | 3 / 5 | 躲开成排浮箱，提前攒能量 |
+| 珊瑚双湾 | 3 / 5 | 留两份汉堡给双人订单 |
+| 星灯夜市 | 4 / 6 | 借跳板飞跃障碍 |
+| 章鱼海峡 | 5 / 6 | 躲触手、连送餐，击退章鱼 |
+
+- 用左右方向键或 `A`、`D` 换道，数字 `1`、`2`、`3` 直达对应航道。空格冲浪，单人按 `P` 或 `Esc` 暂停。手机点航道、左右滑动或用底部方向键。
+- 开船前选救生圈挡一次撞击，磁力钩吸取邻道星星，或涡轮机加速蓄能。每关达标后，无伤、全送达各加一星。累计 3、8、12 星解锁涂装。
+- 本机保留最高分一局的换道、冲浪时刻和原装备。重玩时打开「挑战纪录」可与纪录艇同场跑，关闭即可独自航行。奖杯打开本关前十榜。
+- 双人赛由房主选择航线和装备。先比存活，再比送达单数与得分。比赛中双击退出键或连按两次 `Esc` 退赛，无法暂停。双人赛独立结算。
+
+| 竖屏操控 | 15 星海图 | 最终关结算 |
+| --- | --- | --- |
+| <img alt="手机快送" src="docs/screenshots/voyage-phone.jpg" width="155"> | ![涂装全解锁](docs/screenshots/chart-complete.jpg) | ![最终结算](docs/screenshots/voyage-result.jpg) |
+
+### 火力与金牌单
+
+营业时，绿区翻面、起锅、正确叠料或高分出餐都能蓄力。满格点火焰或按 `F`，7.5 秒内煎炸速度变为 2.25 倍，在成熟区保温，暂停顾客耐心和金牌计时。已经烤焦的食物无法恢复。
+
+第 2 张小票开始，每隔三张出现限时金牌单。倒计时内配方完全正确且达到 85 分，额外收入 16 元。过时仍可作为普通订单继续做。火力与金牌只在单人营业时生效。
 
 ### 限时叠堡与练习厨房
 
@@ -152,7 +198,7 @@ PORT=8080 npm start        # 平台注入 PORT 即可
 
 界面用 `Tab`（或点 HUD 上的「前厅 / 厨房」）在两个视图之间切换，两边共用同一批订单。
 
-横屏可以切换手绘和 three.js 三维场景。两种画面共用订单、库存与计分，三维烤位和面包落点由相机投影计算。三维角色使用仓库中的 GLB 模型，根据小票设置服装颜色和配饰。
+横屏可以切换手绘和 three.js 三维场景。两种画面共用订单、库存与计分，三维烤位和面包落点由相机投影计算。三维角色使用仓库中的 GLB 模型，根据小票设置服装颜色和配饰。三维米酥会眨眼、招手和摆尾。堂食顾客边吃边抬手，桌上的汉堡逐渐变小，离座后留下待收的餐具。
 
 ### 前厅（`Tab` 切到「前厅」）
 
@@ -363,9 +409,9 @@ HUD 上的「经营」按钮（或按 `M`）打开**店铺经营**面板，三�
 
 第 6 天之后这些类型混着来（网红则从第 2 天起随时插队）。每解锁一样东西，打烊结算页会提示「明天解锁：xxx」，配料台上也会真的多一格。
 
-快捷键：`1`~`9` 加配料 · `空格` 端起出餐（再点客人交付）· `Z` 撤销 · `R` 上生肉饼 · `Tab` 切换前厅/厨房（端菜时按 `Tab` 放回去）· `M` 开/关经营面板 · `Esc` 关模态 / 暂停。
+快捷键：`1`~`9` 加配料 · `空格` 端起出餐（再点客人交付）· `Z` 撤销 · `R` 上生肉饼 · `F` 启动火力 · `Tab` 切换前厅/厨房（端菜时按 `Tab` 放回去）· `M` 开/关经营面板 · `Esc` 关模态 / 暂停。
 
-营业时每隔约 12 秒保存一次，切到后台或退出时也会保存。点「继续第 N 天」会还原订单、顾客、座位、库存、员工、烤台、饮料和装配状态。中途恢复时先暂停，点一下画面再继续。存档属于当前浏览器和站点，练习、叠堡和对战不会覆盖它。
+营业时每隔约 12 秒保存一次，切到后台或退出时也会保存。点「继续第 N 天」会还原订单、顾客、座位、库存、员工、烤台、饮料和装配状态。中途恢复时先暂停，点一下画面再继续。存档属于当前浏览器和站点，练习、叠堡、快送和对战不会覆盖它。
 
 ### 重置演示数据
 
@@ -384,15 +430,24 @@ burgeria/
 │  ├─ db.js         持久层门面：选驱动 / 建表迁移 / 业务函数（全 async）
 │  ├─ sql.js        唯一的 SQL 定义 + 方言差异（SQLite / PG / MySQL）
 │  ├─ drivers/      sqlite.js · postgres.js · mysql.js 三个驱动
-│  └─ rooms.js      WebSocket 匹配、进度同步、观战与表情、胜负裁决
+│  ├─ rooms.js      WebSocket 匹配、进度同步、观战与表情、胜负裁决
+│  ├─ invites.js    一次性六位房码，区分快送与厨房
+│  └─ regatta.js    双船时钟、换道和赛果
 ├─ public/
 │  ├─ index.html    舞台 + 菜单/结算/排行榜等 DOM 浮层
-│  ├─ css/         app.css、bay.css 与 rush.css
+│  ├─ css/         app.css、bay.css、rush.css 与 voyage.css
 │  ├─ art/         海湾、店长、招牌套餐和矢量图标
 │  ├─ fonts/        Baloo 2（OFL-1.1，拉丁子集 woff2，共 37KB）
 │  └─ js/
 │     ├─ gl.js          WebGL2 后处理
 │     ├─ rush.js        限时叠堡与个人纪录
+│     ├─ voyage.js      海图、出航、排名、装备与涂装
+│     ├─ regatta.js     双人快送的 WebSocket 客户端
+│     ├─ ghost.js       单人最佳航迹读取和同步重放
+│     ├─ sea.js         WebGL 2 海水和手绘回退
+│     ├─ seascape.js    天空、海岸、透视赛道、事件特效
+│     ├─ chart.js       海图选关，与 islands.js 和 speedboat.js 共用手绘素材
+│     ├─ miso3d.js      米酥的立体造型与动作
 │     ├─ portrait.js    竖屏界面和触控区域
 │     ├─ shift.js       营业中途存档与还原
 │     ├─ guidance.js    练习课程和工位提示
@@ -412,6 +467,8 @@ burgeria/
 │     ├─ main.js        入口装配：循环、界面流程、存档、网络事件
 │     └─ shared/
 │        ├─ rush.js     叠堡种子、判定与服务端重放
+│        ├─ voyage.js   航线生成、换道、碰撞与服务端复算
+│        ├─ flame.js    营业火力计时与金牌订单
 │        ├─ business.js 经营层：食材目录与保质期 / 批次库存 / 员工与技能 / 房租与每日结算（纯函数，前后端与测试共用）
 │        ├─ goals.js    每日目标：目标抽取与判定 / 奖金与声望 / 倒闭判定与危险分级（纯函数，与测试共用）
 │        ├─ recipes.js  前后端共用的可种子复现配方生成器（含解锁、顾客类型、网红、可选薯条与饮料、外带率）
@@ -472,8 +529,10 @@ burgeria/
 | GET | `/api/players/:name` | 某玩家近期战绩 |
 | GET | `/api/rush` | 北京时间当天叠堡前十名 |
 | POST | `/api/rush` | 提交 `player`、`day` 与落料时间数组 `drops`。服务器计算分数并返回个人最佳和排名 |
+| GET | `/api/voyage?route=0` | 第 0 到 4 号航线各自的前十名 |
+| POST | `/api/voyage` | 提交 `player`、`route`、`gear`、`version` 和 `inputs`。服务器重演操作后保存最高分和最多星章 |
 | POST | `/api/runs` | 提交一局战绩 |
-| POST | `/api/events` | 埋点：进店 / 开局 / 日结 / 倒闭（只收这四类，见下） |
+| POST | `/api/events` | 记录进店、开局、日结和倒闭，接口兼容旧版退出事件 |
 
 ```jsonc
 // POST /api/runs
@@ -492,9 +551,10 @@ runs(id PK, player, mode, score, money, orders, day, best_combo, accuracy, upgra
 matches(id PK, room, winner, score_a, score_b, rounds, duration_ms, created_at, season)
 events(id PK, player, kind, day, value, created_at, season)
 rush_scores(played_on, player, score, PRIMARY KEY(played_on, player))
+voyage_scores(route, player, score, stars, PRIMARY KEY(route, player))
 ```
 
-**埋点口径**（`POST /api/events`，只收四个节点，不收点击流、不做画像）：
+**事件统计**　当前客户端发送下列四个节点。接口也接受旧版 `quit` 事件。
 
 | `kind` | 什么时候发 | `value` |
 | --- | --- | --- |
@@ -505,22 +565,32 @@ rush_scores(played_on, player, score, PRIMARY KEY(played_on, player))
 
 `GET /api/stats` 在原有的总量之外，多返回三块：`today`（今日开局 / 打到日结 / 倒闭的人数）、
 `events.kinds`（各类事件总量与最近 24 小时量）、`events.retention`（按「进店的不同自然日」算的回访率）
-与 `events.funnel`（近七天的开局 → 日结 → 倒闭漏斗）。埋点写在 `runs` 同一张 SQLite 里，
+与 `events.funnel`（近七天的开局 → 日结 → 倒闭漏斗）。事件和营业战绩写入同一个数据库的不同表，
 不引入任何第三方统计服务，也不需要 cookie。
 
-**迁移策略**：`server/db.js` 顶部维护一张 `COLUMNS` 表，启动时用 `PRAGMA table_info` 逐列检查，缺什么就 `ALTER TABLE ADD COLUMN` 补什么 —— 加字段不用删库，老存档照常能读。
+启动时按 `server/sql.js` 中的 `MIGRATION_COLUMNS` 检查旧库，补充缺失列后创建索引。SQLite 查询 `PRAGMA table_info`，MySQL 与 PostgreSQL 查询 `information_schema.columns`。
 
 ---
 
 ## 六、联机对战协议
 
-`ws://<host>/ws`，JSON 消息，`t` 为消息类型。
+本地使用 `ws://`，HTTPS 站点使用 `wss://`。消息为 JSON，`t` 表示类型。详见[时序与信任边界](docs/ARCHITECTURE.md)。
+
+### 双人快送
+
+`/ws?race=1` 建立独立连接。房主发送 `race_host` 获取 `race_code`，好友发送 `race_join`。两边收到 `race_lineup` 后各自回传 `race_ready`。服务端发出 `race_begin`，倒计时后只接收 `race_move` 操作，由两份独立的航行模拟计算得分。方向变化通过 `race_turn` 即时转发，`race_state` 周期同步，`race_finish` 下发赛果。两边准备完成前或倒计时中取消不会记入战绩。开赛后离场会判负。
+
+### 厨房对战
+
+`/ws` 支持随机对战和好友房。厨房客户端上报出餐计分，服务器按进度裁决。公开随机房支持观战，私房只能凭一次性房码加入。
 
 | 方向 | 消息 | 说明 |
 | --- | --- | --- |
 | S→C | `{t:'welcome', id, tickMs, graceMs, online}` | 握手成功；告诉客户端状态 tick 周期（1s）与重连宽限（12s） |
 | C→S | `{t:'hello', name, token}` | 报名；`token` 是标签页会话号，重连靠它找回房间 |
 | C→S | `{t:'queue', name}` | 加入匹配队列 |
+| C→S | `{t:'invite_host'}` / `{t:'invite_join', code}` | 创建或加入好友厨房 |
+| S→C | `invite_ready` / `invite_expired` / `invite_error` | 房码有效三分钟，加入后立即失效 |
 | S→C | `{t:'matched', seed, orders, target, opponent}` | 匹配成功，下发同一份订单 |
 | C→S | `{t:'progress', served, score, lastScore}` | 上菜进度（客户端 120ms 合并一次） |
 | S→C | `{t:'opp', served, score}` | 对手进度（实时同步） |
@@ -565,13 +635,20 @@ node scripts/business.mjs # 经营逻辑（纯 Node，50 项）：库存保质�
 node scripts/goals.mjs    # 每日目标与倒闭（纯 Node，52 项）：目标抽取（一硬一软）/ 阈值随天数 / 反向目标 / 奖金封顶 / 两种倒闭触发 / 危险分级
 npm start                 # 另开一个终端先起服务
 node scripts/smoke.mjs    # 冒烟：菜单→营业→烤饼→按单炸薯条/接饮料→装配→出餐，截图 + 控制台报错检查
+npm run test:voyage       # 五关三套装备、回放与纪录艇、边界输入
+npm run test:sea          # WebGL 2 / 手绘双模式，竖屏触控、15 星与涂装
+npm run test:flame        # 火力、技能着色器、金牌奖励与旧存档
+npm run test:storage      # 独立 SQLite 旧库，CI 另跑 MySQL 8.4 服务
+npm run test:friends      # 好友厨房双端开房、入场与同步
+npm run test:regatta      # 服务器双人快送判定与输入时序
+npm run test:race         # 两个独立浏览器跑完整场快送并核对入库
 npm run test:rush         # 使用临时数据库验证叠堡计分、重放与日榜
 npm run test:seaside      # 浏览器回归，覆盖竖屏营业、存档、三课通关与日榜
 npm run test:3d           # WebGL2、延迟加载、模型复用与切换视图后交付
 node scripts/manage.mjs   # 回归（浏览器内，22 项）：采购加减与扣款、猎头招金牌、厨师自动起锅、保洁自动收桌、缺货下线、网红爆款/差评、打烊扣工资房租
 node scripts/bankrupt.mjs # 回归（浏览器内）：目标显示 → 全达成发奖金 → 现金为负倒闭 → 声望归零倒闭 → 存档清盘但保留等级
 node scripts/flow.mjs     # 回归：单机一天结算+升级 / 双端联机对战 / 结果页
-node scripts/duel.mjs     # 回归：WebSocket 传输层（匹配/进度/tick/观战/表情/断线重连/限流，23 项断言）
+node scripts/duel.mjs     # 回归：WebSocket 传输层（匹配/进度/tick/观战/表情/断线重连/限流和房码）
 node scripts/room.mjs     # 回归：前厅全流程（进店→排队→点单→出餐→就座→离开）+ 买家具
 node scripts/watch.mjs    # 回归：三方观战（大厅→进入→实时比分→双向表情→结局播报）+ 排行榜赛季切换
 node scripts/botplay.mjs 3  # 机器人整局试玩：自动烤饼/按单炸薯条/接饮料/装配/端给客人，输出每单耗时与分数
@@ -588,13 +665,24 @@ node scripts/preview.mjs  # 单独渲染 3D 场景（前厅 / 家具 / 烤盘）
 
 `botplay.mjs` 按小票备餐、煎肉、装配和交付，逐单输出耗时与分数。可以用它检查到店间隔、火候与顾客耐心是否匹配。
 
-`shots.mjs` 会顺手验证几条容易被忽略的链路：2D 与 3D 两套渲染都能出图、观战大厅能列出房间、观战界面能收到「2 人围观」与双方比分、赛季榜能拉到上一季的战绩 —— 任何一条断了，截图脚本会带着非 0 退出码结束。
+重拍快送、火力与好友房时，请在单独的本地测试环境运行以下 PowerShell 命令。图片输出到 `shots/`。发布演示图时可从中选取需要的画面，双人赛的房主视角为 `duo-0.jpg`。
+
+```powershell
+$env:SHOTS = '1'
+$env:GPU = '1'
+npm run test:sea
+npm run test:race
+npm run test:flame
+npm run test:friends
+```
 
 `manage.mjs` 里「等厨师自动起锅」这类断言是**按游戏内时间**推进的，低帧率时主循环把 `dt` 限制在 0.1 秒，游戏时间可能落后于实际时间，所以等待上限留得很宽（起锅 60 秒、收桌 32 秒）。想本地复现 CI 的低帧率，可以降速跑：`THROTTLE=6 node scripts/manage.mjs`（6 倍 CPU 降速）。每条断言的结果同时写进 `shots/manage-report.json`，CI 挂了直接看这一份就知道是哪一条。
 
 ---
 
 ## 八、演示路线（答辩用）
+
+[四分钟演示路线](docs/COURSE.md) 包含最新的双人快送、金牌订单和只读查库步骤。以下为可选细节。
 
 ### ① 着色器与三维场景
 
@@ -614,6 +702,8 @@ node scripts/preview.mjs  # 单独渲染 3D 场景（前厅 / 家具 / 烤盘）
 结算页会自动显示「本局得分 xxx · 全服第 N 名」，说明这一局已经写进数据库。再用接口验证：
 
 ```bash
+curl "http://localhost:5173/api/health"
+curl "http://localhost:5173/api/voyage?route=0"
 curl "http://localhost:5173/api/stats"
 curl "http://localhost:5173/api/leaderboard?mode=solo&limit=5"
 curl "http://localhost:5173/api/leaderboard?mode=solo&season=all"
@@ -621,7 +711,7 @@ curl "http://localhost:5173/api/seasons"
 curl "http://localhost:5173/api/players/铁板小王"
 ```
 
-想现场证明「不是只会用 SQLite」：`DATABASE_URL=postgres://... npm start` 重启一次，`/api/health` 里的 `db` 字段会变成 `postgres`，排行榜数据照常读（同一个 `server/db.js`，没有第二套业务代码）。
+运行 `npm run db:inspect` 查看表内记录数和比赛比分。MySQL 8.4 的自动化验证可从 Actions 打开 `mysql` 作业，查看服务器版本和存取断言。
 
 ### ④ 联机对战
 开两个浏览器窗口（一个普通、一个隐身），都点「联机对战」，2 秒内自动匹配：
@@ -634,11 +724,12 @@ curl "http://localhost:5173/api/players/铁板小王"
 
 **观战 / 赛季（30 秒）**：开第三个无痕窗口 → 菜单点「观战」→ 大厅里列出正在进行的房间（双方名字、已进行时长、围观人数）→ 点「观战」进入，能看到双方比分实时跳动、选手出餐时比分立刻更新，自己发的表情也会出现在选手屏幕上；选手打完时观战者收到「🏆 XX 获胜」的结局播报。再回菜单打开「排行榜」，在 `本赛季 / 历史总榜` 之间切换，赛季说明会显示当前季度与剩余结算天数。
 
-> 只有一个窗口时，匹配 6 秒后会提供「与练习对手开一局」，用本地模拟对手兜底演示。
+> 一个人也能体验随机厨房，等候匹配 6 秒后可以选择本地练习对手。展示 WebSocket 时请用两个窗口匹配到真实对手。
 
 ### ⑤ Git 提交
 ```bash
-git log --oneline --graph | head -30
+git rev-list --count HEAD
+git log --oneline --graph -30
 ```
 提交按 `feat / fix / style / test / docs / chore` 拆分，每个模块独立演进。
 
@@ -646,7 +737,7 @@ git log --oneline --graph | head -30
 
 ## 九、还能继续做的事
 
-- 给三维顾客增加更多就餐动作。
+- 给三维顾客增加更多随评价变化的表情。
 - 家具摆放自由化（现在按槽位固定），配合拖拽 + 碰撞检测；
 - 经营再深一层：员工排班与疲劳、供应商每日浮动报价、外卖平台渠道（多一条不占座但抽成的单量来源）；
-- 赛季奖励与段位、观战弹幕、好友房（房间号邀请）。
+- 赛季奖励、段位和观战弹幕。

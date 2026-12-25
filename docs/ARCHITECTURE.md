@@ -152,7 +152,7 @@ race_move(时刻、操作)   →   两份独立 Voyage ←       race_move(时�
 - `matches` 保存厨房和快送联机结果，快送房间 ID 以 `sea-` 开头。
 - `rush_scores` 按日期和玩家名保留当日叠堡最高分，和营业、对战榜分开。
 - `voyage_scores` 以航线和昵称作为联合主键，单条 upsert 分别取最高分和最多星章。这两个值可以来自不同的航行。
-- `events`：埋点，只记 `boot` / `start` / `day` / `bankrupt` 四个节点（`kind`、`day`、`value`、`player`、`created_at`）。
+- `events` 记录 `boot`、`start`、`day` 和 `bankrupt` 四个节点，后端仍兼容旧版 `quit`。
   这些事件用于统计今日开局、近七天经营流程和按昵称归并的回访情况。`/api/stats` 返回汇总信息。
 
 [db-target.js](../server/db-target.js) 解析环境变量。[db.js](../server/db.js) 先创建缺少的表，再为旧库补列，最后建立索引。`npm run db:inspect` 独立连接数据库，只执行固定的统计查询，跳过建表、迁移和写入。SQLite 检查使用只读连接。测试脚本在临时 SQLite 文件和 GitHub Actions 的 MySQL 8.4 服务上分别验证读写。
