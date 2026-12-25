@@ -134,7 +134,8 @@ export class DuelClient {
   }
 
   connect(name) {
-    if (this.connected || this.ws?.readyState === 0) return Promise.resolve();
+    if (this.connected) return Promise.resolve();
+    if (this.ws?.readyState === 0) return this.connecting;
     this.name = name || this.name;
     this.manualClose = false;
     this.status = 'connecting';
@@ -143,7 +144,7 @@ export class DuelClient {
     const ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(this.token)}`);
     this.ws = ws;
 
-    return new Promise((resolve, reject) => {
+    return this.connecting = new Promise((resolve, reject) => {
       let settled = false;
       const timer = setTimeout(() => {
         if (settled) return;
@@ -158,6 +159,7 @@ export class DuelClient {
 
       ws.addEventListener('open', () => {
         clearTimeout(timer);
+        if(this.ws!==ws) { ws.close(); return; }
         this.status = 'online';
         this.attempts = 0;
         this.send({ t: 'hello', name: this.name, token: this.token }, true);
@@ -170,6 +172,7 @@ export class DuelClient {
       });
 
       ws.addEventListener('message', (ev) => {
+        if(this.ws!==ws) return;
         let msg;
         try {
           msg = JSON.parse(ev.data);
@@ -198,6 +201,8 @@ export class DuelClient {
 
       ws.addEventListener('close', () => {
         clearTimeout(timer);
+        if (!settled) {settled=true; reject(new Error('连接已关闭'));}
+        if(this.ws!==ws) return;
         this.stopPing();
         if (this.manualClose) {
           this.status = 'idle';
@@ -284,6 +289,12 @@ export class DuelClient {
     this.intent = 'queue';
     this.send({ t: 'hello', name: this.name, token: this.token });
     this.send({ t: 'queue', name: this.name });
+  }
+
+  invite(code='') {
+    this.intent='idle';
+    this.status='inviting';
+    this.send({t:code?'invite_join':'invite_host',name:this.name,code});
   }
 
   cancel() {

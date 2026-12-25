@@ -25,6 +25,7 @@
     "seed": "node scripts/seed.mjs",
     "test:room": "node scripts/room.mjs",
     "test:watch": "node scripts/watch.mjs",
+    "test:friends": "node scripts/friends.mjs",
     "test:duel": "node scripts/duel.mjs",
     "shots": "node scripts/shots.mjs",
     "db:drivers": "npm i pg",

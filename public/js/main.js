@@ -355,7 +355,7 @@ document.addEventListener('visibilitychange', () => {
 function showScreen(id) {
   $('#toast').classList.remove('is-on');
   $$('.screen').forEach((el) => el.classList.toggle('is-active', el.id === id));
-  document.body.classList.toggle('cover', ['screen-menu','screen-rush','screen-practiced','screen-voyage'].includes(id));
+  document.body.classList.toggle('cover', ['screen-menu','screen-rush','screen-practiced','screen-voyage','screen-lobby'].includes(id));
   if (id === 'screen-menu') {
     syncMenuButtons();
     syncSound();
@@ -431,7 +431,25 @@ function bindUI() {
     showScreen('screen-rush');
     rush.open(store.name);
   });
-  $('#btn-duel').addEventListener('click', startDuelMatch);
+  $('#btn-duel').addEventListener('click', () => startDuelMatch(false));
+  $('#btn-friends').addEventListener('click', () => startDuelMatch(true));
+  $('#btn-switch-lobby').addEventListener('click', () => {
+    duel.cancel();
+    startDuelMatch(!friendLobby);
+  });
+  $('#friend-code').addEventListener('input', e=>{
+    e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,6);
+    $('#friend-msg').textContent='';
+  });
+  $('#friend-form').addEventListener('submit', e=>{
+    e.preventDefault();
+    sendInvite($('#friend-code').value);
+  });
+  $('#friend-host').addEventListener('click', ()=>sendInvite(''));
+  $('#friend-reset').addEventListener('click', ()=>{
+    duel.cancel();
+    showFriendForm();
+  });
   $('#btn-board').addEventListener('click', () => {
     refreshMenuData();
     openModal('modal-board');
@@ -474,6 +492,7 @@ function bindUI() {
   });
 
   $('#btn-cancel-queue').addEventListener('click', () => {
+    lobbyGeneration++;
     duel.cancel();
     showScreen('screen-menu');
   });
@@ -505,7 +524,7 @@ function bindUI() {
   $('#btn-again').addEventListener('click', () => {
     showScreen(null);
     if (currentMode === 'bot') startBotDuel();
-    else startDuelMatch();
+    else startDuelMatch(privateGame);
   });
   $('#btn-result-menu').addEventListener('click', () => {
     showScreen('screen-menu');
@@ -545,7 +564,17 @@ function bindUI() {
     toast(m.reason === 'ended' || m.reason === 'room_closed' ? '这场对战已经结束了' : '已退出观战');
   });
   duel.on('emote', (m) => pushEmote(m.from || '对手', m.e));
+  duel.on('invite_ready', m=>{
+    if(!friendLobby||!inLobby()) return;
+    $('#friend-form').hidden=true;
+    $('#friend-wait').hidden=false;
+    $('#friend-number').textContent=m.code;
+    $('#friend-msg').textContent='等待好友加入 · 房间码 '+Math.round(m.ttlMs/60000)+' 分钟内有效';
+  });
+  duel.on('invite_error', m=>showFriendForm(m.msg));
+  duel.on('invite_expired', ()=>showFriendForm('房间码已过期，可以重新开房。'));
   duel.on('queued', (m) => {
+    if(!inLobby() || friendLobby) return;
     $('#lobby-online').textContent = m.online ?? 0;
     syncLobbyNet('live', '匹配中…');
     setTimeout(() => {
@@ -553,6 +582,9 @@ function bindUI() {
     }, 6000);
   });
   duel.on('matched', (msg) => {
+    if(!inLobby()) { duel.send({t:'leave'}); return; }
+    lobbyGeneration++;
+    privateGame=!!msg.privateMatch;
     $('#btn-bot').hidden = true;
     matchOrders = msg.orders;
     currentMode = 'duel';
@@ -565,7 +597,7 @@ function bindUI() {
     toast(`对手：${msg.opponent?.name || '厨师'} · 先出餐 ${msg.target} 单者胜`);
   });
   duel.on('opp', (m) => {
-    if (!game.duel) return;
+    if (!game.duel || (m.room && game.room!==m.room)) return;
     game.duel.opponent.served = m.served;
     game.duel.opponent.score = m.score;
     if (m.lastScore) game.duel.opponentLastScore = m.lastScore;
@@ -573,7 +605,7 @@ function bindUI() {
   // 服务端每秒一份权威快照：漏掉 opp 也能在一个 tick 内对齐
   duel.on('tick', (m) => {
     game.latency = duel.latency;
-    if (!game.duel || m.you == null) return;
+    if (!game.duel || game.room!==m.room || m.you == null) return;
     const opp = m.players?.[m.you === 0 ? 1 : 0];
     if (!opp) return;
     game.duel.opponent.served = opp.served ?? game.duel.opponent.served;
@@ -588,8 +620,8 @@ function bindUI() {
     syncLobbyNet('live', '已连接');
   });
   duel.on('resumed', (m) => {
-    $('#lobby-tip').textContent = m.room ? `已重连 · 接着打第 ${(m.you?.served || 0) + 1} 单` : '已重新连接';
     if (!m.room) return;
+    privateGame=!!m.privateMatch;
     if (currentMode === 'duel' && game.running) {
       // 断线期间本地可能又出了几单，取双方较大的那个，别把进度倒回去
       const served = Math.max(game.served, m.you?.served || 0);
@@ -623,6 +655,7 @@ function bindUI() {
     }
   });
   duel.on('reconnected', () => {
+    if(inLobby() && friendLobby) showFriendForm('连接已恢复，请重新创建或加入房间。');
     syncLobbyNet('live', '已连接');
     if (currentMode !== 'duel') return;
     toast('连接已恢复');
@@ -657,6 +690,7 @@ function bindUI() {
   duel.on('closed', (m) => {
     setEmoteDock(false);
     if (m?.manual) return;
+    if(inLobby()&&friendLobby) showFriendForm('连接已断开，正在重连…');
     if (currentMode === 'duel') {
       toast('与服务器断开连接');
       syncLobbyNet('wait', '连接断开');
@@ -1476,26 +1510,59 @@ function syncLobbyNet(state, text) {
   if (link && text) link.textContent = text;
 }
 
-async function startDuelMatch() {
+let lobbyGeneration=0, friendLobby=false, privateGame=false;
+const inLobby=()=>$('#screen-lobby').classList.contains('is-active');
+
+function showFriendForm(message='') {
+  if(!friendLobby||!inLobby()) return;
+  $('#friend-form').hidden=false;
+  $('#friend-wait').hidden=true;
+  $('#friend-msg').textContent=message;
+  $('#friend-host').disabled=$('#friend-join').disabled=!duel.connected;
+}
+
+function sendInvite(code) {
+  if(!duel.connected || !friendLobby || !inLobby()) return;
+  $('#friend-msg').textContent='正在连接房间…';
+  $('#friend-host').disabled=$('#friend-join').disabled=true;
+  duel.invite(code);
+}
+
+async function startDuelMatch(friends=false) {
+  const generation=++lobbyGeneration;
+  friendLobby=friends;
   audio.unlock();
   const name = ($('#player-name').value || '').trim() || randomName();
   store.name = name;
+  duel.name = name;
   $('#btn-bot').hidden = true;
-  const ping = $('#lobby-ping');
-  if (ping) ping.textContent = '-- ms';
+  $('#lobby-ping').textContent = '-- ms';
+  $('#friend-area').hidden=!friends;
+  $('.lobby-duo').toggleAttribute('hidden',!friends);
+  $('#match-spin').hidden=friends;
+  $('#friend-code').value='';
+  $('#lobby-title').textContent=friends?'好友厨房':'正在匹配对手…';
+  $('#btn-switch-lobby').textContent=friends?'随机匹配':'好友约战';
+  $('#btn-cancel-queue').textContent=friends?'返回菜单':'取消匹配';
   syncLobbyNet('wait', '连接中…');
   showScreen('screen-lobby');
-  $('#lobby-tip').textContent = '同一份订单，谁先上菜谁赢。';
+  $('#lobby-tip').textContent = friends?'两人同单，先送完三份汉堡获胜。':'同一份订单，谁先上菜谁赢。';
+  showFriendForm();
   try {
     await duel.connect(name);
-    duel.queue(name);
+    if(generation!==lobbyGeneration || !inLobby()) return;
+    syncLobbyNet('live','已连接');
+    if(friends) showFriendForm();
+    else duel.queue(name);
   } catch (err) {
-    $('#lobby-tip').textContent = `连不上对战服务器：${err.message}`;
+    if(generation!==lobbyGeneration || !inLobby()) return;
+    $('#lobby-tip').textContent = '连不上对战服务器，'+err.message;
     $('#btn-bot').hidden = false;
   }
 }
 
 function startBotDuel() {
+  lobbyGeneration++;
   if (duel.ws) duel.close();
   const orders = makeOrderSeries((Math.random() * 1e9) | 0, 3, { day: 2 });
   currentMode = 'bot';

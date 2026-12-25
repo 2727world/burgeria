@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/css/bay.css" />
 <link rel="stylesheet" href="/css/rush.css" />
 <link rel="stylesheet" href="/css/voyage.css" />
+<link rel="stylesheet" href="/css/friends.css" />
 <link rel="icon" href="/art/miso.svg" />
 </head>
 <body class="cover">
@@ -43,6 +44,7 @@
             <svg class="ico" aria-hidden="true"><use href="/art/icons.svg#pencil"/></svg>
           </label>
           <nav class="menu-tools" aria-label="游戏工具">
+            <button class="round-key" id="btn-friends" title="好友约战" aria-label="好友房"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#duel"/></svg><span>好友房</span></button>
             <button class="round-key" id="btn-board" title="排行榜" aria-label="排行榜"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#trophy"/></svg></button>
             <button class="round-key" id="btn-watch" title="观战大厅" aria-label="观战"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#eye"/></svg></button>
             <button class="round-key" id="btn-help" title="玩法说明" aria-label="玩法说明"><svg class="ico" aria-hidden="true"><use href="/art/icons.svg#help"/></svg></button>
@@ -216,9 +218,26 @@
       <!-- ---------- 匹配 ---------- -->
       <section class="screen screen--lobby" id="screen-lobby">
         <div class="lobby card card--wide">
-          <div class="spinner"></div>
-          <h2>正在匹配对手…</h2>
+          <div class="spinner" id="match-spin"></div>
+          <svg class="ico lobby-duo" aria-hidden="true" hidden><use href="/art/icons.svg#duel"/></svg>
+          <h2 id="lobby-title">正在匹配对手…</h2>
           <p id="lobby-tip">同一份订单，谁先上菜谁赢。</p>
+          <section id="friend-area" hidden>
+            <form class="room-form" id="friend-form">
+              <button class="btn btn--primary" id="friend-host" type="button">创建好友房</button>
+              <div class="room-line"><span>或输入好友的房间码</span></div>
+              <div class="room-entry">
+                <input id="friend-code" type="text" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="off" placeholder="6 位房间码" aria-label="好友房间码" required />
+                <button class="btn" id="friend-join">加入</button>
+              </div>
+            </form>
+            <div id="friend-wait" hidden>
+              <output id="friend-number" aria-label="你的房间码"></output>
+              <p>让好友在主菜单点「好友房」，输入上方六位数字。</p>
+              <button class="btn" id="friend-reset">取消开房</button>
+            </div>
+            <p id="friend-msg" role="status"></p>
+          </section>
           <p class="lobby__online">在线厨师 <b id="lobby-online">0</b> 人</p>
           <p class="lobby__net">
             <i class="lobby__dot" id="lobby-dot"></i>
@@ -226,6 +245,7 @@
             <span id="lobby-ping">-- ms</span>
           </p>
           <div class="btns">
+            <button class="btn" id="btn-switch-lobby">好友约战</button>
             <button class="btn btn--ghost" id="btn-cancel-queue">取消匹配</button>
             <button class="btn btn--ghost" id="btn-bot" hidden>与练习对手开一局</button>
           </div>

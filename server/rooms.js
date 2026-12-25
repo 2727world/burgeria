@@ -159,6 +159,7 @@ function resumeSession(ws, info, token) {
     send(ws, {
       t: 'resumed',
       room: room.id,
+      privateMatch: room.privateMatch,
       target: TARGET_ORDERS,
       seed: room.seed,
       orders: room.orders,
