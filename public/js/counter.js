@@ -2,6 +2,8 @@ import { roundRect, text, drawCustomer, drawIcon, drawMiniBurger } from './art.j
 import { LAYERS, stackOf } from './shared/recipes.js';
 import { DRINKS } from './shared/business.js';
 import { LESSONS } from './guidance.js';
+import { paint } from './ink.js';
+import { HOT_SECONDS, PRIORITY_BONUS } from './shared/flame.js';
 
 export const colors = {
   ink:'#532f2b', soft:'#886043', paper:'#fff7dc', light:'#fffdf2', line:'#7c422c',
@@ -64,6 +66,30 @@ export function keycap(c, g, id, str, x, y, w, h, tone = 'plain', size = 15) {
   box(c,x,top,w,h,gradient(c,top,h,base,bottom),11,ink,1.9);
   box(c,x+8,top+3,w-16,2,'#ffffff5e',1);
   label(c,str,x+w/2,top+h/2+1,size,fg,'center',800);
+  g.hits.push(rect);
+}
+
+/** Real hit target in both layouts. The meter counts down while the skill is active. */
+export function fireButton(c,g,x,y,w,h) {
+  const {charge,left}=g.flame;
+  const on=left>0, ready=charge===100, compact=w<150;
+  const rect={id:'fire',x,y,w,h};
+  const top=hover(g,rect)?y-2:y;
+  const fill=on?['#ff844c','#e3321b']:ready?['#fff16b','#ffb324']:['#fffde6','#ffecbf'];
+  box(c,x,y+3,w,h,'#7d3926',10);
+  box(c,x,top,w,h,gradient(c,top,h,...fill),10,ready?'#c93d13':ink,2);
+  c.save();
+  c.translate(x+(compact?14:25),top+h*.43);
+  const s=(compact?.56:.88)*(ready?1+.1*Math.sin(9*g.time):1);
+  c.scale(s,s); c.lineJoin='round';
+  paint(c,'M-14 5Q-16-2-6-10L-5-2Q2-10-2-21Q10-17 10-4L14-9Q24 17 2 18Q-12 18-14 5Z','#ff5222',ink,2.3);
+  paint(c,'M-6 9L-4 3L-1 7L4-5Q16 12 3 16Q-6 17-6 9Z','#ffec53',null);
+  c.restore();
+  const value=on?left.toFixed(1)+' 秒':ready?'点燃！':charge+'%';
+  const str=compact?value:on?'火力全开 · 保温 '+value:ready?'火力全开   F  ·  点燃！':'火力 '+value+'  ·  绿区翻面或加料蓄力';
+  label(c,str,x+w/2+(compact?9:15),top+h*.4,compact?13:on||ready?17:14,on?light:ink,'center',800);
+  meter(c,x+9,top+h-11,w-18,6,on?left/HOT_SECONDS:charge/100,
+    on?'#fff28c':red,on?'#9b3524':'#ddb488');
   g.hits.push(rect);
 }
 
@@ -211,19 +237,20 @@ export function drawTickets(c,g,p) {
     const tx = x+r*2+24;
     drawCustomer(c,o.customer,x+r+11,cy-1,r,o.mood);
     label(c,'#'+(o.index+1)+'  '+o.customer.name,tx,cy-(tiny?0:6),compact?14:16,ink);
-    const status = o.takeaway?'外带':o.customer.kind==='influencer'?'网红':'堂食';
+    const special = o.priorityLeft>0;
+    const status = special?'金牌':o.takeaway?'外带':o.customer.kind==='influencer'?'网红':'堂食';
     if (!tiny) {
-      tag(c,status,x+w-96,cy-17,41,teal,'#d8f1d9',11,19);
+      tag(c,status,x+w-96,cy-17,41,special?'#7e2e13':teal,special?gold:'#d8f1d9',11,19);
       meter(c,tx,cy+7,w-(tx-x)-20,6,ratio,mood);
     }
-    label(c,g.mode==='practice'?'不限时':Math.ceil(o.patienceLeft/1000)+'s',x+w-11,cy-(tiny?0:6),13,mood,'right');
+    label(c,g.mode==='practice'?'不限时':special?(tiny?'金牌 ':'')+Math.ceil(o.priorityLeft)+'s':Math.ceil(o.patienceLeft/1000)+'s',x+w-11,cy-(tiny?0:6),13,special?red:mood,'right');
     if (!tiny) {
       drawStrip(c,o,g,x+12,y+(compact?41:64),w-24,h-(compact?67:98),active);
       const sides = [];
       if (o.fries) sides.push('薯条'+(o.friesDone?' ✓':g.fryers.some(f=>f?.orderId===o.id)?' 炸中':''));
       if (o.drink) sides.push(DRINKS[o.drink].name+(g.drinkReady(o)?' ✓':''));
       label(c,sides.join('  ·  ')||'单点汉堡',x+13,y+h-15,13,sides.length?red:soft);
-      label(c,active?'制作中':'切换',x+w-13,y+h-15,12,active?teal:soft,'right');
+      label(c,special?'85 分 +¥'+PRIORITY_BONUS:active?'制作中':'切换',x+w-13,y+h-15,12,special?red:active?teal:soft,'right');
     }
     g.hits.push(rect);
     y+=h+gap;

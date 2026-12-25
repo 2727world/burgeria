@@ -3,7 +3,7 @@ import { roundRect } from './art.js';
 import { drawIcon, drawLayer, drawPatty, drawPlate } from './plating.js';
 import { DRINKS, DRINK_IDS } from './shared/business.js';
 import { LAYERS, stackOf } from './shared/recipes.js';
-import { box, colors, gradient, hover, keycap, label, meter, panelTop, tag, chefArt } from './counter.js';
+import { box, colors, gradient, hover, keycap, label, meter, panelTop, tag, chefArt, fireButton } from './counter.js';
 
 const { ink, soft, paper, light, red, pop, gold, teal, mint } = colors;
 const clamp = v => Math.min(1,Math.max(0,v));
@@ -263,13 +263,15 @@ function side(c,g,L,step) {
   const y=rawY+69, h=L.serveBtn.y-y-14;
   box(c,left,y,317,h,'#d7f3de',14,'#5ba982',2);
   const large = h>150;
-  const cy = y+(large?59:43);
+  const cy = y+(large&&h>200?59:43);
   if (chefArt.naturalWidth) c.drawImage(chefArt,left+6,cy-37,84,73);
   label(c,'米酥的提示',left+99,cy-15,13,teal);
   label(c,step.label,left+99,cy+12,18,ink);
   const ty=cy+(large?56:49);
   label(c,step.hint,left+158,ty,14,ink,'center');
-  if (large) {
+  if (g.mode==='solo') {
+    fireButton(c,g,left+12,y+h-62,293,48);
+  } else if (large) {
     const sides = [];
     if (o?.fries) sides.push(o.friesDone?'薯条 ✓':'待炸薯条');
     if (o?.drink) sides.push(DRINKS[o.drink].name + (g.drinkReady(o)?' ✓':' 待接'));

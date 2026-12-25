@@ -229,6 +229,7 @@ function frame(now) {
     time: game.time,
     heat: !game.phone && game.view === 'kitchen' && !game.paused ? Math.max(0, game.fx.heat - 0.25) : 0,
     heatRect: [pl.x / VIEW.W, 1 - (pl.y + pl.h) / VIEW.H, pl.w / VIEW.W, pl.h / VIEW.H],
+    fever: game.paused ? 0 : Math.min(1,game.flame.left*2),
     chroma: game.fx.chroma,
     shake: game.fx.shake,
     flash: game.fx.flash,
@@ -866,6 +867,7 @@ function handleDayEnd(summary) {
     ['饮料', `${b.drink ?? 0}`],
     ['翻台', `${summary.turnovers || 0} 次`],
   ];
+  $('#dayend-skills').textContent='火力全开 '+summary.fireUps+' 次 · 金牌单 '+summary.goldTickets+' 份 · 奖励 ¥'+summary.goldBonus+' 已计入收入';
   $('#dayend-stats').innerHTML = items
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
     .join('');

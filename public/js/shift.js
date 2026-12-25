@@ -3,6 +3,7 @@
  * never renderer objects or live input state. Current saves without a shift
  * still start at the beginning of the stored day.
  */
+import { newFlame } from './shared/flame.js';
 import { LAYERS } from './shared/recipes.js';
 
 const gameKeys = [
@@ -22,6 +23,7 @@ export function saveShift(game) {
     version:1,
     day:game.day,
     game:pick(game,gameKeys),
+    flame:newFlame(game.flame),
     room:{
       ...pick(r,roomKeys),
       seats:r.seats.map(({dirty,taken})=>({dirty,taken})),
@@ -60,7 +62,7 @@ export function restoreShift(game,shift) {
       ...w, seat:seats[seatIndex]||null, order:s.queue.find(o=>o.id===orderId)||null,
     }));
     Object.assign(diner,pick(r,roomKeys),{walkers,seats});
-    Object.assign(game,pick(s,gameKeys),{hintLife:0,paused:true});
+    Object.assign(game,pick(s,gameKeys),{hintLife:0,paused:true,flame:newFlame(shift.flame)});
     return true;
   } catch {
     // Recover a readable day save if a partial write lost the in-progress section.

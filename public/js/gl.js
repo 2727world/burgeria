@@ -111,6 +111,7 @@ uniform float uBloomStrength;
 uniform float uGrain;
 uniform float uVignette;
 uniform float uFlash;
+uniform float uFever;
 uniform vec3  uFlashColor;
 
 float hash21(vec2 p) {
@@ -135,6 +136,16 @@ void main() {
   // 暗角
   vec2 q = uv - 0.5;
   col *= 1.0 - uVignette * smoothstep(0.32, 0.95, length(q * vec2(1.02, 1.18)));
+
+  // The hot streak travels along the rim, leaving recipes and gauges legible.
+  if (uFever > 0.0) {
+    vec2 d = min(uv,1.0-uv);
+    float mask = 1.0-smoothstep(.0,.05,min(d.x,d.y));
+    float wave = .54+.33*sin(uv.x*45.0+uv.y*17.0+uTime*6.0);
+    float sparks = pow(.5+.5*cos((uv.x-uv.y)*88.0-uTime*5.0),9.0);
+    col = mix(col,vec3(1.0,.22,.025), uFever*mask*(.48+.28*wave));
+    col += vec3(1.,.81,.18)*uFever*mask*(.24*wave+.44*sparks);
+  }
 
   // 闪光（成功/失败反馈）
   col += uFlashColor * uFlash;
@@ -326,6 +337,7 @@ export class ShaderStage {
     gl.uniform1f(T.composite.uniforms.uBloomStrength, this.quality > 0.5 ? (u.bloom ?? 0.85) : 0.0);
     gl.uniform1f(T.composite.uniforms.uGrain, u.grain ?? 0.022);
     gl.uniform1f(T.composite.uniforms.uVignette, u.vignette ?? 0.55);
+    gl.uniform1f(T.composite.uniforms.uFever, u.fever ?? 0);
     gl.uniform1f(T.composite.uniforms.uFlash, u.flash ?? 0.0);
     const fc = u.flashColor || [1, 0.8, 0.5];
     gl.uniform3f(T.composite.uniforms.uFlashColor, fc[0], fc[1], fc[2]);

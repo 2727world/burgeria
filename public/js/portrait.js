@@ -2,7 +2,7 @@
  * Portrait controls. Layout is measured in 420 units across. Hit IDs, orders,
  * timers and scoring are shared with the landscape game, including mid-drag.
  */
-import { colors, label, keycap, box, tag, meter, chefArt, drawStrip } from './counter.js';
+import { colors, label, keycap, box, tag, meter, chefArt, drawStrip, fireButton } from './counter.js';
 import { drawCustomer, drawIcon, drawPatty, drawMiniBurger } from './art.js';
 import { drawStack, drawFries, drawCup, gauge } from './kitchen.js';
 import { DRINK_IDS, DRINKS } from './shared/business.js';
@@ -60,8 +60,10 @@ function recipe(c,g) {
   for (const [i,t] of g.queue.entries()) {
     const x=18+width*i;
     const selected=i===g.selected;
-    box(c,x,70,width-4,30,selected?gold:'#f2d3a0',7);
-    label(c,'#'+(t.index+1)+(width>75?' '+t.customer.name:''),x+(width-4)/2,86,13,ink,'center');
+    box(c,x,70,width-4,30,selected?gold:t.priorityLeft>0?'#ffe38a':'#f2d3a0',7,t.priorityLeft>0?red:null,2);
+    const special=t.priorityLeft>0;
+    const info=special?(width>75?'金牌 ':'★')+Math.ceil(t.priorityLeft)+'s':'#'+(t.index+1)+(width>75?' '+t.customer.name:'');
+    label(c,info,x+(width-4)/2,86,13,special?red:ink,'center');
     g.hits.push({id:'ticket',index:i,x,y:64,w:width-2,h:40});
   }
   if (n<4) label(c,g.mode==='practice'?'不限时':Math.ceil(o.patienceLeft/1000)+' 秒',396,85,15,teal,'right');
@@ -167,7 +169,9 @@ function prep(c,g,step) {
     grill:step.hint.replace('，或按 R 下肉饼','放肉饼'),
     serve:'点出餐，再把餐交给顾客',
   };
-  label(c,hints[step.id]||step.hint,20,y+43,12,ink);
+  const hint=hints[step.id]||step.hint;
+  label(c,hint,20,y+43,g.mode==='solo'?Math.min(12,183/hint.length):12,ink);
+  if(g.mode==='solo') fireButton(c,g,212,y+8,76,42);
   const ready=!g.serveBlock();
   keycap(c,g,'serve',ready && step.id!=='serve'?'提前出餐':'出餐',294,y+8,108,42,ready?'primary':'quiet',17);
 }
