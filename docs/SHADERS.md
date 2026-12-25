@@ -1,4 +1,29 @@
-# 海湾餐厅的 WebGL2 后处理
+# 汉堡工坊的 WebGL 2 着色器
+
+## 海湾快送的实时水面
+
+打开「海湾快送」，选择椰风码头并开船。按方向键换道时，两条白色浪脊会跟着船尾移动。充满能量按空格，海面出现青色放射线。单人模式暂停后，点「海水效果」可在同一帧切换 WebGL 2 和手绘，便于观察光路、纹理和尾流变化。
+
+![快艇在水面冲浪](screenshots/voyage.jpg)
+
+[SeaSurface](../public/js/sea.js) 只在地平线以下绘制一个全屏三角形，顶点着色器用 `gl_VertexID` 建立从左上开始的 UV。片元着色器用屏幕纵坐标近似水面深度。横坐标乘以宽高比，避免竖屏把波纹拉长。
+
+```glsl
+float depth = max(.03,uv.y);
+float x = (uv.x-.5)*aspect;
+float z = 1.0/(.24+depth);
+vec2 p = vec2(x*9.0,6.0)*z + vec2(time*.43, time*3.7);
+float a = chop(p);
+float b = chop(vec2(1.53*p.x,-1.24*p.y)+vec2(time*.22, time*1.36)+a*.24);
+float foam = ridge(a+.55*b,.26)*smoothstep(-.35,1.94,b);
+```
+
+- `z` 随深度递减，使远处波纹密、近处波纹疏。两个不同方向的三角函数波场互相扰动，用窄脊函数和亮度阈值近似泡沫与水面焦散。
+- `sunX` 与天空中日月的位置共用同一航线的配色参数。横向距离经指数衰减后乘以波场明暗，形成断续的光路。这里使用程序化近似，没有追踪真实反射光线。
+- `boat` 由当帧插值后的船身位置换算而来。船尾后方用两组随纵向距离增宽的浪脊勾出尾流。`surge` 由冲浪剩余时间决定，最后 270 毫秒逐渐减弱。
+- [Seascape](../public/js/seascape.js) 将海岛、快艇、顾客和道具画在上层透明画布。水面像素预算从 92 万起步，持续慢帧时降到 28.5 万。图标、文字和碰撞判定保持原精度。关闭 WebGL 2 或发生上下文丢失时，改用渐变和随时间滚动的手绘高光。
+
+## 营业场景的渲染管线
 
 [主循环](../public/js/main.js) 让 [Game](../public/js/game.js) 在 `#scene` 画布上绘制完整的一帧。图层包括地砖、顾客、食物、订单小票和按钮。横屏开启三维时，[Scene3d](../public/js/scene3d.js) 先渲染模型，再将结果画到对应工位。两种视图共用 [ShaderStage](../public/js/gl.js) 的四个片元着色器。
 
@@ -91,6 +116,21 @@ if (uBloomStrength > 0.0) {
 | `uGrain` | 0.002 | 添加随时间变化的细颗粒 |
 | `uFlashColor` | 由交付和顾客事件决定 | 完成高分订单时闪金色，失误时偏红 |
 
+### 火力全开的边缘流光
+
+普通营业中在绿色区域翻面、起锅，按配方加料，充满后点火焰或按 `F`。[主循环](../public/js/main.js) 将剩余时间转换为 `uFever = min(1, 2 × 剩余秒数)`，最后半秒淡出。暂停时传零。合成阶段用像素到屏幕四边的最小距离建立遮罩，把橙色光波和金色火星限制在距边缘 5% 的区域。
+
+```glsl
+vec2 d = min(uv,1.0-uv);
+float mask = 1.0-smoothstep(.0,.05,min(d.x,d.y));
+float wave = .54+.33*sin(uv.x*45.0+uv.y*17.0+uTime*6.0);
+float sparks = pow(.5+.5*cos((uv.x-uv.y)*88.0-uTime*5.0),9.0);
+col = mix(col,vec3(1.0,.22,.025), uFever*mask*(.48+.28*wave));
+col += vec3(1.,.81,.18)*uFever*mask*(.24*wave+.44*sparks);
+```
+
+![厨房火力全开与金牌订单](screenshots/heat.jpg)
+
 ## 复验
 
 安装 Playwright Chromium 后启动本地服务，在另一个终端运行以下命令。
@@ -98,6 +138,13 @@ if (uBloomStrength > 0.0) {
 ```sh
 npm run test:3d
 npm run test:seaside
+npm run test:sea
+npm run test:flame
 ```
 
-第一项检查延迟加载、画质切换、三维模型、配料网格复用、窗口 UV、WebGL 错误与跨视图交付。第二项关闭 WebGL，验证竖屏触控、恢复营业、三节练习和叠堡日榜。两项均可在命令后加 `-- http://localhost:端口` 指定测试环境。浏览器测试会写入测试数据，请使用独立数据库。
+- `test:3d` 检查模型、装配网格复用、桌位、WebGL 错误与跨视图交付。
+- `test:seaside` 关闭 WebGL，验证竖屏触控、恢复营业、三节练习和叠堡日榜。
+- `test:sea` 在 Chromium 分别开启与禁用 WebGL，检查暂停切换、五关三星与纪录艇复赛。
+- `test:flame` 读取着色器程序实际收到的 `uFever` 并检查 `gl.getError()`，同时核对保温时间和金牌奖金。
+
+各命令可加 `-- http://localhost:端口` 指定本地测试服务。浏览器测试会写入测试数据，请使用独立数据库。

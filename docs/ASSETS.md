@@ -8,7 +8,12 @@
 | 汉堡分层、配料和角色 | `public/js/ink.js`、`plating.js`、`guests.js` |
 | 前厅与厨房 | `diner.js`、`counter.js`、`kitchen.js`、`decor.js` |
 | 厨师、顾客、后厨 GLB | `public/models/`，对应的 Blender 脚本见 `tools/blender/` |
-| 后处理与三维材质 | `public/js/gl.js`、`scene3d.js` |
+| 三维猫店长、服装、尾巴和招手动作 | `public/js/miso3d.js`，复用厨师 GLB 的肩臂节点 |
+| 海图、五座岛屿和章鱼 | `public/js/chart.js`、`islands.js`，Canvas2D 路径 |
+| 猫咪快艇、涂装、道具与顾客码头 | `public/js/speedboat.js`、`seascape.js` |
+| 水面、厨房后处理与三维材质 | `public/js/sea.js`、`gl.js`、`scene3d.js` |
+
+截图来自本地测试服务的浏览器画面。部分餐厅截图由 `scripts/shots.mjs` 设置订单、库存和营业进度，方便同时展示多个工位。快送截图取自逐关游玩和双人自动测试，分数只用于演示。
 
 ## Baloo 2
 
