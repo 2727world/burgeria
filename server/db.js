@@ -8,30 +8,14 @@
  *   DATABASE_URL=mysql://user:pass@localhost:3306/burgeria npm start
  *
  * 三种驱动共用 server/sql.js 里的同一份 SQL，只有方言差异单独处理。
- * 表结构：runs（每局战绩）/ matches（联机对战）/ players（玩家档案）
+ * 战绩、联机、玩家、事件、叠堡日榜和快送分榜的定义见 sql.js。
  */
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { pickTarget } from './db-target.js';
 import { tmpdir } from 'node:os';
 import { currentSeason, isSeason } from '../public/js/shared/season.js';
 import { MAX_LEVEL } from '../public/js/shared/progress.js';
 import { DIALECTS, MIGRATION_COLUMNS, SQL, schemaStatements, upsertPlayerSql, upsertRushSql, upsertVoyageSql } from './sql.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = resolve(__dirname, '..', 'data');
-
-/* ------------------------------------------------------------------ 选库 */
-
-function pickTarget() {
-  const url = process.env.DATABASE_URL || process.env.BURGERIA_DB_URL || '';
-  if (/^postgres(ql)?:\/\//i.test(url)) return { kind: 'postgres', url };
-  if (/^mysql:\/\//i.test(url)) return { kind: 'mysql', url };
-  const file = process.env.BURGERIA_DB_PATH
-    || (process.env.BURGERIA_DB && !process.env.BURGERIA_DB.includes('://')
-      ? process.env.BURGERIA_DB
-      : resolve(DATA_DIR, 'burgeria.db'));
-  return { kind: 'sqlite', path: file };
-}
 
 const target = pickTarget();
 const dialect = DIALECTS[target.kind];

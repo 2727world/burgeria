@@ -1,6 +1,8 @@
 /** Only a disposable CI MySQL instance or a private temporary SQLite file. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -91,6 +93,17 @@ try {
   assert.equal((await db.rushBoard('2026-11-01'))[0].score,90);
   for (const kind of ['boot','start','day']) await db.addEvent({kind,player});
   assert.equal((await db.eventSummary()).kinds.start.total,1);
+
+  const inspect = () => JSON.parse(execFileSync(process.execPath,
+    [fileURLToPath(new URL('./inspect-db.mjs',import.meta.url)),'--json'],{encoding:'utf8'}));
+  const report = inspect();
+  assert.equal(report.db,db.dbKind);
+  assert.deepEqual(report.totals,{players:1,runs:mysql?2:3,matches:1,events:3,rush_scores:1,voyage_scores:4});
+  assert.equal(report.recent[0].mode,'厨房');
+  assert.equal(report.scores[0].best,first.score);
+  assert(!JSON.stringify(report).includes(player));
+  assert.deepEqual(report,inspect());
+  console.log('✓ 只读验收命令核对六张表、三条航线和比赛比分，重复读取结果一致');
   console.log('✓ 快送重放与拒绝伪分、独立分榜、并发最佳、赛季、玩家、对战、叠堡、事件存取');
 } finally {
   await new Promise(resolve => server.close(resolve));

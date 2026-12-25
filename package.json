@@ -30,6 +30,7 @@
     "test:regatta": "node scripts/regatta.mjs",
     "test:duel": "node scripts/duel.mjs",
     "shots": "node scripts/shots.mjs",
+    "db:inspect": "node scripts/inspect-db.mjs",
     "db:drivers": "npm i pg",
     "test:bot": "node scripts/botplay.mjs"
   },

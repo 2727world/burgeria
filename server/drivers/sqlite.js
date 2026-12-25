@@ -5,13 +5,15 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export async function createSqliteStore({ path }) {
+export async function createSqliteStore({ path, readOnly = false }) {
   const { DatabaseSync } = await import('node:sqlite');
-  mkdirSync(dirname(path), { recursive: true });
+  if (!readOnly) mkdirSync(dirname(path), { recursive: true });
 
-  const raw = new DatabaseSync(path);
-  raw.exec('PRAGMA journal_mode = WAL;');
-  raw.exec('PRAGMA foreign_keys = ON;');
+  const raw = new DatabaseSync(path, { readOnly });
+  if (!readOnly) {
+    raw.exec('PRAGMA journal_mode = WAL;');
+    raw.exec('PRAGMA foreign_keys = ON;');
+  }
 
   const cache = new Map();
   const prep = (sql) => {
