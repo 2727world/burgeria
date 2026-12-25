@@ -13,6 +13,7 @@
  */
 import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { fitMiso, poseMiso } from './miso3d.js';
 import { LAYERS } from './shared/recipes.js';
 
 const TILT = THREE.MathUtils.degToRad(55); // 从正上方往下压的角度
@@ -732,7 +733,8 @@ export class Scene3d {
       this.lobby.add(root);
       this.chef = root;
       this.chefModel = root;
-      this.chefHead = root.getObjectByName('Head');
+      this.miso = fitMiso(root,this.shadows);
+      this.chefHead = this.miso?.head || root.getObjectByName('Head');
       this.chefArms = ['ArmL', 'ArmR'].map((name) => root.getObjectByName(name)).filter(Boolean);
     }, undefined, (err) => {
       console.warn('[scene3d] 厨师模型没加载上，先用程序化模型', err);
@@ -1591,7 +1593,7 @@ export class Scene3d {
 
     // 厨师（吧台后）
     this.chef = this.buildChef();
-    this.chef.position.set(wx(742), 0, wz(432));
+    this.chef.position.set(wx(801), 0, wz(432));
     this.chef.scale.setScalar(1.49);
     scene.add(this.chef);
 
@@ -1751,6 +1753,11 @@ export class Scene3d {
       this.chefArms?.forEach((arm, i) => {
         arm.rotation.x = Math.sin(t * (cooking ? 3.2 : 1.25) + i * Math.PI) * armSwing;
       });
+    }
+
+    if(this.miso) {
+      poseMiso(this.miso, t, restaurant.walkers.some(w=>w.stage==='order_chat'),
+        this.game.grill.some(Boolean), this.chefArms);
     }
 
     // 霓虹呼吸

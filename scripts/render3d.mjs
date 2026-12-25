@@ -44,7 +44,14 @@ try {
     return !!(s?.customerTemplate && s.chefModel && s.prepKitchen && s.frameRect);
   });
   for (const model of ['kitchen', 'chef', 'customer']) assert(assets.has('/models/' + model + '.glb'));
-  console.log('✓ 2D 模式按需加载，切换画质和 3D 后三个模型就绪');
+  assert(await page.evaluate(()=>{
+    const scene=window.__burgeria.game.scene3d;
+    const rig=scene.miso;
+    return rig?.eyes.length===2 && rig.head.visible && rig.tail.visible &&
+      scene.chefModel.getObjectByName('MisoHead')===rig.head &&
+      !scene.chefModel.getObjectByName('Head').visible;
+  }));
+  console.log('✓ 2D 模式按需加载，切换画质和 3D 后三个模型与米酥的动作节点就绪');
 
   await click('grill', 0);
   for (let side = 0; side < 2; side++) {
