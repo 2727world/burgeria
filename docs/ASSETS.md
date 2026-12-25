@@ -23,7 +23,7 @@
 | 文件 | `public/fonts/Baloo2-700-latin.woff2`、`public/fonts/Baloo2-800-latin.woff2` |
 | 来源 | Google Fonts（`fonts.googleapis.com` / `fonts.gstatic.com`），字体项目主页 <https://fonts.google.com/specimen/Baloo+2> |
 | 作者 | Ek Type |
-| 许可 | SIL Open Font License 1.1（OFL-1.1），允许免费用于商业项目、可再分发，不可单独售卖字体文件本身 |
+| 许可 | [SIL Open Font License 1.1](../public/fonts/OFL.txt)，允许免费用于商业项目、可再分发，不可单独售卖字体文件本身 |
 | 体积 | 700 字重 19 KB，800 字重 18 KB（只取拉丁子集，未包含 CJK） |
 
 字体在 `public/css/app.css` 里通过 `@font-face` 声明，并在 `public/js/main.js` 启动时调用 `document.fonts.load()` 预热，保证 Canvas 里也能用上。
@@ -33,10 +33,10 @@
 | 项 | 内容 |
 | --- | --- |
 | 用途 | 3D 模式（`public/js/scene3d.js`）里的场景图、正交相机、材质与光照；2D 模式完全不依赖它 |
-| 文件 | `public/vendor/three.module.js`（r170 的压缩构建，约 676 KB）；npm 侧同时声明了 `three@0.170.0` 依赖 |
+| 文件 | `public/vendor/three.module.js`（r170 压缩构建，约 676 KB），GLTFLoader 和 BufferGeometryUtils 使用相对路径引用它 |
 | 来源 | <https://github.com/mrdoob/three.js> |
 | 作者 | three.js authors（mrdoob 及贡献者） |
-| 许可 | MIT License，允许商用、修改、再分发，保留版权声明即可 |
+| 许可 | [MIT License](../public/vendor/THREE-LICENSE.txt)，允许商用、修改、再分发，保留版权声明即可 |
 | 加载方式 | `game.js` 按需导入 `scene3d.js`，由场景模块加载 three.js 与 GLTFLoader |
 
 ## 音效与字体回退

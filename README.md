@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | ![三课选择](docs/screenshots/lessons.jpg) | ![限时叠堡](docs/screenshots/rush.jpg) | <img alt="竖屏厨房" src="docs/screenshots/portrait.jpg" width="170"> |
 
-**运行本版**　使用 Node.js 22.13 或更新版本，执行 `npm ci` 和 `npm start`，打开 [本地游戏](http://localhost:5173)。Windows 也可运行仓库中的 `start.bat`。联机时让两个浏览器连接同一个服务。
+**运行本版**　使用 Node.js 22.13 或更新版本，执行 `npm ci --omit=dev` 和 `npm start`，打开 [本地游戏](http://localhost:5173)。Windows 也可运行仓库中的 `start.bat`。联机时让两个浏览器连接同一个服务。
 
 ### 营业实景
 
@@ -80,7 +80,7 @@
 建议使用 **Node.js 22.13 或更新的长期支持版**。默认数据库使用内置的 `node:sqlite`。Node.js 22.5 到 22.12 需要通过 `node --experimental-sqlite server/index.js` 启动。
 
 ```bash
-npm install
+npm ci --omit=dev
 npm start
 # 打开 http://localhost:5173
 ```
@@ -629,7 +629,7 @@ voyage_scores(route, player, score, stars, PRIMARY KEY(route, player))
 
 ## 七、测试
 
-首次运行浏览器测试前执行 `npx playwright install chromium`。建议单独指定 `BURGERIA_DB_PATH`，以免测试记录混入真实战绩。
+默认运行时仅安装 WebSocket 依赖，three.js 与模型随网页分发。运行浏览器测试需要先执行 `npm ci` 安装开发依赖，再执行 `npx playwright install chromium`。建议单独指定 `BURGERIA_DB_PATH`，以免测试记录混入真实战绩。
 
 ```bash
 npm run check             # 语法检查：server + public/js 全部文件过一遍 node --check

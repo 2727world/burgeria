@@ -19,11 +19,15 @@ echo      Burgeria 汉堡工坊  正在启动
 echo   ==========================================
 echo.
 
-if not exist node_modules (
-  echo   首次运行，正在安装依赖，大约 30 秒...
+if not exist "node_modules\ws\package.json" (
+  echo   首次运行，正在安装联机组件...
   echo.
-  call npm install
-  echo.
+  call npm install --omit=dev --no-audit --no-fund
+  if errorlevel 1 (
+    echo   安装失败，请检查网络后重试。
+    pause
+    exit /b 1
+  )
 )
 
 rem 等服务器监听成功再开浏览器，避免看到空白错误页
