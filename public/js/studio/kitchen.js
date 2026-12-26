@@ -1,6 +1,7 @@
 /** One continuous 3D counter. The press, pass, prep bins and plate share
  * physical lighting, while the timer and input overlay stays pin sharp. */
 import {T,TAU,angle,depth,zAt,group,at,ball,block,drum,ring,batch,texture,face,contact,lightRoom} from './kit.js';
+import { makeSteam,syncSteam } from './steam.js';
 import { makeSides,syncSides } from './sides.js';
 import { ingredient, layerH } from './food.js';
 
@@ -132,7 +133,9 @@ function range(scene) {
     const glow=ring(anchor,'#ff7438',0,1,0,54,2.4);
     glow.material=new T.MeshBasicMaterial({color:'#ff8032'});
     const spatula=pressTool(anchor);
-    slots.push({pivot,burger,spatula,glow});
+    led.material=new T.MeshBasicMaterial({color:'#d78433'});
+    const steam=makeSteam(anchor,9,18,6,110,64);
+    slots.push({pivot,burger,spatula,glow,led,steam});
   }
   batch(fixed);
   return slots;
@@ -208,7 +211,8 @@ export function makeKitchen(scene,shadows) {
     burger.scale.setScalar(.343);burger.rotation.y=-.45;
     return burger;
   });
-  return {slots,body,lid,baseGroup,shelf,warmers,sun,sides:makeSides(scene),menu:'',bins:[]};
+  const steam=makeSteam(baseGroup,0,0,28,183,59);
+  return {slots,body,lid,baseGroup,shelf,warmers,steam,sun,sides:makeSides(scene),menu:'',bins:[]};
 }
 
 function refreshBins(k,g) {
@@ -237,7 +241,9 @@ function syncLayers(k,g) {
   const scale=stackScale(stack);
   k.baseGroup.scale.setScalar(scale);
   k.baseGroup.rotation.set(turn+.065,(k.spin || 0)+.13*Math.sin(g.elapsed*.81),0);
-  let y=0;
+  // The burger opens just above a reserved slot. Translate the patty along
+  // the plate and let the toppings settle on it, even during fast doubles.
+  let y=0, upper=0;
   for (let i=0;i<n;i++) {
     const l=i===0 ? {type:'bun_bottom'} : i>stack.length ? live : stack[i-1];
     const key=l.type+':'+Math.round((l.coverage??1)*18);
@@ -247,22 +253,31 @@ function syncLayers(k,g) {
       o=ingredient(k.body,l.type,l.coverage);
       o.userData.key=key;
     }
-    const t=clamp((g.elapsed-(l.placedAt??-1))/.32);
-    const rise=(1-t)*(1-t);
-    o.position.set((l.offset||0)*42, y + rise*36 - (i===0?5:0), 0);
+    const age=g.elapsed-(l.placedAt??-1);
+    const slide=l.slidIn && age<.42;
+    const t=clamp(age/(slide?.42:.32));
+    const rise=(1-t)**2;
+    const entry=slide ? 1 - T.MathUtils.smoothstep(t,.12,.72) : 0;
+    o.position.set((l.offset||0)*42-54*entry,
+      y + upper + (slide?0:rise*36) - (i===0?5:0), 21*entry);
     o.scale.set(1+.06*Math.sin(t*Math.PI),i===0?1.24:1-.15*Math.sin(t*Math.PI),1);
     o.rotation.y=(i%2?.07:-.1)+rise*.45;
-    o.rotation.z=rise*.23;
+    o.rotation.z=slide ? -.045*entry : rise*.23;
+    if (slide) upper += 12*Math.sin(t*Math.PI) - layerH[l.type]*(1-T.MathUtils.smoothstep(t,0,.26));
     y+=layerH[l.type];
   }
   while(k.body.children.length>n) k.body.remove(k.body.children.at(-1));
   k.lid.visible=g.plan.complete;
   if(k.lid.visible) {
     const last=Math.max(-1,...stack.map(l=>l.placedAt??-1));
-    const t=clamp((g.elapsed-last)/.38);
-    k.lid.position.y=y+43*(1-t)**2;
+    const t=clamp((g.elapsed-last-.075)/.38);
+    k.lid.position.y=y+Math.max(0,upper)+43*(1-t)**2;
     k.lid.rotation.z=.11*(1-t);
   }
+  const heat=g.heat;
+  k.steam.position.y=y+(k.lid.visible?42:3);
+  const plume=heat.active && stack.some(l=>l.type==='patty') ? clamp(heat.left/4) : 0;
+  syncSteam(k.steam,g.elapsed,plume*.82);
 }
 
 export function syncKitchen(k,g) {
@@ -282,7 +297,11 @@ export function syncKitchen(k,g) {
     const press=g.pressing(i);
     s.pivot.visible=s.glow.visible=!!p;
     s.spatula.visible=press;
-    if(!p) continue;
+    if(!p) {
+      s.led.material.color.set('#d78433');
+      s.steam.visible=false;
+      continue;
+    }
     const v=p.flipped?p.b:p.a;
     const cook=p.flipped?p.a:Math.max(.03,p.a*.95);
     const f=clamp((t-(p.flippedAt??-1))/.42);
@@ -291,7 +310,10 @@ export function syncKitchen(k,g) {
     // At the halfway point the two-sided patty swaps its visible grill marks.
     s.pivot.rotation.x=f<.5 ? f*Math.PI : (f-1)*Math.PI;
     s.pivot.scale.y=press?.63:1;
+    const burn=clamp((Math.max(p.a,p.b)-1.06)*2.7);
+    syncSteam(s.steam,t+i*7.27,.13+.51*clamp(v*1.4)+(press?.38:0)+burn*.36,burn);
     s.glow.material.color.set(v>1.03?'#fd452c':v>=.82?'#45f89d':'#ff872f').multiplyScalar(1+.33*Math.sin(t*10));
+    s.led.material.color.copy(s.glow.material.color);
     s.burger.material.color.setRGB(2.3-.96*clamp(cook),2.5-1.2*clamp(cook),4.6-3.5*clamp(cook));
     if (cook>1) s.burger.material.color.multiplyScalar(Math.max(.16,1-(cook-1)*1.52));
     s.spatula.position.set(0,12+Math.sin(t*13),0);

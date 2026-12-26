@@ -55,7 +55,7 @@ export function feedback(c,g) {
     }
   }
   const r=g.receipt;
-  if(!r || g.serving || g.time-r.t>1.86) return;
+  if(!r || g.serving || g.view!=='lobby' || g.time-r.t>1.86) return;
   const a=(g.time-r.t)/1.86;
   const w=phone?320:395;
   c.save();

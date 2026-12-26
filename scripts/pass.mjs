@@ -37,7 +37,13 @@ async function run() {
   assert.deepEqual(stamp.slice(5),[1,before-5,5]);
   await key('e');await key('t');
   assert(await read(()=>{const g=window.__burgeria.game;return g.selected===1 && !g.stack.length && g.tray.length===1;}));
-  for(const type of ['sauce','bacon','tomato'])await tap('shelf:'+type);
+  // With the 3D camera a visible strip of bun lies above its centerline.
+  const y=await read(()=>{const g=window.__burgeria.game;return g.is3d()?616:g.assemblyZone().top-27;});
+  await page.mouse.move(...await spot('shelf:sauce'));await page.mouse.down();
+  await page.mouse.move(413,y,{steps:10});await page.mouse.move(600,y,{steps:12});
+  await page.mouse.up();await advance(.15);
+  assert(await read(()=>window.__burgeria.game.stack[0]?.coverage>.91));
+  for(const type of ['bacon','tomato'])await tap('shelf:'+type);
   await key('q');
   // Cancelling mid-drag via pause must preserve the paid portion.
   await page.mouse.move(...await spot('tray',0));await page.mouse.down();
@@ -72,7 +78,10 @@ async function run() {
   for (let side=0;side<2;side++) {
     await page.mouse.move(...await spot('grill',2));await page.mouse.down();
     await advance(1.65);
-    if (side) await page.mouse.move(...await spot('center'),{steps:3});
+    if (side) {
+      await page.mouse.move(...await spot('center'),{steps:3});
+      assert(await read(()=>{const g=window.__burgeria.game;return !g.grill[2] && g.drag?.mode==='cooked' && g.drag.moved;}));
+    }
     await page.mouse.up();await advance(.06);
   }
   assert(await read(()=>{

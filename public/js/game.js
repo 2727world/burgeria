@@ -610,7 +610,8 @@ export class Game {
       if (source === 'pointer' && lifted) this.grabCooked(p.id, true);
       return;
     }
-    this.press = { i, side: p.active, id: p.id, since: this.elapsed, source };
+    this.press = { i, side: p.active, id: p.id, since: this.elapsed, source,
+      x:this.pointer.x, y:this.pointer.y };
   }
 
   endPress(source) {
@@ -833,8 +834,10 @@ export class Game {
     const layer = { type, ...extra, serial: 1 + Math.max(0, ...stack.map(l => l.serial || 0)), placedAt: this.elapsed };
     const insert = type === 'patty' && plan.canAddPatty;
     // A patty fills the first reserved gap, even in the middle of a double.
-    if (insert) stack.splice(plan.insertedAt, 0, layer);
-    else stack.push(layer);
+    if (insert) {
+      layer.slidIn = plan.insertedAt < stack.length;
+      stack.splice(plan.insertedAt, 0, layer);
+    } else stack.push(layer);
     const after = planBurger(o,stack);
     const n = stack.length;
     if (this.mode === 'solo' && n > (o.chargedLayers || 0) && after.wrong < 0) {
@@ -914,8 +917,11 @@ export class Game {
     const d = this.drag;
     const z = this.assemblyZone();
     if (!z) return;
-    const inside = x > z.cx - z.halfW * 1.15 && x < z.cx + z.halfW * 1.15
-      && y > z.top - 20 && y < z.baseY + 14;
+    // The visible top of the 3D bun is an ellipse. Its back half extends
+    // above the projected center, especially on the empty lower bun.
+    const reach = this.is3d() ? z.halfW * .51 : Math.min(36,z.halfW*.4);
+    const inside = Math.abs(x-z.cx) <= z.halfW * 1.15 &&
+      y >= z.top - reach && y <= z.baseY + 18;
     if (!inside) return;
     if (d.minX === null) { d.minX = x; d.maxX = x; }
     d.minX = Math.min(d.minX, x);
@@ -1145,6 +1151,7 @@ export class Game {
     }
     const order = this.activeOrder;
     this.pointerCancel();
+    this.hintLife = 0;
     this.serving = { orderId: order.id, customerId: order.customerId };
     this.handoff = this.mode === 'solo' ? Math.max(0, 2 - (order.graceUsed || 0)) : 0;
     this.serveReturn = 0;
@@ -1707,7 +1714,7 @@ export class Game {
     if (this.sizzleTimer <= 0) {
       this.audio.setSizzle(cookingCount / GRILL_SLOTS + (this.press ? .5 : 0));
       this.sizzleTimer = 0.25;
-      if (cookingCount > 0) {
+      if (cookingCount > 0 && !this.is3d()) {
         this.grill.forEach((p, i) => {
           if (p && Math.random() < .6) this.addSmoke(i);
         });
@@ -1843,9 +1850,9 @@ export class Game {
 
   flashHint(str, silent = false) {
     this.hint = str;
-    this.hintLife = silent ? 2.2 : 0;
-    // silent：只画在画布上，不弹 DOM 小条（开局播报目标时用，免得和「第 N 天」的提示打架）
-    if (!silent) this.onToast?.(str);
+    const inline = this.running && !this.phone && !this.paused && !this.restaurant?.shopOpen;
+    this.hintLife = silent || inline ? 2.2 : 0;
+    if (!silent && !inline) this.onToast?.(str);
   }
 
   slotX(i) {
@@ -1897,7 +1904,8 @@ export class Game {
       this.drawDrag(ctx);
     }
     ctx.restore();
-    if (!this.receipt || this.time-this.receipt.t > 1.86) this.drawHint(ctx);
+    if (this.view==='lobby' && !this.serving && !this.restaurant.shopOpen &&
+        (!this.receipt || this.time-this.receipt.t > 1.86)) this.drawHint(ctx);
     feedback(ctx,this);
     if (this.paused) this.drawPause(ctx);
   }
@@ -1998,7 +2006,7 @@ export class Game {
   drawDrag(ctx) {
     const d = this.drag;
     if (!d || (d.mode==='cooked' && !d.moved)) return;
-    // 拖到一半按 Tab 切到前厅：前厅不画这套提示，但手上还拿着（松手仍然落位）
+    // 切换工位时取消拖动，前厅不画落点环。
     if (this.view !== 'kitchen') return;
     const z = this.assemblyZone();
     const padY = z.top + 2;
@@ -2141,7 +2149,7 @@ export class Game {
     const x = VIEW.W / 2 - w / 2;
     const y = 78;
     roundRect(ctx, x, y, w, 40, 20);
-    ctx.fillStyle = 'rgba(220,60,50,0.85)';
+    ctx.fillStyle = '#40252bf2';
     ctx.fill();
     text(ctx, this.hint, VIEW.W / 2, y + 21, { size: 14, align: 'center', weight: 700 });
     ctx.restore();
@@ -2186,6 +2194,18 @@ export class Game {
     }
     this.pointer.x = x;
     this.pointer.y = y;
+    // After pressing the second side, lift as soon as the player pulls away.
+    // They can see the patty and compatible tickets before letting go.
+    const hold=this.press;
+    if (hold?.source==='pointer' && hold.side===1 && !this.paused &&
+        Math.hypot(x-hold.x,y-hold.y)>26) {
+      const p=this.grill[hold.i];
+      if (p?.id===hold.id && p.b>=GREEN) {
+        this.clickGrillSlot(hold.i);
+        this.grabCooked(hold.id,true);
+        if(this.drag) this.drag.moved=true;
+      }
+    }
     const d = this.drag;
     if (!d) return;
     d.x = x;

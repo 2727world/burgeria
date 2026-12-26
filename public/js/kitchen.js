@@ -28,11 +28,16 @@ export function gauge(c,x,y,w,ratio,lo = .82,hi = 1.03) {
 function grill(c,g,L,step) {
   const p = L.plate;
   const model = g.is3d();
+  const r = g.receipt;
+  const notice = r && g.time-r.t<1.86 ? r.name+' · '+r.review+'　'+r.score+' 分　+¥'+r.pay :
+    g.hintLife>0 ? g.hint : '';
   if (!model) {
-    panelTop(c,L.grill,'铁板烤台',g.effect.autoFlip?'厨师正在帮你照看烤台':'轻点慢煎  ·  按住压煎  ·  绿区松手');
+    panelTop(c,L.grill,'铁板烤台',notice || (g.effect.autoFlip?'厨师正在帮你照看烤台':'轻点慢煎  ·  按住压煎  ·  绿区松手'));
     box(c,p.x-2,p.y-1,p.w+4,p.h+4,'#92644d',15);
   } else {
-    tag(c,'铁板烤台    /    长按加速，绿区松手',p.x+104,77,335,light,'#44212af5',15,31);
+    const line=notice || (g.effect.autoFlip?'铁板烤台    /    厨师正在帮你照看烤台':'铁板烤台    /    长按加速，绿区松手');
+    const width=Math.min(p.w,Math.max(335,line.length*15+26));
+    tag(c,line,p.x+(p.w-width)/2,77,width,light,'#44212af5',Math.min(15,(width-20)/line.length),31);
   }
   c.save(); roundRect(c,p.x,p.y+2,p.w,p.h-2,13); c.clip();
   if (!model) {

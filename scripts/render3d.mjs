@@ -43,7 +43,7 @@ try {
     const s = window.__burgeria.game.scene3d;
     return !!(s?.station?.shelf && s.miso?.head && s.renderer.info.render.frame>0);
   });
-  for (const model of ['kit', 'food', 'people', 'room', 'kitchen']) assert(assets.has('/js/studio/' + model + '.js'));
+  for (const model of ['kit','food','people','room','kitchen','sides','steam']) assert(assets.has('/js/studio/' + model + '.js'));
   assert(![...assets].some(p=>p.endsWith('.glb')));
   assert(await page.evaluate(()=>{
     const s=window.__burgeria.game.scene3d;
@@ -55,6 +55,11 @@ try {
   console.log('✓ 手绘按需切到三维，真实相机、程序化角色、厨台与七种配料就绪');
 
   await click('grill', 0);
+  await page.waitForFunction(()=>window.__burgeria.game.scene3d.station.slots[0].steam.visible);
+  assert(await page.evaluate(()=>{
+    const s=window.__burgeria.game.scene3d.station;
+    return !s.slots[1].steam.visible && s.slots[0].steam.material.uniforms.heat.value>0;
+  }));
   for (let side = 0; side < 2; side++) {
     // Lesson one holds a cooked side at the ideal temperature.
     await page.evaluate(() => {
