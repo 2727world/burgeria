@@ -1,14 +1,15 @@
 # 外部素材与许可
 
-本版配图由手绘 SVG、Canvas2D 路径与 three.js 场景构成。网页使用仓库内的字体、模型和矢量图，介绍页下的 JPEG 是游戏截图。
+本版配图由手绘 SVG、Canvas2D 路径与 three.js 场景构成。网页使用仓库内的字体、程序化建模代码和矢量图，介绍页下的 JPEG 是游戏截图。
 
 | 资源 | 文件 |
 | --- | --- |
 | 海湾背景、猫店长米酥、招牌套餐与交互图标 | `public/art/bay.svg`、`miso.svg`、`special.svg`、`icons.svg` |
 | 汉堡分层、配料和角色 | `public/js/ink.js`、`plating.js`、`guests.js` |
 | 前厅与厨房 | `diner.js`、`counter.js`、`kitchen.js`、`decor.js` |
-| 厨师、顾客、后厨 GLB | `public/models/`，对应的 Blender 脚本见 `tools/blender/` |
-| 三维猫店长、服装、尾巴和招手动作 | `public/js/miso3d.js`，复用厨师 GLB 的肩臂节点 |
+| 三维米酥、顾客、餐厅、厨台与配料 | [studio](../public/js/studio/) 中的原创建模和运动代码。通过 three.js 基元、程序化曲面、顶点色与局部画布纹理生成 |
+| 打烊设备图标 | [tools.svg](../public/art/tools.svg) 中的烤台、保温灯与秘制酱料 |
+| 历史模型与脚本 | `public/models/`、`tools/blender/`、`public/js/miso3d.js` 保留旧版工艺，现行营业不再请求 GLB |
 | 海图、五座岛屿和章鱼 | `public/js/chart.js`、`islands.js`，Canvas2D 路径 |
 | 猫咪快艇、涂装、道具与顾客码头 | `public/js/speedboat.js`、`seascape.js` |
 | 水面、厨房后处理与三维材质 | `public/js/sea.js`、`gl.js`、`scene3d.js` |

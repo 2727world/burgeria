@@ -6,7 +6,7 @@
 
 | 验收项目 | 现场可观察的结果 | 核心实现 |
 | --- | --- | --- |
-| 着色器、完整可交互游戏 | 方向键改变船尾波纹，暂停时切换手绘与 WebGL 2。接单、料理、端餐、打烊、升级和继续营业形成完整循环 | [海水 GLSL](../public/js/sea.js) · [厨房后处理](../public/js/gl.js) · [游戏逻辑](../public/js/game.js) · [三维场景](../public/js/scene3d.js) |
+| 着色器、完整可交互游戏 | 压煎时热汽随火候变化，前厅窗外有动态海面反光。方向键控制船尾波纹。接单、料理、端餐、打烊、升级和继续营业形成完整循环 | [烤台蒸汽](../public/js/studio/steam.js) · [海水 GLSL](../public/js/sea.js) · [厨房后处理](../public/js/gl.js) · [游戏逻辑](../public/js/game.js) · [三维场景](../public/js/scene3d.js) |
 | Git 版本管理 | 查看真实提交总数、日期和每次修改的文件。对比一次功能演进及其测试 | [提交记录](https://github.com/2727world/burgeria/commits/master/) · [CI 配置](../.github/workflows/ci.yml) |
 | 数据库与后端 | Node.js 在服务器重放换道输入。快送通关后，读出该关最高分和星章。重启服务后纪录仍在同一数据库 | [HTTP 接口](../server/index.js) · [数据访问](../server/db.js) · [SQL](../server/sql.js) · [MySQL 驱动](../server/drivers/mysql.js) |
 | WebSocket 联机对战 | 用六位房间码开一场双人快送，两艘船同图比赛，双方先后收到方向、比分与最终胜负 | [服务器模拟](../server/regatta.js) · [浏览器同步](../public/js/regatta.js) · [厨房对战与观战](../server/rooms.js) |
@@ -36,14 +36,16 @@
 
 ### 3. 展示厨房与三维交互
 
-- 「练习厨房」第一课可直接进厨房。点空烤位放肉饼，在绿色区翻面，第二面达到绿色后起锅。点保温盘里熟饼，再按小票顺序加料。按空格端餐，到前厅点对应客人。
-- 横屏打开 3D，观察三维厨师米酥的表情、烤台上翻转的肉饼和逐层增高的汉堡。3D 与手绘共用订单，切换后可以接着做。顾客堂食时会抬手进餐，离座后留下要收拾的餐具。
-- 「开始营业」中用绿区翻面、起锅和正确加料积攒火力。满后按 `F` 或点火焰，7.5 秒内煎炸加快并在成熟区保温，屏幕边缘出现橙金色流光。第二张小票是限时金牌单，倒计时内配方全对且至少 85 分可多赚 16 元。
-- 经营面板能进货和招聘，打烊时结算库存、工资和房租。退出营业后从主菜单继续，验证存档。练习、叠堡、快送和联机不会覆盖店铺进度。
+1. 横屏进入「开始营业」，点右上角 **3D**，左右拖动空地。观察顾客、米酥、收银台与远处海湾的相对位置，松开后回正。交付时客人头顶的热区随相机投影同步移动。
+2. 接第一单，按住烤位，看到绿色就松手。第二面慢煎期间把芝士、生菜拖到盘子中央。再按住肉饼加速，进入绿区后直接拖到装配盘。演示旋转汉堡、撤销再夹入和按空格端餐。交给客人后看趁热奖励。
+3. 第二单是限时金牌薯条套餐。试试同时下肉和薯条，抹酱后预铺培根与番茄。积满火力按 `F`，观察屏幕边缘流光、烤台热汽和 7.5 秒保温。第三张小票出现后，可把第二片熟饼拖到那张小票，不用先切单。
+4. 第四单用两个烤位做双层套餐。观察窗外夕照与收银机累计营业额。打烊后比较购买前后现金，选择设备并继续第二天。第二天部分客人的偏好会改变评分权重。
+5. 若只演示模型，可用本地 [三维预览](http://localhost:5173/preview3d.html) 切换装修和日落。要展示真实操作、库存与保存，请用主页营业。
 
-| 火力、金牌倒计时 | 三维前厅 |
+| 拖给另一张小票 | 双层汉堡与打烊结算 |
 | --- | --- |
-| ![火力](screenshots/heat.jpg) | ![三维餐厅](screenshots/lobby3d.jpg) |
+| ![跨单](screenshots/cross.jpg) | ![装配](screenshots/double.jpg) |
+| ![三维餐厅](screenshots/lobby3d.jpg) | ![设备与预算](screenshots/dayend.jpg) |
 
 ### 4. 展示数据库和 Git
 
@@ -77,6 +79,9 @@ $env:BURGERIA_DB_PATH = "$PWD\data\course-demo.db"
 npm run check
 npm run test:voyage
 npm run test:sea
+npm run test:service
+npm run test:line
+npm run test:pass
 npm run test:flame
 npm run test:3d
 npm run test:duel
