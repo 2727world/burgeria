@@ -57,6 +57,9 @@ jobs:
       - name: 语法检查
         run: npm run check
 
+      - name: 备餐、压煎与趁热交付
+        run: npm run test:service
+
       - name: 经营逻辑回归（纯 Node）
         run: npm run test:business
 
