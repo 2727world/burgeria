@@ -18,6 +18,7 @@ function walk(dir) {
 
 walk('server');
 walk('public/js');
+walk('scripts');
 
 let bad = 0;
 for (const file of targets) {
