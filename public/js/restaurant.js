@@ -657,7 +657,7 @@ export class Restaurant {
     box(ctx,265,91,440,70,colors.paper,15,colors.ink,3);
     drawMiniBurger(ctx,order.recipe,314,146,67,Math.min(8,42/order.recipe.length));
     label(ctx,'端给 '+order.customer.name,365,114,19,colors.red);
-    label(ctx,'#'+(order.index+1)+'  ·  '+(order.takeaway?'外带窗口':'堂食')+'  ·  点客人交付',365,141,14);
+    label(ctx,'#'+(order.index+1)+'  ·  '+(order.takeaway?'外带窗口':'堂食')+'  ·  点客人或按空格',365,141,14);
     keycap(ctx,this.game,'r:cancelServe','放回去',601,104,89,41);
   }
 

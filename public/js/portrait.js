@@ -2,6 +2,7 @@
  * Portrait controls. Layout is measured in 420 units across. Hit IDs, orders,
  * timers and scoring are shared with the landscape game, including mid-drag.
  */
+import { pressure } from './feedback.js';
 import { colors, label, keycap, box, tag, meter, chefArt, drawStrip, fireButton } from './counter.js';
 import { drawCustomer, drawIcon, drawPatty, drawMiniBurger } from './art.js';
 import { drawStack, drawFries, drawCup, gauge } from './kitchen.js';
@@ -86,11 +87,15 @@ function cook(c,g,step) {
     box(c,x,y,94,107,'#412d32',13,focus?gold:ink,focus?4:2);
     if (p) {
       drawPatty(c,x+47,y+39,34,{cook:p.flipped?(p.a+value)/2:value,flipped:p.flipped});
-      label(c,(p.flipped?'第二面':'第一面')+(ready?(p.flipped?' 起锅':' 翻面'):''),x+47,y+73,14,value>1.03?'#ff987d':ready?mint:light,'center');
+      const held = g.pressing(i);
+      if(held) pressure(c,x+47,y+40,.64,g.time);
+      const verb=p.flipped?'起锅':'翻面';
+      const status=held ? ready?'松手'+verb:'压煎中' : (p.flipped?'第二面':'第一面')+(ready?' '+verb:'');
+      label(c,status,x+47,y+73,14,value>1.03?'#ff987d':ready?mint:light,'center');
       gauge(c,x+9,y+87,76,value);
     } else {
       drawIcon(c,'raw',x+47,y+39,56);
-      label(c,'+ 生肉饼',x+47,y+83,15,focus?gold:light,'center');
+      label(c,focus?'按住压煎':'+ 生肉饼',x+47,y+83,15,focus?gold:light,'center');
     }
     g.hits.push(rect);
   });
@@ -126,7 +131,7 @@ function prep(c,g,step) {
     const count=g.activeOrder?.recipe.length-2 || 0;
     label(c,'装配台',27,372,15);
     label(c,g.stack.length+' / '+count,240,372,14,soft,'right');
-    meter(c,96,366,103,9,Math.max(0,g.firstMismatch())/(count||1),teal);
+    meter(c,96,366,103,9,g.plan.filled/(count||1),teal);
     if (top>673 && chefArt.naturalWidth) c.drawImage(chefArt,297,top-144,90,78);
   }
   if (!g.stack.length && !g.drag) {
@@ -134,7 +139,9 @@ function prep(c,g,step) {
     label(c,'▼',137,z.baseY-53+Math.sin(g.time*4)*3,20,red,'center');
   }
   box(c,271,350,139,top-358,paper,13,ink,2);
-  label(c,'保温盘',340,369,15,ink,'center');
+  const heat=g.heat;
+  const timing=g.mode==='solo' && heat.active;
+  label(c,timing ? heat.left>0?'趁热 '+heat.left.toFixed(1)+'s':'已放凉' : g.plan.staged ? '已留肉饼位' : '保温盘',340,369,15,timing?red:ink,'center');
   const slotH=Math.min(71,(top-441)/2);
   for(let i=0;i<4;i++) {
     const patty=g.tray[i],x=279+64*(i%2),y=383+Math.floor(i/2)*(slotH+4);
@@ -173,7 +180,7 @@ function prep(c,g,step) {
   label(c,hint,20,y+43,g.mode==='solo'?Math.min(12,183/hint.length):12,ink);
   if(g.mode==='solo') fireButton(c,g,212,y+8,76,42);
   const ready=!g.serveBlock();
-  keycap(c,g,'serve',ready && step.id!=='serve'?'提前出餐':'出餐',294,y+8,108,42,ready?'primary':'quiet',17);
+  keycap(c,g,'serve',ready?'出餐 ▶':'出餐',294,y+8,108,42,ready?'primary':'quiet',17);
 }
 
 function shop(c,g) {

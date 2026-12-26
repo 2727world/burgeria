@@ -1,4 +1,5 @@
 /** Kitchen stations share the same hit rectangles as their illustrated controls. */
+import { pressure } from './feedback.js';
 import { roundRect } from './art.js';
 import { drawIcon, drawLayer, drawPatty, drawPlate } from './plating.js';
 import { DRINKS, DRINK_IDS } from './shared/business.js';
@@ -26,7 +27,7 @@ export function gauge(c,x,y,w,ratio,lo = .82,hi = 1.03) {
 
 function grill(c,g,L,step) {
   const p = L.plate;
-  panelTop(c,L.grill,'铁板烤台',g.effect.autoFlip?'厨师正在帮你照看烤台':'点一下翻面  ·  再点起锅');
+  panelTop(c,L.grill,'铁板烤台',g.effect.autoFlip?'厨师正在帮你照看烤台':'轻点慢煎  ·  按住压煎  ·  绿区松手');
   box(c,p.x-2,p.y-1,p.w+4,p.h+4,'#92644d',15);
   c.save(); roundRect(c,p.x,p.y+2,p.w,p.h-2,13); c.clip();
   const model = g.is3d();
@@ -44,6 +45,7 @@ function grill(c,g,L,step) {
     const rect = {id:'grill',index:i,x:x-59,y:p.y+12,w:118,h:p.h-22};
     const hot = step.id === 'grill' && step.index === i;
     const progress = patty ? patty.flipped ? patty.b : patty.a : 0;
+    const held = g.pressing(i);
     const ready = progress >= .82;
     const late = progress > 1.03;
     const tone = late ? '#ff8f78' : ready ? '#70ffba' : '#ffe4af';
@@ -56,7 +58,12 @@ function grill(c,g,L,step) {
           glow.addColorStop(0,'#ff763384'); glow.addColorStop(1,'#ff6d3100');
           box(c,x-61,y-61,122,122,glow,60);
         }
-        drawPatty(c,x,y-4,50,{cook:patty.flipped ? (patty.a+progress)/2 : progress,flipped:patty.flipped});
+        const flip = Math.sin(Math.PI*Math.min(1,(g.elapsed-(patty.flippedAt??-1))/.4));
+        c.save(); c.translate(x,y-4-18*flip);
+        c.scale(1+flip*.07,held?.82:1-flip*.88);
+        drawPatty(c,0,0,50,{cook:patty.flipped ? (patty.a+progress)/2 : progress,flipped:patty.flipped});
+        c.restore();
+        if (held) pressure(c,x,y,1,g.time);
       } else {
         c.save(); c.setLineDash([6,5]); c.beginPath();
         c.ellipse(x,y-1,44,35,0,0,Math.PI*2); c.strokeStyle=hot?'#ffde73':'#eed5b165'; c.lineWidth=2; c.stroke(); c.restore();
@@ -66,23 +73,23 @@ function grill(c,g,L,step) {
       box(c,x-55,p.y+159,110,patty?36:26,'#322029ce',9);
     }
     if (!patty) {
-      label(c,'烤位 0'+(i+1),x,p.y+35,14,'#ffe4c6','center');
+      label(c,'烤位 '+(i+1)+' · '+['J','K','L','；'][i],x,p.y+35,14,'#ffe4c6','center');
       label(c,'+',x,y-1,38,hot?'#ffda5a':light,'center');
-      label(c,'放肉饼',x,p.y+174,14,hot?'#ffda5a':'#ffdfbd','center');
+      label(c,hot?'按住压煎':'放肉饼',x,p.y+174,14,hot?'#ffda5a':'#ffdfbd','center');
     } else {
       label(c,patty.flipped?'第二面':'第一面',x,p.y+35,14,light,'center');
       const verb = patty.flipped ? '起锅' : '翻面';
-      label(c,late ? '过火 · '+verb : ready ? '现在'+verb : '煎制中',x,p.y+167,15,tone,'center');
+      label(c,late ? '过火 · '+verb : ready ? (held?'松手':'现在')+verb : held?'压煎中':'慢煎 · 可长按',x,p.y+167,14,tone,'center');
       gauge(c,x-46,p.y+181,92,progress);
     }
-    ring(c,g,rect,hot || ready,13);
+    ring(c,g,rect,hot || ready || held,13);
   });
   c.restore();
 }
 
 function tray(c,g,p,step) {
   panelTop(c,p,'保温盘');
-  label(c,'点熟肉饼加料',p.x+16,p.y+55,12,soft);
+  label(c,'点熟饼 · T 取首片',p.x+16,p.y+55,12,soft);
   for (let i=0;i<4;i++) {
     const x = p.x+117+i*111, y=p.y+10;
     const item = g.tray[i];
@@ -91,7 +98,10 @@ function tray(c,g,p,step) {
     if (item) {
       g.hits.push(rect);
       drawPatty(c,x+30,y+29,25,{cook:item.cook ?? .92});
-      label(c,Math.round(item.quality*100)+'%',x+76,y+31,13,ink,'center');
+      const heat = g.mode === 'solo' && Number.isFinite(item.cookedAt)
+        ? Math.max(0, g.heat.window - (g.passClock-item.cookedAt)) : null;
+      label(c,Math.round(item.quality*100)+'%',x+76,y+(heat===null?31:22),13,ink,'center');
+      if (heat!==null) label(c,heat>0 ? '热 '+Math.ceil(heat)+'s' : '已放凉',x+76,y+40,12,heat>0?red:soft,'center');
       ring(c,g,rect,step.id==='tray' && step.index===i);
     } else {
       box(c,x+11,y+10,80,39,'#ffecc9',9);
@@ -165,13 +175,14 @@ function drinks(c,g,p,step) {
 
 export function drawStack(c,g,x,base,width,step) {
   const stack=g.stack;
-  const need=g.activeOrder && stackOf(g.activeOrder.recipe);
-  const lid = need && g.firstMismatch()===need.length && stack.length===need.length;
+  const lid = g.plan.complete;
   drawPlate(c,x,base+6,width*1.24);
   drawLayer(c,'bun_bottom',x,base,width,step);
   stack.forEach((layer,i)=>{
     const dx = (layer.offset||0)*width*.28;
-    drawLayer(c,layer.type,x+dx,base-(i+1)*step,width,step,layer);
+    const t = Math.min(1,(g.elapsed - (layer.placedAt ?? -1))/.24);
+    const fall = (1-t)*(1-t);
+    drawLayer(c,layer.type,x+dx,base-(i+1)*step-31*fall,width*(1+.035*Math.sin(t*Math.PI)),step,layer);
   });
   if (lid) drawLayer(c,'bun_top',x,base-(stack.length+1)*step,width,Math.min(61,step*2.65));
 }
@@ -204,18 +215,22 @@ function assembly(c,g,L,step) {
   c.restore();
   const x=p.x+320,y=p.y+15,w=p.w-334;
   const layers = o ? stackOf(o.recipe) : [];
-  const progress = Math.max(0,Math.min(g.firstMismatch(),layers.length));
-  const wrong = progress < g.stack.length;
+  const plan = g.plan;
+  const progress = plan.filled;
+  const wrong = plan.wrong >= 0;
+  const heat = g.heat;
+  const timing = g.mode === 'solo' && heat.active;
   box(c,x,y,w,158,'#fff9e5',12,'#cc8947',1.6);
-  label(c,wrong?'配料有误':'装配进度',x+14,y+24,16,wrong?red:ink);
+  label(c,wrong?'配料有误':plan.staged?'已留肉饼位':'装配进度',x+14,y+24,16,wrong?red:ink);
   label(c,progress+' / '+layers.length,x+w-14,y+24,15,soft,'right');
   meter(c,x+14,y+41,w-28,9,progress/(layers.length||1),wrong?pop:teal);
-  label(c,'落位准度',x+14,y+76,14,soft);
-  label(c,g.stack.length ? Math.round(g.stackAlign*100)+'%' : '—',x+w-14,y+76,16,teal,'right');
-  const next=layers[progress];
+  label(c,timing?'趁热小费':'落位准度',x+14,y+76,14,soft);
+  label(c,timing ? heat.left>0 ? heat.left.toFixed(1)+' 秒' : '已放凉' : g.stack.length ? Math.round(g.stackAlign*100)+'%' : '—',x+w-14,y+76,16,timing?red:teal,'right');
+  const advance = !wrong && !g.tray.length && plan.next === plan.missing && plan.prep >= 0 && g.grill.some(Boolean);
+  const next=layers[wrong ? plan.wrong : advance ? plan.prep : plan.next];
   if (next) {
     drawIcon(c,next,x+38,y+121,45);
-    label(c,'下一层',x+73,y+109,12,soft);
+    label(c,wrong?'应为':advance?'先铺配料':'下一层',x+73,y+109,12,soft);
     label(c,LAYERS[next].name,x+73,y+131,17,ink);
   } else {
     tag(c,wrong?'多放了一层':o?'汉堡完成 ✓':'等待小票',x+14,y+103,w-28,o&&!wrong?teal:soft,o&&!wrong?mint:'#f8e1bf',16,39);
@@ -279,8 +294,7 @@ function side(c,g,L,step) {
   }
   const b=L.serveBtn;
   const ready=!g.serveBlock();
-  const done=ready && step.id==='serve';
-  keycap(c,g,'serve',done?'端去前厅   →':ready?'提前出餐  ·  会扣分':'出餐   SPACE',b.x,b.y,b.w,b.h,done?'primary':ready?'gold':'quiet',21);
+  keycap(c,g,'serve',ready?'端去前厅  →  SPACE':'出餐   SPACE',b.x,b.y,b.w,b.h,ready?'primary':'quiet',21);
 }
 
 export function drawKitchen(c,g,L) {

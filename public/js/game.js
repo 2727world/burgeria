@@ -8,13 +8,14 @@ import { stackOf, lcsLength, SHELF, unlockedShelf, mulberry32 } from './shared/r
 import {
   INGREDIENTS, DRINKS, DRINK_IDS, starterStock, infiniteStock, stockOf, freshnessOf,
   takeStock, ageInventory, inventoryValue, orderIngredients, staffEffects as computeStaff,
-  dailyWages, dayCosts, rentOf, addStock, ingredientOfLayer,
+  dailyWages, dayCosts, rentOf, addStock,
 } from './shared/business.js';
 import { dayXp, gainXp, levelPerks, serveXp, titleOf, xpNeed } from './shared/progress.js';
 import { makeDayGoals, checkGoals, goalStats, goalPayout, assessBusiness, warnLevel } from './shared/goals.js';
 import { PALETTE, roundRect, text, drawIcon } from './art.js';
 import { drawHeader, drawTickets, drawCounterBase, box, label, colors } from './counter.js';
 import { drawPortrait, portraitZone } from './portrait.js';
+import { feedback } from './feedback.js';
 import { drawKitchen } from './kitchen.js';
 import { guide, LESSONS, trainingOrder } from './guidance.js';
 import { Restaurant } from './restaurant.js';
@@ -1803,6 +1804,7 @@ export class Game {
     if (this.phone) {
       drawCounterBase(ctx, this.phone);
       drawPortrait(ctx,this);
+      feedback(ctx,this);
       return;
     }
     const shakeAmp = this.fx.shake * 7;
@@ -1837,7 +1839,8 @@ export class Game {
       this.drawDrag(ctx);
     }
     ctx.restore();
-    this.drawHint(ctx);
+    if (!this.receipt || this.time-this.receipt.t > 1.86) this.drawHint(ctx);
+    feedback(ctx,this);
     if (this.paused) this.drawPause(ctx);
   }
 

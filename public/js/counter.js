@@ -1,5 +1,6 @@
 import { roundRect, text, drawCustomer, drawIcon, drawMiniBurger } from './art.js';
 import { LAYERS, stackOf } from './shared/recipes.js';
+import { planBurger } from './shared/service.js';
 import { DRINKS } from './shared/business.js';
 import { LESSONS } from './guidance.js';
 import { paint } from './ink.js';
@@ -171,11 +172,12 @@ export function drawHeader(c, g) {
 
 export function drawStrip(c, order, g, x, y, width, height, active) {
   const types = stackOf(order.recipe);
-  const stack = g.stacks[order.id] || [];
+  const plan = planBurger(order,g.stacks[order.id]);
+  const stack = plan.slots;
   const cols = types.length > 7 && height >= 77 ? Math.ceil(types.length/2) : types.length;
   const rows = Math.ceil(types.length/cols);
   const size = Math.min(43,width / cols - 3, height / rows - 3);
-  const next = active ? g.firstMismatch() : -1;
+  const next = !active ? -1 : plan.wrong >= 0 ? plan.wrong : plan.missing === plan.next && !g.tray.length && g.grill.some(Boolean) && plan.prep >= 0 ? plan.prep : plan.next;
   types.forEach((type,i)=>{
     const left = x + (i%cols)*(size+3);
     const top = y + Math.floor(i/cols)*(size+3);
@@ -184,6 +186,9 @@ export function drawStrip(c, order, g, x, y, width, height, active) {
     const edge = done ? teal : wrong ? red : next === i ? '#c85d23' : '#eabd83';
     box(c,left,top,size,size,fill,8,edge,active && i===next ? 2.3 : 1);
     drawIcon(c,type,left+size/2,top+size/2,size*.8);
+    if (plan.staged && !stack[i] && type === 'patty' && size >= 24) {
+      tag(c,'留',left+size-13,top-2,15,light,'#c26020',10,15);
+    }
     if (stack[i] && size >= 24) {
       box(c,left+size-12,top-2,14,14,edge,7);
       label(c,done?'✓':'×',left+size-5,top+6,11,light,'center');
@@ -197,7 +202,7 @@ export function drawStrip(c, order, g, x, y, width, height, active) {
 export function drawTickets(c,g,p) {
   const total = g.queue.length;
   const lobby = g.view === 'lobby';
-  panelTop(c,p,'订单小票',total ? total+' 单待做' : '等候接单','#f6deb2');
+  panelTop(c,p,'订单小票',total ? total > 1 && !lobby ? 'Q / E  切换订单' : total+' 单待做' : '等候接单','#f6deb2');
   const avail = p.h - 56;
   const x = p.x + 10, w = p.w - 20;
   let y = p.y + 42;
@@ -250,7 +255,11 @@ export function drawTickets(c,g,p) {
       if (o.fries) sides.push('薯条'+(o.friesDone?' ✓':g.fryers.some(f=>f?.orderId===o.id)?' 炸中':''));
       if (o.drink) sides.push(DRINKS[o.drink].name+(g.drinkReady(o)?' ✓':''));
       label(c,sides.join('  ·  ')||'单点汉堡',x+13,y+h-15,13,sides.length?red:soft);
-      label(c,special?'85 分 +¥'+PRIORITY_BONUS:active?'制作中':'切换',x+w-13,y+h-15,12,special?red:active?teal:soft,'right');
+      const heat = g.heatOf(o);
+      const timing = heat.active && g.mode === 'solo';
+      const note = timing ? heat.left > 0 ? '趁热 ' + heat.left.toFixed(1) + 's' : '可正常出餐'
+        : special ? '85 分 +¥' + PRIORITY_BONUS : active ? '制作中' : '切换';
+      label(c,note,x+w-13,y+h-15,12,timing ? (heat.left > 0 ? red : soft) : special ? red : active ? teal : soft,'right');
     }
     g.hits.push(rect);
     y+=h+gap;
@@ -268,7 +277,7 @@ export function drawTickets(c,g,p) {
   label(c,'#'+(order.index+1)+'  目标成品',mid,y+22,14,soft,'center');
   if (remaining > height + 103) {
     const bottom = p.y+p.h-65;
-    label(c,'从左到右按小票叠料',mid,bottom-13,16,ink,'center');
-    label(c,'先放底层，面包会自动盖好',mid,bottom+13,13,soft,'center');
+    label(c,'煎肉时就可以先铺配料',mid,bottom-13,16,ink,'center');
+    label(c,'点熟饼补位，趁热送达有小费',mid,bottom+13,13,soft,'center');
   }
 }
