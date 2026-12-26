@@ -2,6 +2,7 @@
  * Portrait controls. Layout is measured in 420 units across. Hit IDs, orders,
  * timers and scoring are shared with the landscape game, including mid-drag.
  */
+import { WISHES } from './shared/service.js';
 import { pressure } from './feedback.js';
 import { colors, label, keycap, box, tag, meter, chefArt, drawStrip, fireButton } from './counter.js';
 import { drawCustomer, drawIcon, drawPatty, drawMiniBurger } from './art.js';
@@ -63,7 +64,8 @@ function recipe(c,g) {
     const selected=i===g.selected;
     box(c,x,70,width-4,30,selected?gold:t.priorityLeft>0?'#ffe38a':'#f2d3a0',7,t.priorityLeft>0?red:null,2);
     const special=t.priorityLeft>0;
-    const info=special?(width>75?'金牌 ':'★')+Math.ceil(t.priorityLeft)+'s':'#'+(t.index+1)+(width>75?' '+t.customer.name:'');
+    const wish=WISHES[t.wish];
+    const info=special?(width>75?'金牌 ':'★')+Math.ceil(t.priorityLeft)+'s':'#'+(t.index+1)+(width>75?' '+(wish?.label||t.customer.name):'');
     label(c,info,x+(width-4)/2,86,13,special?red:ink,'center');
     g.hits.push({id:'ticket',index:i,orderId:t.id,x,y:64,w:width-2,h:40});
   }

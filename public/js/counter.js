@@ -1,6 +1,6 @@
 import { roundRect, text, drawCustomer, drawIcon, drawMiniBurger } from './art.js';
 import { LAYERS, stackOf } from './shared/recipes.js';
-import { planBurger } from './shared/service.js';
+import { planBurger, WISHES } from './shared/service.js';
 import { DRINKS } from './shared/business.js';
 import { LESSONS } from './guidance.js';
 import { paint } from './ink.js';
@@ -149,7 +149,8 @@ export function drawHeader(c, g) {
     label(c,'出餐 '+g.served+'/'+g.target,523,21,14,ink,'right');
     meter(c,346,36,177,11,(g.served+g.lost)/g.target,pop);
     const danger = g.cashWarn === 'danger';
-    label(c,'¥ '+g.money,550,22,22,danger ? red : '#925019');
+    const cash = '¥ ' + Math.round(g.money*10)/10;
+    label(c,cash,550,22,cash.length>8?16:22,danger ? red : '#925019');
     label(c,'声望 '+Math.round(g.rep),550,46,14,soft);
     const goals = g.goalSnapshot();
     const done = goals.filter(t=>t.done).length;
@@ -159,12 +160,20 @@ export function drawHeader(c, g) {
     label(c,alert ? '网红探店 · 优先出餐' : pending ? pending.name+' '+pending.text : '已全部达成',666,45,13,alert?red:ink);
     if (g.combo>1) tag(c,g.combo+' 连击',766,10,64,red,'#ffe2a5',12);
   }
-  keycap(c,g,'view',g.serving?'放回厨房':g.view==='lobby'?'去厨房':'回前厅',850,12,81,38,'gold',15);
-  if (g.mode === 'practice') keycap(c,g,'retryPractice','重练',940,12,63,38,'plain',15);
-  else if (g.mode === 'solo') keycap(c,g,'manage','经营',940,12,63,38,'plain',15);
-  keycap(c,g,'pause','Ⅱ',1012,12,38,38,'plain',17);
-  keycap(c,g,'quality',g.quality>.5?'高清':'流畅',1059,12,55,38,'plain',14);
-  keycap(c,g,'toggle3d',g.is3d()?'3D':g.loading3d?'…':'2D',1123,12,45,38,'mint',16);
+  keycap(c,g,'view',g.serving?'放回厨房':g.view==='lobby'?'去厨房':'回前厅',841,12,78,38,'gold',15);
+  if (g.mode === 'practice') keycap(c,g,'retryPractice','重练',926,12,57,38,'plain',15);
+  else if (g.mode === 'solo') keycap(c,g,'manage','经营',926,12,57,38,'plain',15);
+  keycap(c,g,'pause','Ⅱ',990,12,38,38,'plain',17);
+  keycap(c,g,'quality',g.quality>.5?'高清':'流畅',1035,12,53,38,'plain',14);
+  const on=g.is3d();
+  const toggle={id:'toggle3d',x:1095,y:12,w:75,h:38};
+  const y=hover(g,toggle)?10:12;
+  box(c,toggle.x,15,75,38,line,11);
+  box(c,toggle.x,y,75,38,'#fff1c3',11,ink,1.9);
+  box(c,toggle.x+(on?38:3),y+3,34,32,gradient(c,y,32,'#29b590','#08776a'),8);
+  label(c,'2D',1115,y+20,14,on?soft:light,'center',800);
+  label(c,g.loading3d?'…':'3D',1150,y+20,14,on?light:soft,'center',800);
+  g.hits.push(toggle);
   keycap(c,g,'toggleAudio','',1177,12,38,38);
   drawSpeaker(c,1196,31,g.audio.enabled);
   keycap(c,g,'quit','×',1224,12,38,38,'danger',25);
@@ -243,7 +252,7 @@ export function drawTickets(c,g,p) {
     drawCustomer(c,o.customer,x+r+11,cy-1,r,o.mood);
     label(c,'#'+(o.index+1)+'  '+o.customer.name,tx,cy-(tiny?0:6),compact?14:16,ink);
     const special = o.priorityLeft>0;
-    const status = special?'金牌':o.takeaway?'外带':o.customer.kind==='influencer'?'网红':'堂食';
+    const status = special?'金牌':WISHES[o.wish]?.label || (o.takeaway?'外带':o.customer.kind==='influencer'?'网红':'堂食');
     if (!tiny) {
       tag(c,status,x+w-96,cy-17,41,special?'#7e2e13':teal,special?gold:'#d8f1d9',11,19);
       meter(c,tx,cy+7,w-(tx-x)-20,6,ratio,mood);

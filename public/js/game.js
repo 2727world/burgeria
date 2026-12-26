@@ -3,7 +3,7 @@
  * 坐标系统一为 1280×760 的逻辑分辨率。
  */
 import { HOT_SECONDS, PRIORITY_BONUS, newFlame, cookHeat, prioritySeconds, priorityTip } from './shared/flame.js';
-import { serviceOrders, gapAfter, planBurger, servingHeat, freshTip, serviceGrade, sear, GREEN, OVER, PRESS_DELAY } from './shared/service.js';
+import { WISHES, waitGrade, platingGrade, serviceOrders, gapAfter, planBurger, servingHeat, freshTip, serviceGrade, sear, GREEN, OVER, PRESS_DELAY } from './shared/service.js';
 import { stackOf, lcsLength, SHELF, unlockedShelf, mulberry32 } from './shared/recipes.js';
 import {
   INGREDIENTS, DRINKS, DRINK_IDS, starterStock, infiniteStock, stockOf, freshnessOf,
@@ -497,7 +497,7 @@ export class Game {
     f.charge=Math.min(100,f.charge+amount);
     if(f.charge===100) {
       this.audio.perfect();
-      this.flashHint('火力已满！点火焰或按 F 加速烹饪，自动保温');
+      if (this.view==='kitchen') this.action('fire',0,'火力已满');
     }
   }
 
@@ -512,7 +512,7 @@ export class Game {
     f.charge=0; f.left=HOT_SECONDS; f.uses++;
     this.audio.start();
     this.fx.flashColor=[1,.5,.12]; this.fx.flash=.19;
-    this.flashHint('火力全开！加速烹饪并保温，耐心和金牌倒计时暂停');
+    this.flashHint('火力全开！加速烹饪，保温并暂停倒计时');
     return true;
   }
 
@@ -646,7 +646,7 @@ export class Game {
     const q = this.pattyQuality(patty);
 
     if (!patty.flipped) {
-      if (patty.a <= OVER) this.addHeat(25);
+      if (patty.a <= OVER) this.addHeat(15);
       patty.flippedAt = this.elapsed;
       patty.flipped = true;
       patty.active = 1;
@@ -666,7 +666,7 @@ export class Game {
       return;
     }
 
-    if(this.pullPatty(i,q) && patty.b>=.82 && patty.b<=1.03) this.addHeat(25);
+    if(this.pullPatty(i,q) && patty.b>=GREEN && patty.b<=OVER) this.addHeat(15);
   }
 
   /** 把烤好的肉饼移到保温盘（手动点 / 厨师自动都用这一条路径） */
@@ -782,7 +782,7 @@ export class Game {
     target.friesDone = { quality: q, paid:basket.paid, cookedAt: this.passClock };
     const px = L.fry.x + 70 + i * 130;
     if (q >= 0.92) {
-      this.addHeat(18);
+      this.addHeat(12);
       this.audio.ready();
       this.popText('薯条金黄', px, L.fry.y + 46, PALETTE.good, 15, 0.9);
     } else {
@@ -840,7 +840,7 @@ export class Game {
     if (this.mode === 'solo' && n > (o.chargedLayers || 0) && after.wrong < 0) {
       o.chargedLayers = n;
       const precise = extra.align >= .98 || extra.coverage >= .92;
-      this.addHeat(precise ? 10 : 5);
+      this.addHeat(precise ? 10 : 3);
     }
     if (o !== this.activeOrder) this.action('ticket', this.queue.indexOf(o), '已夹入 #' + (o.index+1));
     else if (after.wrong >= 0) this.action('undo', 0, '顺序不对', false);
@@ -1213,19 +1213,19 @@ export class Game {
      * 点了薯条 / 饮料才把对应的分数加进分母，避免没点薯条的单永远拿不到 100。
      */
     const w = {
-      seq: 40,
-      patty: 20,
-      speed: 18,
+      seq: order.wish==='plate' ? 54 : 40,
+      patty: order.wish==='sear' ? 43 : 20,
+      speed: order.wish==='express'||order.wish==='warm' ? 36 : 18,
       fries: order.fries ? 12 : 0,
       drink: order.drink ? 10 : 0,
     };
     const total = w.seq + w.patty + w.speed + w.fries + w.drink;
-    // 落位系数：层叠得正不正、酱挤得匀不匀 —— 满分那条路必须真的拖到中间，
-    // 但权重压得轻（最多扣 3 分左右），别让「菜谱对了却因为手抖」变成劝退。
+    // 营业时对准中心会提高得分。竞速和练习沿用原来较宽的落点容差。
     const alignQ = stack.length
       ? stack.reduce((sum, layer) => sum + (layer.align ?? 1), 0) / stack.length
       : 1;
-    const seqPart = w.seq * (exact ? 1 : Math.pow(match, 1.7)) * (0.86 + 0.14 * alignQ);
+    const plating=this.mode==='solo' ? platingGrade(alignQ,order) : .86+.14*alignQ;
+    const seqPart = w.seq * (exact ? 1 : Math.pow(match, 1.7)) * plating;
     const pattyPart = w.patty * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
     const friesPart = w.fries * friesQ;
     const drinkPart = w.drink * drinkQ;
@@ -1253,18 +1253,16 @@ export class Game {
     const comboTip = this.mode === 'solo' && streak > 1
       ? Math.min(0.1, (streak - 1) * 0.02)
       : 0;
-    const tipMult = (1 + (this.upgrades.secretSauce ? 0.5 : 0))
+    const tipMult = (1 + (this.upgrades.secretSauce && score >= 85 ? 0.5 : 0))
       * (1 + this.bonus.tip)
       * (1 + this.effect.tip)
       * (1 + comboTip);
     const bonus = this.mode==='solo' ? priorityTip(order,score,exact) : 0;
-    if(score>=85) this.addHeat(25);
-    if(bonus) {
-      this.flame.specials++;
-      this.flashHint('金牌单完成！额外收入 ¥'+bonus);
-    }
+    if(score>=85) this.addHeat(score>=95 ? 18 : 10);
+    if(bonus) this.flame.specials++;
     const fresh = this.mode === 'solo' ? freshTip(heat, score, exact, streak) : 0;
     if (fresh) {
+      this.addHeat(4);
       this.freshCount++;
       this.freshMoney += fresh;
     }
@@ -1295,8 +1293,12 @@ export class Game {
     const lobby = this.view === 'lobby';
     const boardCx = lobby ? 480 : L.board.x + L.board.w / 2;
     const boardY = lobby ? 218 : L.board.y;
+    const wish = WISHES[order.wish];
+    const satisfied = order.wish==='plate' ? alignQ>=.98 : order.wish==='express' ? waitGrade(order)>=.82 :
+      order.wish==='sear' ? pattyQ>=.92 : heat.active && heat.left>0;
     const review = !exact ? '配料顺序不对' : pattyQ < .88 ? '肉饼有点过火' :
       friesQ < .85 ? '薯条火候差一点' : drinkQ < 1 ? '饮料溢出来了' :
+      wish && !satisfied ? wish.missed : wish && score>=85 ? wish.happy :
       fresh ? '趁热上桌' : heat.active && !heat.left ? '下次趁热送来吧' :
       score >= 95 ? '完美出餐' : '谢谢款待';
     this.receipt = { review, score, pay, xp: gained.gained, fresh, bonus, streak, name: order.customer.name, t: this.time };

@@ -1,6 +1,6 @@
 /** Kitchen invariants. No renderer, animation timing or network dependencies. */
 import assert from 'node:assert/strict';
-import { serviceOrders, gapAfter, planBurger, sear, freshTip, servingHeat, serviceGrade } from '../public/js/shared/service.js';
+import { serviceOrders, gapAfter, planBurger, sear, freshTip, servingHeat, serviceGrade, WISHES, platingGrade, waitGrade, preference } from '../public/js/shared/service.js';
 import { unlockedShelf, stackOf } from '../public/js/shared/recipes.js';
 
 const make = (day, changes = {}) => serviceOrders(35, 12, {
@@ -41,6 +41,18 @@ for (let day = 1; day < 30; day++) {
   }
 }
 assert(gapAfter(1,1,0)<gapAfter(2,1,0));
+assert(make(1).every(o=>!o.wish));
+assert(make(7).filter(o=>o.index%3===1).every(o=>!o.wish));
+for (const [kind,takeaway,wish] of [['influencer',false,'plate'],['critic',false,'plate'],
+  ['worker',true,'express'],['regular',false,'warm'],['foodie',false,'sear']]) {
+  const o={index:2,takeaway,customer:{kind}};
+  assert.equal(preference(o,4),wish);
+  assert(WISHES[wish].ask && WISHES[wish].happy && WISHES[wish].missed);
+  assert.equal(preference({...o,index:1},7),null);
+}
+assert.equal(platingGrade(1,{wish:'plate'}),1);
+assert(platingGrade(.95,{wish:'plate'})<platingGrade(.95,{}));
+assert(platingGrade(0,{})>=.85);
 const o=make(1)[0];
 assert.equal(planBurger(o,[{type:'lettuce'}]).wrong,1);
 assert.equal(planBurger(o,[{type:'cheese'}]).staged,true);
@@ -66,6 +78,11 @@ assert.equal(freshTip(fresh,84,true,2),0);
 assert.equal(freshTip(fresh,100,false,4),0);
 assert.equal(freshTip(servingHeat(meal,stack,11),100,true,3),0);
 assert.equal(serviceGrade(meal,fresh,.8),1);
+const late={...meal,patienceLeft:19000};
+assert(waitGrade({...late,wish:'express'})<waitGrade(late));
+assert(serviceGrade({...late,wish:'express'},fresh,.4)<serviceGrade(late,fresh,.4));
+const cold=servingHeat(meal,stack,24);
+assert(serviceGrade({...meal,wish:'warm'},cold,.8)<serviceGrade(meal,cold,.8));
 assert(serviceGrade(meal,servingHeat(meal,stack,20),.8)<.5);
 assert.equal(serviceGrade(meal,servingHeat({},[],9),.75),.75);
 console.log('✓ 首日节奏、缺货、348 张配方预铺与夹肉、压煎响应、热度和小费');

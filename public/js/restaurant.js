@@ -9,6 +9,7 @@ import {
   DECOR, DECOR_SETS, DECOR_SET_OF, drawDecor, drawShopIcon,
   decorEffects, setProgress,
 } from './decor.js';
+import { WISHES } from './shared/service.js';
 import { LAYERS } from './shared/recipes.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -233,7 +234,7 @@ export class Restaurant {
       if (t === 'patty') continue;
       counts[t] = (counts[t] || 0) + 1;
     }
-    const lines = [w.customer.kind === 'critic' ? '我评过的店不少，别让我失望。' : '老板，点单！'];
+    const lines = [WISHES[w.reserved?.wish]?.ask || '老板，点单！'];
     for (const [t, n] of Object.entries(counts)) {
       lines.push(`要 ${LAYERS[t]?.name || t}${n > 1 ? ` ×${n}` : ''}`);
     }
@@ -372,7 +373,7 @@ export class Restaurant {
         }
       }
 
-      // 排队到位 → 开始点单（等玩家点「接单」，6.5 秒没反应就自己下单，免得卡流程）
+      // 排队到位便可点气泡接单。营业时人在厨房，店员会更快地帮忙记单。
       if (w.stage === 'queue' && dist(w.x, w.y, w.tx, w.ty) < 6) {
         w.stage = 'order_chat';
         w.chat = this.orderChat(w);

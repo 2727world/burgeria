@@ -65,14 +65,46 @@ export function servingHeat(order, stack, clock, lamp = false) {
     freshness: active ? clamp(1 - (age - window) / 9, 0, 1) : 1 };
 }
 
+// Only later, non-gold tickets lean on the returning customer's existing
+// personality. Players can still serve the same recipe in any order.
+export const WISHES = {
+  express: {label:'赶时间', ask:'赶时间，先帮我打包吧', happy:'正好赶上车！', missed:'下次快一点吧'},
+  plate: {label:'摆得齐', ask:'想拍张照，帮我叠整齐点', happy:'摆盘真漂亮！', missed:'配料再对齐点'},
+  sear: {label:'讲火候', ask:'肉饼要两面都煎香', happy:'两面都煎得好！', missed:'再留意下火候'},
+  warm: {label:'趁热吃', ask:'刚出锅就叫我哦', happy:'就爱这股热乎劲！', missed:'下次趁热给我'},
+};
+
+export function preference(order,day) {
+  if(day<=1 || order.index%3===1) return null;
+  const {kind}=order.customer;
+  if(kind==='critic'||kind==='influencer') return 'plate';
+  if(order.takeaway) return 'express';
+  if(kind==='foodie') return 'sear';
+  if(kind==='regular') return 'warm';
+  return null;
+}
+
+export function waitGrade(order) {
+  const seconds = Math.max(0,(order.maxPatience-order.patienceLeft)/1000);
+  const budget = 9 + 3*(order.pattyCount-1) + (order.fries?3:0) + (order.drink?1.5:0);
+  const rush=order.wish==='express';
+  return clamp(1-(seconds-(rush?budget-2:budget))/(rush?12:22),0,1);
+}
+
+export function platingGrade(align,order) {
+  // Tapping remains a reliable 95% placement. A deliberate centered drop
+  // distinguishes a perfect build, especially for guests taking pictures.
+  const precise=order.wish==='plate';
+  return 1-clamp((1-align)*(precise?2.1:.72),0,precise?.34:.15);
+}
+
 /** Reward coordinated service. Speed stops costing points inside a realistic
  * preparation time, but parking several burgers on the pass costs freshness. */
 export function serviceGrade(order, heat, patienceRatio) {
   if (!heat.active) return patienceRatio;
-  const fast = clamp((order.maxPatience - order.patienceLeft) / 1000, 0, Infinity);
-  const budget = 9 + 3 * (order.pattyCount - 1) + (order.fries ? 3 : 0) + (order.drink ? 1.5 : 0);
-  const wait = clamp(1 - Math.max(0, fast - budget) / 22, 0, 1);
-  return .42 * wait + .58 * heat.freshness;
+  const wait=waitGrade(order);
+  const weight=order.wish==='express'?.77:order.wish==='warm'?.18:.42;
+  return weight*wait + (1-weight)*heat.freshness;
 }
 
 export function freshTip(heat, score, exact, streak) {
@@ -110,6 +142,7 @@ export function serviceOrders(seed, count, options) {
     // The generic recipe generator can append extra sauce even when sold out.
     layers = layers.filter(t => t === 'patty' || unlocks.includes(t));
     o.recipe = ['bun_bottom', ...layers, 'bun_top'];
+    o.wish = preference(o,day);
     o.pattyCount = layers.filter(t => t === 'patty').length;
     o.reward = Math.round((10 + layers.length * 3) * o.customer.price * (o.takeaway ? 1.12 : 1)
       + (o.drink ? DRINKS[o.drink].price : 0) * .55 + (o.fries ? 3 : 0));

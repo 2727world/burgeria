@@ -18,7 +18,10 @@ export function cookHeat(before,rate,dt,hot,hold) {
 }
 
 export function prioritySeconds(index,day) {
-  return index%3===1 ? Math.max(27,44-(day-1)*2) : 0;
+  if (index%3!==1) return 0;
+  // Leave time to learn fries on opening day, then make choosing the next
+  // ticket matter. Missing the window only costs the bonus.
+  return day<=1 ? 44 : Math.max(15,32-day*3);
 }
 
 export function priorityTip(order,score,exact) {
