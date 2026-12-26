@@ -60,7 +60,7 @@ const rush = new RushScreen({
 
 const UPGRADES = [
   { id: 'fastGrill', name: '速烤铁板', desc: '肉饼熟得更快 +45%', price: 48, icon: '🔥' },
-  { id: 'warmLamp', name: '保温射灯', desc: '顾客耐心 +35%', price: 56, icon: '💡' },
+  { id: 'warmLamp', name: '保温射灯', desc: '趁热期 +4 秒，顾客耐心 +35%', price: 56, icon: '💡' },
   { id: 'secretSauce', name: '秘制酱料', desc: '小费收入 +50%', price: 64, icon: '🧂' },
 ];
 
@@ -250,7 +250,12 @@ function watchPerf(dt) {
   perf.ema = perf.ema * 0.92 + fps * 0.08;
   perf.warmup -= dt;
   if (perf.warmup > 0) return;
-  if (perf.ema < 20) {
+  if (perf.ema < 24 && game.scene3d.hd) {
+    game.scene3d.lite = true;
+    perf.ema = 40;
+    perf.warmup = 4;
+    toast('已降低三维分辨率并关闭实时阴影');
+  } else if (perf.ema < 17) {
     downgraded = true;
     game.use3d = false;
     localStorage.setItem('burgeria.3d', 'off');
@@ -291,7 +296,7 @@ glCanvas.addEventListener('pointerdown', (ev) => {
 // 拖拽配料要能「松手落位」：抬起事件挂在 window 上，
 // 鼠标拖到画布外再松手也不会卡住一只「拿在手里」的配料
 const endPointer = (ev) => {
-  if (!ev.isPrimary || (!game.drag && !game.press)) return;
+  if (!ev.isPrimary || (!game.drag && !game.press && !game.turning)) return;
   const {W,H} = game.phone || VIEW;
   const p = toLogical(ev);
   game.pointerUp(
@@ -305,7 +310,7 @@ window.addEventListener('pointercancel', () => {
 });
 glCanvas.addEventListener('pointerleave', (ev) => {
   // 离开画布时如果还按着，不算取消：鼠标可能在画布外松手
-  if (ev.buttons === 0 && (game.drag || game.press?.source === 'pointer')) game.pointerCancel();
+  if (ev.buttons === 0 && (game.drag || game.turning || game.press?.source === 'pointer')) game.pointerCancel();
 });
 
 window.addEventListener('keyup', ev => game.endPress(ev.code));
@@ -780,7 +785,7 @@ function startSoloRun() {
   });
   persistSnapshot(1);
   track('start', store.name || '匿名厨师', { day: 1 });
-  toast(`第 1 天开始营业${level > 1 ? ` · 沿用 Lv.${level} 的招牌` : ' · 客人马上进店'}`);
+  if (level > 1) toast(`重新营业 · 沿用 Lv.${level} 的招牌`);
 }
 
 /** 从本地存档接着做：没存档就从头开始 */

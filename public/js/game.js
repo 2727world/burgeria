@@ -119,6 +119,11 @@ export class Game {
     this.bestCombo = 0;
     this.flame = newFlame();
     this.press = null;
+    this.turning = null;
+    if (this.scene3d) {
+      this.scene3d.station.spin=0;
+      this.scene3d.yaw=0;
+    }
     this.passClock = 0;
     this.freshCount = 0;
     this.freshMoney = 0;
@@ -859,8 +864,8 @@ export class Game {
       // 纵向放宽到整个窗口：落位考的是「横向对准」，不是让玩家瞄准一个几十像素的横条
       return {
         cx, baseY, top,
-        halfW: a.r * 1.25,
-        x0: cx - a.r * 1.7, x1: cx + a.r * 1.7,
+        halfW: a.r,
+        x0: cx - a.r * 1.2, x1: cx + a.r * 1.2,
         y0: rect.y + rect.h * 0.2, y1: rect.y + rect.h - 4,
       };
     }
@@ -1831,6 +1836,7 @@ export class Game {
         ));
       }
     } else {
+      if (this.is3d()) this.scene3d.renderKitchen(ctx,this);
       drawTickets(ctx, this, L.tickets);
       drawKitchen(ctx, this, L);
       drawHeader(ctx, this);
@@ -1923,10 +1929,11 @@ export class Game {
   }
 
   toggle3d() {
+    this.pointerCancel();
     this.use3d = !this.use3d;
     localStorage.setItem('burgeria.3d', this.use3d ? 'on' : 'off');
     if (this.use3d) this.is3d();
-    if (this.use3d || canUseWebGL2()) this.flashHint(this.use3d ? '已选择 3D 模式' : '已切换到手绘模式');
+    if (this.use3d || canUseWebGL2()) this.flashHint(this.use3d ? this.view==='lobby' ? '3D 前厅 · 在地面左右拖动旋转视角' : '3D 厨房 · 左右拖动盘中的汉堡' : '已切换到手绘模式');
     this.audio.click();
   }
 
@@ -2099,9 +2106,21 @@ export class Game {
         return;
       }
     }
+    if (!this.is3d() || this.restaurant.shopOpen || this.drag || this.press) return;
+    if (this.view==='lobby' && this.inRect(x,y,20,74,930,666)) {
+      this.turning={type:'lobby',start:x,offset:this.scene3d.yaw};
+    } else if (this.view==='kitchen' && this.inRect(x,y,348,476,315,246)) {
+      this.turning={type:'board',start:x,offset:this.scene3d.station.spin||0};
+    }
   }
 
   pointerMove(x, y) {
+    if (this.turning) {
+      const {type,start,offset}=this.turning;
+      const delta=x-start;
+      if(type==='lobby') this.scene3d.yaw=clamp(offset-delta*.0011,-.18,.18);
+      else this.scene3d.station.spin=offset+delta*.015;
+    }
     this.pointer.x = x;
     this.pointer.y = y;
     const d = this.drag;
@@ -2114,12 +2133,14 @@ export class Game {
 
   /** 松手：拖拽中的配料就地落位 / 结束挤酱 */
   pointerUp(x, y) {
+    this.turning=null;
     this.endPress('pointer');
     if (this.drag) this.endDrag(x, y);
   }
 
   /** 指针跑出画面 / 被打断：当成「没放好」，不扣料 */
   pointerCancel() {
+    this.turning = null;
     this.press = null;
     this.drag = null;
   }
@@ -2162,6 +2183,7 @@ export class Game {
       this.toggle3d();
     } else if (id === 'quality') {
       this.quality = this.quality > 0.5 ? 0.5 : 1;
+      if (this.quality===1 && this.scene3d) this.scene3d.lite=false;
       this.flashHint(this.quality > 0.5 ? '画质：高清（含 Bloom）' : '画质：流畅（关闭 Bloom）');
     } else if (id === 'quit') {
       this.running = false;

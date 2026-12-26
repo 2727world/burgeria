@@ -277,7 +277,7 @@ export function drawTickets(c,g,p) {
   label(c,'#'+(order.index+1)+'  目标成品',mid,y+22,14,soft,'center');
   if (remaining > height + 103) {
     const bottom = p.y+p.h-65;
-    label(c,'煎肉时就可以先铺配料',mid,bottom-13,16,ink,'center');
+    label(c,g.is3d()?'左右拖动地面旋转视角':'煎肉时就可以先铺配料',mid,bottom-13,16,ink,'center');
     label(c,'点熟饼补位，趁热送达有小费',mid,bottom+13,13,soft,'center');
   }
 }

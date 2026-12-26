@@ -1,120 +1,78 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="UTF-8" />
-<title>Burgeria · 3D 场景预览</title>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>汉堡工坊 · 三维场景预览</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #0a0708; overflow: hidden; }
-  #host { position: fixed; inset: 0; display: grid; place-items: center; }
-  #host canvas { display: block; width: 1280px; height: 760px; }
-  .bar {
-    position: fixed; left: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 5;
-    font: 13px/1 "Microsoft YaHei", sans-serif;
-  }
-  .bar button {
-    padding: 8px 14px; border-radius: 10px; cursor: pointer;
-    border: 1px solid rgba(255,200,140,0.25); background: rgba(30,20,20,0.85); color: #f7ecdc;
-  }
-  .bar button.on { background: linear-gradient(135deg,#ffcf6b,#ff9a4d); color: #2b1408; font-weight: 700; }
+  * {box-sizing:border-box}
+  body {margin:0;background:#1e3e39;color:#fff8dd;font:16px system-ui;display:grid;justify-items:center;align-content:center;min-height:100dvh}
+  canvas {width:min(100%,1280px,calc((100dvh - 86px)*128/76));height:auto;touch-action:none;border-radius:13px;cursor:grab}
+  canvas:active {cursor:grabbing}
+  nav {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px}
+  button,a {font:inherit;font-weight:bold;color:#542a20;background:#fff5ce;border:2px solid #642f22;border-radius:14px;padding:8px 16px;text-decoration:none}
+  button {cursor:pointer} button[aria-pressed=true] {background:#ffbc39} a {background:#e94f2c;color:#fff}
 </style>
-</head>
-<body>
-<div id="host"></div>
-<div class="bar">
-  <button data-view="lobby" class="on">前厅 3D</button>
-  <button data-view="grill">烤盘 3D</button>
-  <button data-decor="1">全家具</button>
-  <button data-patty="1">放两块肉饼</button>
-</div>
+<canvas width="1280" height="760" aria-label="拖动餐厅或汉堡查看三维细节"></canvas>
+<nav>
+  <button id="room" aria-pressed="true">前厅</button>
+  <button id="kitchen" aria-pressed="false">厨房</button>
+  <button id="decor" aria-pressed="false">全套装修</button>
+  <button id="dusk" aria-pressed="false">傍晚</button>
+  <a href="./">开始营业</a>
+</nav>
 <script type="module">
-import { Scene3d } from './js/scene3d.js';
-
-const host = document.getElementById('host');
-
-const fakeGame = {
-  decor: {},
-  grill: [null, null, null, null],
-  fx: { heat: 0.4 },
+import {Game} from './js/game.js';
+import {Sfx} from './js/audio.js';
+import {Scene3d} from './js/scene3d.js';
+import {DECOR} from './js/decor.js';
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const g=new Game({audio:new Sfx()});
+g.startSolo({money:120});
+g.use3d=true;
+g.scene3d=new Scene3d(g);
+for(let i=0;i<241;i++) g.update(.05);
+const o=g.activeOrder;
+g.selected=0;
+g.stack=o.recipe.slice(1,-1).map(type=>({type,quality:1}));
+g.addRawPatty(0);g.addRawPatty(1);
+g.grill[0].a=.93;g.grill[1].a=.34;
+g.hintLife=0;
+g.restaurant.notice.life=0;
+const btn=id=>document.getElementById(id);
+function view(v) {
+  g.setView(v);
+  btn('room').ariaPressed=String(v==='lobby');
+  btn('kitchen').ariaPressed=String(v==='kitchen');
+}
+btn('room').onclick=()=>view('lobby');
+btn('kitchen').onclick=()=>view('kitchen');
+btn('decor').onclick=e=>{
+  const on=e.currentTarget.ariaPressed!=='true';
+  e.currentTarget.ariaPressed=String(on);
+  g.decor=on?Object.fromEntries(DECOR.map(d=>[d.id,true])):{};
+  view('lobby');
 };
-
-const fakeRestaurant = {
-  time: 12,
-  walkers: [],
-  seats: [
-    { table: { x: 300, y: 352, r: 46 }, dirty: 0, taken: null },
-    { table: { x: 452, y: 330, r: 42 }, dirty: 0, taken: null },
-    { table: { x: 330, y: 540, r: 48 }, dirty: 3, taken: null },
-    { table: { x: 140, y: 640, r: 46 }, dirty: 0, taken: null },
-    { table: { x: 300, y: 704, r: 42 }, dirty: 0, taken: null },
-  ],
+btn('dusk').onclick=e=>{
+  g.served=g.served===0?g.target-1:0;
+  e.currentTarget.ariaPressed=String(g.served>0);
+  view('lobby');
 };
-
-const KIND = ['#4a86c9', '#8b6bb1', '#57a773', '#2b2f36'];
-for (let i = 0; i < 5; i += 1) {
-  fakeRestaurant.walkers.push({
-    x: 596 + i * 86, y: 616, t: i, dir: 1, stage: 'queue',
-    customer: { colors: [KIND[i % 4], '#3b2a22', '#3b4a63'], tag: '🎒' },
-  });
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId);
+  const s=g.scene3d;
+  g.turning={type:g.view==='lobby'?'lobby':'board',start:e.clientX,offset:g.view==='lobby'?s.yaw:s.station.spin||0};
+};
+canvas.onpointermove=e=>g.pointerMove(e.clientX,e.clientY);
+canvas.onpointerup=canvas.onpointercancel=()=>g.pointerCancel();
+let prev=performance.now();
+function draw(now) {
+  const dt=Math.min(.1,(now-prev)/1000);prev=now;
+  g.time+=dt;g.elapsed+=dt;g.restaurant.time+=dt;
+  for(const w of g.restaurant.walkers) w.t+=dt;
+  g.render(ctx);
+  requestAnimationFrame(draw);
 }
-
-const scene = new Scene3d(fakeGame);
-host.appendChild(scene.canvas);
-scene.canvas.style.display = 'block';
-scene.canvas.style.width = '1280px';
-scene.canvas.style.height = '760px';
-
-let view = 'lobby';
-function draw() {
-  if (view === 'lobby') {
-    scene.frame({ x: 0, y: 0, w: 1280, h: 760 });
-    scene.syncLobby(fakeRestaurant);
-    scene.renderer.render(scene.lobby, scene.camera);
-  } else {
-    const rect = { x: 330, y: 78, w: 572, h: 258 };
-    scene.frame(rect);
-    scene.syncGrill(fakeGame);
-    scene.renderer.render(scene.grill, scene.camera);
-    scene.canvas.style.width = rect.w + 'px';
-    scene.canvas.style.height = rect.h + 'px';
-  }
-}
-
-document.querySelectorAll('.bar button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    if (btn.dataset.view) {
-      view = btn.dataset.view;
-      document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b === btn));
-      scene.canvas.style.width = view === 'lobby' ? '1280px' : '572px';
-      scene.canvas.style.height = view === 'lobby' ? '760px' : '258px';
-    }
-    if (btn.dataset.decor) {
-      const all = !fakeGame.decor.rug;
-      Object.assign(fakeGame.decor, all
-        ? { rug: 1, plant: 1, jukebox: 1, booth: 1, neon: 1, poster: 1, lamp: 1, plaid: 1, register: 1, window: 1 }
-        : { rug: 0, plant: 0, jukebox: 0, booth: 0, neon: 0, poster: 0, lamp: 0, plaid: 0, register: 0, window: 0 });
-      btn.dataset.decor = all ? '' : '1';
-      btn.classList.toggle('on', all);
-    }
-    if (btn.dataset.patty) {
-      fakeGame.grill[0] = { a: 0.85, b: 0.2, flipped: false };
-      fakeGame.grill[1] = { a: 1.2, b: 0.9, flipped: true };
-      btn.classList.add('on');
-    }
-    draw();
-  });
-});
-
-// 轻微动起来，方便看阴影和翻面
-let t = 0;
-function loop() {
-  t += 0.016;
-  fakeRestaurant.time = 12 + t;
-  fakeRestaurant.walkers.forEach((w, i) => { w.t = t + i * 0.3; });
-  draw();
-  requestAnimationFrame(loop);
-}
-loop();
-window.__preview = { scene, fakeGame, fakeRestaurant };
+requestAnimationFrame(draw);
 </script>
-</body>
 </html>

@@ -27,12 +27,15 @@ export function gauge(c,x,y,w,ratio,lo = .82,hi = 1.03) {
 
 function grill(c,g,L,step) {
   const p = L.plate;
-  panelTop(c,L.grill,'铁板烤台',g.effect.autoFlip?'厨师正在帮你照看烤台':'轻点慢煎  ·  按住压煎  ·  绿区松手');
-  box(c,p.x-2,p.y-1,p.w+4,p.h+4,'#92644d',15);
-  c.save(); roundRect(c,p.x,p.y+2,p.w,p.h-2,13); c.clip();
   const model = g.is3d();
-  if (model) g.scene3d.renderGrill(c,g,p);
-  else {
+  if (!model) {
+    panelTop(c,L.grill,'铁板烤台',g.effect.autoFlip?'厨师正在帮你照看烤台':'轻点慢煎  ·  按住压煎  ·  绿区松手');
+    box(c,p.x-2,p.y-1,p.w+4,p.h+4,'#92644d',15);
+  } else {
+    tag(c,'铁板烤台    /    长按加速，绿区松手',p.x+104,77,335,light,'#44212af5',15,31);
+  }
+  c.save(); roundRect(c,p.x,p.y+2,p.w,p.h-2,13); c.clip();
+  if (!model) {
     c.fillStyle = gradient(c,p.y,p.h,'#544347','#382b32');
     c.fillRect(p.x,p.y,p.w,p.h);
     for (let y=p.y+11;y<p.y+p.h;y+=10) {
@@ -69,15 +72,15 @@ function grill(c,g,L,step) {
         c.ellipse(x,y-1,44,35,0,0,Math.PI*2); c.strokeStyle=hot?'#ffde73':'#eed5b165'; c.lineWidth=2; c.stroke(); c.restore();
       }
     } else {
-      box(c,x-55,p.y+20,110,29,'#322029ce',9);
-      box(c,x-55,p.y+159,110,patty?36:26,'#322029ce',9);
+      if (!held) box(c,x-53,p.y+17,106,32,'#241e29d6',10);
+      box(c,x-54,p.y+154,108,patty?43:34,'#241e29e1',10);
     }
     if (!patty) {
       label(c,'烤位 '+(i+1)+' · '+['J','K','L','；'][i],x,p.y+35,14,'#ffe4c6','center');
       label(c,'+',x,y-1,38,hot?'#ffda5a':light,'center');
       label(c,hot?'按住压煎':'放肉饼',x,p.y+174,14,hot?'#ffda5a':'#ffdfbd','center');
     } else {
-      label(c,patty.flipped?'第二面':'第一面',x,p.y+35,14,light,'center');
+      if (!held || !model) label(c,patty.flipped?'第二面':'第一面',x,p.y+35,14,light,'center');
       const verb = patty.flipped ? '起锅' : '翻面';
       label(c,late ? '过火 · '+verb : ready ? (held?'松手':'现在')+verb : held?'压煎中':'慢煎 · 可长按',x,p.y+167,14,tone,'center');
       gauge(c,x-46,p.y+181,92,progress);
@@ -88,22 +91,25 @@ function grill(c,g,L,step) {
 }
 
 function tray(c,g,p,step) {
-  panelTop(c,p,'保温盘');
-  label(c,'点熟饼 · T 取首片',p.x+16,p.y+55,12,soft);
+  const model=g.is3d();
+  if(!model) panelTop(c,p,'保温盘');
+  else label(c,'保温盘',p.x+57,p.y+27,17,light,'center');
+  label(c,'点熟饼 · T 取首片',p.x+13,p.y+53,12,model?'#ffe5a1':soft);
   for (let i=0;i<4;i++) {
     const x = p.x+117+i*111, y=p.y+10;
     const item = g.tray[i];
     const rect = {id:'tray',index:i,x,y,w:102,h:59};
-    box(c,x,y,rect.w,rect.h,item ? '#ffda84' : '#f5d9ad',12,'#cc9560',1.5);
+    if(!model) box(c,x,y,rect.w,rect.h,item ? '#ffda84' : '#f5d9ad',12,'#cc9560',1.5);
     if (item) {
       g.hits.push(rect);
-      drawPatty(c,x+30,y+29,25,{cook:item.cook ?? .92});
+      if(model) box(c,x+53,y+6,45,47,'#ffe29e',9,ink,1.2);
+      else drawPatty(c,x+30,y+29,25,{cook:item.cook ?? .92});
       const heat = g.mode === 'solo' && Number.isFinite(item.cookedAt)
         ? Math.max(0, g.heat.window - (g.passClock-item.cookedAt)) : null;
       label(c,Math.round(item.quality*100)+'%',x+76,y+(heat===null?31:22),13,ink,'center');
       if (heat!==null) label(c,heat>0 ? '热 '+Math.ceil(heat)+'s' : '已放凉',x+76,y+40,12,heat>0?red:soft,'center');
       ring(c,g,rect,step.id==='tray' && step.index===i);
-    } else {
+    } else if (!model) {
       box(c,x+11,y+10,80,39,'#ffecc9',9);
       label(c,'空',x+51,y+30,14,'#ad7d4f','center');
     }
@@ -126,15 +132,21 @@ export function drawFries(c,x,y,t = .95,scale = 1) {
 }
 
 function fryer(c,g,p,step) {
-  panelTop(c,p,'炸薯条',g.activeOrder?.fries ? g.activeOrder.friesDone?'已装盒':'点炸篮下锅和捞起' : '本单无需薯条');
+  const model=g.is3d();
+  const msg=g.activeOrder?.fries ? g.activeOrder.friesDone?'已装盒':'点炸篮下锅和捞起' : '本单无需薯条';
+  if(model) {
+    label(c,'炸薯条',p.x+19,p.y+18,17,ink);
+    label(c,msg,p.x+p.w-15,p.y+18,13,soft,'right');
+  } else panelTop(c,p,'炸薯条',msg);
   g.fryers.forEach((b,i)=>{
     const x=p.x+13+i*139, y=p.y+37;
     const rect={id:'fry',index:i,x,y,w:131,h:79};
     const ready = b?.t>=.85;
-    box(c,x,y,131,79,ready?'#ffda82':b?'#ffeaaf':'#f9e4ba',12,'#cf985f',1.7);
-    drawFries(c,x+29,y+35,b?.t,.9);
-    label(c,b?'#'+(b.index+1):'炸篮 '+(i+1),x+88,y+21,14,soft,'center');
-    label(c,b ? b.t>1.08?'过火了':ready?'起锅':'炸制中':'+ 下锅',x+87,y+43,15,ready?red:ink,'center');
+    if (!model) box(c,x,y,131,79,ready?'#ffda82':b?'#ffeaaf':'#f9e4ba',12,'#cf985f',1.7);
+    if (!model) drawFries(c,x+29,y+35,b?.t,.9);
+    if (model) box(c,x+62,y+7,62,47,ready?gold:paper,9);
+    label(c,b?'#'+(b.index+1):'炸篮 '+(i+1),x+(model?93:88),y+21,14,soft,'center');
+    label(c,b ? b.t>1.08?'过火了':ready?'起锅':'炸制中':'+ 下锅',x+(model?93:87),y+43,15,ready?red:ink,'center');
     if (b) gauge(c,x+12,y+60,107,b.t,.85,1.08);
     g.hits.push(rect);
     ring(c,g,rect,ready || (step.id==='fry' && step.index===i));
@@ -156,14 +168,23 @@ export function drawCup(c,type,x,y,fill = .91,scale = 1) {
 
 function drinks(c,g,p,step) {
   const type = g.activeOrder?.drink;
-  panelTop(c,p,'水吧',type?'本单需要'+DRINKS[type].name:'本单无需饮料');
+  const model=g.is3d();
+  const msg=type?'本单需要'+DRINKS[type].name:'本单无需饮料';
+  if(model){
+    label(c,'水吧',p.x+19,p.y+17,17,ink);
+    label(c,msg,p.x+p.w-15,p.y+17,13,soft,'right');
+  } else panelTop(c,p,'水吧',msg);
   DRINK_IDS.forEach((id,i) => {
     const x=p.x+12+93*i,y=p.y+38,d=g.drinks[id];
     const rect={id:'drink',index:i,type:id,x,y,w:86,h:71};
     const active = id===type;
     const bg = d?.spilled?'#ffcfb2':d?.ready?mint:active?'#ffe998':'#fae6c5';
-    box(c,x,y,86,71,bg,10,'#cf985f',1.5);
-    drawCup(c,id,x+21,y+33,d?.fill,.86);
+    if(!model) {
+      box(c,x,y,86,71,bg,10,'#cf985f',1.5);
+      drawCup(c,id,x+21,y+33,d?.fill,.86);
+    } else {
+      box(c,x+38,y+7,46,49,bg,8);
+    }
     const status = d ? d.spilled?'重接':d.ready?'满杯':Math.floor(d.fill*100)+'%' : active?'接杯':'空闲';
     label(c,DRINKS[id].name,x+58,y+23,13,ink,'center');
     label(c,status,x+58,y+45,13,d?.spilled?red:active?teal:soft,'center');
@@ -189,18 +210,18 @@ export function drawStack(c,g,x,base,width,step) {
 
 function assembly(c,g,L,step) {
   const p=L.board, o=g.activeOrder;
-  panelTop(c,L.assembly,'装配台',o?'小票 #'+(o.index+1)+'  ·  '+o.customer.name:'点击配料或拖到面包上');
-  box(c,p.x,p.y+2,p.w,p.h,gradient(c,p.y,p.h,'#ffedb9','#e99e56'),13,'#a85f32',2);
-  c.save(); roundRect(c,p.x,p.y+2,p.w,p.h,13); c.clip();
-  for(let i=0;i<6;i++) {
-    const y=p.y+i*43;
-    box(c,p.x,y,p.w,2,'#ce884557',1);
-    box(c,p.x,y+2,p.w,1,'#fff9d5af',1);
-    for (let j=0;j<4;j++) box(c,p.x+(i*89+j*77)%287,y+j*7+9,20+(i*131+j*13)%60,2,'#b66b2f2b',1);
-  }
-  if (g.is3d()) {
-    g.scene3d.renderAssembly(c,g,g.scene3d.prepRect(p));
+  if(g.is3d()){
+    tag(c, o?'#'+(o.index+1)+'   '+o.customer.name+' 的汉堡':'装配台',p.x+12,452,192,light,'#7a3b29',16,30);
   } else {
+    panelTop(c,L.assembly,'装配台',o?'小票 #'+(o.index+1)+'  ·  '+o.customer.name:'点击配料或拖到面包上');
+    box(c,p.x,p.y+2,p.w,p.h,gradient(c,p.y,p.h,'#ffedb9','#e99e56'),13,'#a85f32',2);
+    c.save(); roundRect(c,p.x,p.y+2,p.w,p.h,13); c.clip();
+    for(let i=0;i<6;i++) {
+      const y=p.y+i*43;
+      box(c,p.x,y,p.w,2,'#ce884557',1);
+      box(c,p.x,y+2,p.w,1,'#fff9d5af',1);
+      for (let j=0;j<4;j++) box(c,p.x+(i*89+j*77)%287,y+j*7+9,20+(i*131+j*13)%60,2,'#b66b2f2b',1);
+    }
     const z = g.assemblyZone();
     const lh = (z.baseY-z.top)/(g.stack.length+1);
     drawStack(c,g,z.cx,z.baseY,216,lh);
@@ -211,8 +232,8 @@ function assembly(c,g,L,step) {
       else label(c,'+',z.cx,z.top-76,40,'#c78445','center');
       label(c,'▼',z.cx,z.top-26+Math.sin(g.time*4)*3,16,red,'center');
     }
+    c.restore();
   }
-  c.restore();
   const x=p.x+320,y=p.y+15,w=p.w-334;
   const layers = o ? stackOf(o.recipe) : [];
   const plan = g.plan;
@@ -242,7 +263,11 @@ function assembly(c,g,L,step) {
 
 function side(c,g,L,step) {
   const p=L.side, o=g.activeOrder;
-  panelTop(c,p,'配料台','轻点添加  ·  拖动可精准落位');
+  const model=g.is3d();
+  if(model) {
+    label(c,'配料台',p.x+22,p.y+23,17,ink);
+    label(c,'点选或拖动到面包上',p.x+p.w-20,p.y+23,13,soft,'right');
+  } else panelTop(c,p,'配料台','轻点添加  ·  拖动可精准落位');
   const {need,got}=g.needCounts();
   const rows = Math.ceil(g.availableToppings.length/4);
   const cellH = rows===3 ? 85 : 102;
@@ -254,12 +279,16 @@ function side(c,g,L,step) {
     const stock=g.stock(type);
     const chosen=step.id===rect.id;
     const bg=chosen?'#ffe891':count>0?'#fff3ba':'#fffaf0';
-    box(c,x,y+2,74,cellH,'#d19b63',10);
-    box(c,x,y,74,cellH,bg,10,count>0?'#e18e27':'#d39c69',1.6);
+    if(!model) box(c,x,y+2,74,cellH,'#d19b63',10);
+    if(!model) box(c,x,y,74,cellH,bg,10,count>0?'#e18e27':'#d39c69',1.6);
     const mid = x+37;
-    drawIcon(c,type,mid,y+cellH*.405,cellH*.52);
+    if (model) {
+      box(c,x+4,y+cellH-31,66,24,chosen?gold:'#fff9df',7,'#895435',1.3);
+      if(i<9) box(c,x+2,y+2,16,17,light,5);
+      if(!count && g.mode==='solo') box(c,x+36,y+2,35,17,paper,5);
+    } else drawIcon(c,type,mid,y+cellH*.405,cellH*.52);
     label(c,LAYERS[type].name,mid,y+cellH-20,14,ink,'center');
-    if (i<9) label(c,String(i+1),x+7,y+11,11,'#aa734a');
+    if (i<9) label(c,String(i+1),x+7,y+11,11,model?ink:'#aa734a');
     if (count>0) tag(c,'×'+count,x+47,y+2,26,light,teal,12,18);
     else if (g.mode==='solo') label(c,'余'+stock,x+68,y+11,10,stock<3?red:soft,'right');
     if (g.mode==='solo' && stock<1) tag(c,'需加急',mid-26,y+cellH-29,52,red,'#ffd6c1',12);

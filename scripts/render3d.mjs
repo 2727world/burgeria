@@ -41,17 +41,18 @@ try {
   await click('toggle3d');
   await page.waitForFunction(() => {
     const s = window.__burgeria.game.scene3d;
-    return !!(s?.customerTemplate && s.chefModel && s.prepKitchen && s.frameRect);
+    return !!(s?.station?.shelf && s.miso?.head && s.renderer.info.render.frame>0);
   });
-  for (const model of ['kitchen', 'chef', 'customer']) assert(assets.has('/models/' + model + '.glb'));
+  for (const model of ['kit', 'food', 'people', 'room', 'kitchen']) assert(assets.has('/js/studio/' + model + '.js'));
+  assert(![...assets].some(p=>p.endsWith('.glb')));
   assert(await page.evaluate(()=>{
-    const scene=window.__burgeria.game.scene3d;
-    const rig=scene.miso;
+    const s=window.__burgeria.game.scene3d;
+    const rig=s.miso;
     return rig?.eyes.length===2 && rig.head.visible && rig.tail.visible &&
-      scene.chefModel.getObjectByName('MisoHead')===rig.head &&
-      !scene.chefModel.getObjectByName('Head').visible;
+      s.lobby.getObjectByName('MisoHead')===rig.head &&
+      s.station.slots.length===4 && s.station.bins.length===7 && s.station.lid.visible===false;
   }));
-  console.log('✓ 2D 模式按需加载，切换画质和 3D 后三个模型与米酥的动作节点就绪');
+  console.log('✓ 手绘按需切到三维，真实相机、程序化角色、厨台与七种配料就绪');
 
   await click('grill', 0);
   for (let side = 0; side < 2; side++) {
@@ -76,15 +77,34 @@ try {
   await page.waitForFunction(() => window.__burgeria.game.scene3d.prepBurger.children.length === 4);
   assert.deepEqual((await layerIds()).slice(0, 2), baseIds);
   assert.equal(await page.evaluate(() => window.__burgeria.game.serveBlock()), '');
+  assert(await page.evaluate(()=>window.__burgeria.game.scene3d.station.lid.visible));
+  // Spin the physical burger, not the ticket or its hit rectangles.
+  await page.mouse.move(498,601); await page.mouse.down();
+  await page.mouse.move(565,612,{steps:3});await page.mouse.up();
+  assert(await page.evaluate(()=>{
+    const g=window.__burgeria.game;return !g.turning && g.scene3d.station.spin>.6 && g.plan.complete;
+  }));
   await page.screenshot({ path: 'shots/3d-kitchen.png' });
   await click('serve');
   await page.waitForFunction(() => window.__burgeria.game.hits.some(h => h.id.startsWith('r:hand:')));
   assert(await page.evaluate(() => {
     const { game, stage } = window.__burgeria;
-    const uv = game.scene3d.smallWindows.children[0].geometry.attributes.uv.array;
-    return uv.length > 0 && uv.every(Number.isFinite) && stage().gl.getError() === 0;
+    const s=game.scene3d, sky=s.lobby.getObjectByName('Bay');
+    const uv = sky.geometry.attributes.uv.array;
+    return uv.length > 0 && uv.every(Number.isFinite) && stage().gl.getError()===0 &&
+      s.renderer.getContext().getError()===0 && s.room.guests.size===1;
+  }));
+  await page.mouse.move(170,480);
+  await page.mouse.down();await page.mouse.move(336,489,{steps:4});
+  await page.waitForFunction(()=>Math.abs(window.__burgeria.game.scene3d.angle)>.12);
+  assert(await page.evaluate(()=>{
+    const g=window.__burgeria.game,w=g.restaurant.walkers[0],s=g.scene3d;
+    const pt=s.project(w.x,w.y);
+    const h=g.hits.find(h=>h.id==='r:hand:'+w.id);
+    return Math.abs(pt.x-w.x)>30 && Math.abs(pt.x-h.x-h.w/2)<.01 && Math.abs(pt.y-h.y-116)<.01;
   }));
   await page.screenshot({ path: 'shots/3d-serve.png' });
+  await page.mouse.up();
   assert.deepEqual(await page.evaluate(()=>{
     const {scene3d:s,restaurant:r}=window.__burgeria.game;
     const guest=r.walkers[0], old={...guest}, seat=r.seats[0], table=s.tableGroups[0].userData;
@@ -98,6 +118,13 @@ try {
     return [served,bite,dirty,!table.dishes.visible];
   }),[true,true,true,true]);
   console.log('✓ 三维桌位按堂食状态显示汉堡、进餐、待收餐具和空桌');
+  for(const target of [.5,1]) {
+    await click('quality');
+    await page.waitForFunction(q=>{
+      const g=window.__burgeria.game;
+      return g.quality===q && g.scene3d.renderer.shadowMap.enabled===(q===1);
+    },target);
+  }
   await click('toggle3d');
   await page.waitForFunction(() => !window.__burgeria.game.is3d());
   await click('r:hand:' + await page.evaluate(() => window.__burgeria.game.serving.customerId));

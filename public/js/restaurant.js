@@ -572,7 +572,11 @@ export class Restaurant {
   /** 3D 分支：房间、桌椅、家具、顾客都由 three.js 画，这里只补交互层 */
   render3d(ctx, hits) {
     this.game.scene3d.renderLobby(ctx, this);
-    for (const w of this.walkers) this.drawWalkerEntity(ctx, w, true);
+    for (const t of TABLES) {
+      if (!this.seats.some(s=>s.table===t && s.dirty>0)) continue;
+      const pt=this.game.scene3d.project(t.x,t.y,63);
+      tag(ctx,'点我收桌',pt.x-34,pt.y-14,68,colors.light,colors.ink,13,25);
+    }
     this.registerTableHits(hits);
     this.registerServeHits(hits);
     this.registerOrderHits(hits);
@@ -587,6 +591,11 @@ export class Restaurant {
     TABLES.forEach((t, ti) => {
       const dirty = this.seats.some((s) => s.table === t && s.dirty > 0);
       if (!dirty) return;
+      if (this.game.is3d()) {
+        const pt=this.game.scene3d.project(t.x,t.y,54);
+        hits.push({id:'r:clean',index:ti,x:pt.x-t.r,y:pt.y-31,w:2*t.r,h:62});
+        return;
+      }
       hits.push({
         id: 'r:clean', index: ti,
         x: t.x - t.r, y: t.y - t.r * 0.62, w: t.r * 2, h: t.r * 0.8,
@@ -598,16 +607,22 @@ export class Restaurant {
    * 点单气泡的位置。排队的人站得近，后排的气泡往上错开一格，
    * 否则两个人的气泡和「接单」按钮会叠成一团，根本分不清该点哪个。
    */
+  screenGuests() {
+    const g=this.game;
+    if (!g.is3d() || !g.scene3d.yaw) return this.walkers;
+    return this.walkers.map(w=>({...w,...g.scene3d.project(w.x,w.y),source:w}));
+  }
+
   chatAnchor(w) {
     const take = (w.kind || 'dine') === 'takeaway';
     const list = this.line(w.kind || 'dine');
-    const idx = Math.max(0, list.indexOf(w));
+    const idx = Math.max(0, list.indexOf(w.source || w));
     const lift = Math.min(2, idx) * 88;
     const line = w.chat?.[w.chatIdx] || '老板，点单！';
     return {
       take,
-      bx: take ? w.x + 8 : Math.min(824,w.x),
-      by: take ? w.y - 129 : w.y - 216 - lift,
+      bx: take ? w.x + 8 : this.game.is3d() ? [552,565,734,823][idx]??552 : Math.min(824,w.x),
+      by: take ? w.y - 129 : this.game.is3d() ? [464,379,494,406][idx]??464 : w.y - 216 - lift,
       bw: Math.max(130, 30 + line.length * 14),
       bh: 44,
     };
@@ -616,7 +631,7 @@ export class Restaurant {
   /** 「正在点单」的客人：热区对着气泡和「接单」按钮 */
   registerOrderHits(hits) {
     if (this.game.serving) return;
-    for (const w of this.walkers) {
+    for (const w of this.screenGuests()) {
       if (w.stage !== 'order_chat') continue;
       const { bx, by, bw, bh } = this.chatAnchor(w);
       hits.push({id:'r:order:'+w.id,x:w.x-33,y:w.y-106,w:66,h:112});
@@ -632,7 +647,7 @@ export class Restaurant {
   /** 交付模式：给排队中的客人加点击热区（3D / 2D 共用） */
   registerServeHits(hits) {
     if (!this.game.serving) return;
-    for (const w of this.walkers) {
+    for (const w of this.screenGuests()) {
       if (w.stage !== 'queue' && w.stage !== 'ordering') continue;
       hits.push({
         id: `r:hand:${w.id}`,
@@ -648,7 +663,7 @@ export class Restaurant {
   drawServe(ctx) {
     const order = this.game.queue.find(o=>o.id===this.game.serving?.orderId);
     if (!order) return;
-    for (const w of this.walkers) {
+    for (const w of this.screenGuests()) {
       if (w.stage !== 'queue' && w.stage !== 'ordering') continue;
       const name = (w.order ? '#'+(w.order.index+1)+' ' : '')+w.customer.name;
       const width = Math.max(68,16+name.length*11);
@@ -723,7 +738,7 @@ export class Restaurant {
   // Draw speech bubbles after the whole room so the next guest cannot obscure a button.
   drawBubbles(ctx) {
     if (this.game.serving) return;
-    for (const w of this.walkers) {
+    for (const w of this.screenGuests()) {
       if (w.stage === 'order_chat') {
         const line=w.chat?.[w.chatIdx] || '老板，点单！';
         const {bx,by,bw,bh}=this.chatAnchor(w);
@@ -758,8 +773,8 @@ export class Restaurant {
 
   drawControls(ctx) {
     const g=this.game;
-    keycap(ctx,g,'r:cook',g.queue.length?'去厨房做餐  ▶':'去厨房备餐  ▶',551,677,170,46,'primary',17);
-    if(g.mode==='solo') keycap(ctx,g,'r:shop','装修',846,361,82,44,'gold',17);
+    keycap(ctx,g,'r:cook',g.queue.length?'去厨房做餐  ▶':'去厨房备餐  ▶',529,683,170,46,'primary',17);
+    if(g.mode==='solo') keycap(ctx,g,'r:shop','装修',846,352,82,44,'gold',17);
   }
 
   drawNotice(ctx) {
