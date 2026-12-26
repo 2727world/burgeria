@@ -3,7 +3,8 @@
  * 坐标系统一为 1280×760 的逻辑分辨率。
  */
 import { HOT_SECONDS, PRIORITY_BONUS, newFlame, cookHeat, prioritySeconds, priorityTip } from './shared/flame.js';
-import { stackOf, lcsLength, makeOrderSeries, SHELF, unlockedShelf, mulberry32 } from './shared/recipes.js';
+import { serviceOrders, gapAfter, planBurger, servingHeat, freshTip, serviceGrade, sear, GREEN, OVER, PRESS_DELAY } from './shared/service.js';
+import { stackOf, lcsLength, SHELF, unlockedShelf, mulberry32 } from './shared/recipes.js';
 import {
   INGREDIENTS, DRINKS, DRINK_IDS, starterStock, infiniteStock, stockOf, freshnessOf,
   takeStock, ageInventory, inventoryValue, orderIngredients, staffEffects as computeStaff,
@@ -116,6 +117,13 @@ export class Game {
     this.combo = 0;
     this.bestCombo = 0;
     this.flame = newFlame();
+    this.press = null;
+    this.passClock = 0;
+    this.freshCount = 0;
+    this.freshMoney = 0;
+    this.handoff = 0;
+    this.receipt = null;
+    this.actionFx = [];
     this.served = 0;
     this.lost = 0;
     this.scoreSum = 0;
@@ -243,16 +251,8 @@ export class Game {
     return this.maxQueue;
   }
 
-  /**
-   * 两位客人之间隔多久：
-   * 老版本是 2.6~4.8s，三张单瞬间就满了 —— 玩家还没烤完第一片饼就被告知"又来一单"。
-   * 现在按天给到店间隔，第一天 17s 够从容做完一单，后期逐天加快到 8.5s。
-   * 网红的流量（hype）会在这个基础上再开/关水龙头。
-   */
-  arrivalGap() {
-    if (this.mode === 'duel') return 7;
-    const base = Math.max(8.5, 17 - (this.day - 1) * 1.6);
-    return clamp(base * (1 - this.hype * 0.28), 5.5, 26);
+  arrivalGap(index = 0) {
+    return this.mode === 'duel' ? 7 : gapAfter(index, this.day, this.hype);
   }
 
   get xpTarget() {
@@ -281,7 +281,10 @@ export class Game {
   setView(v) {
     this.pointerCancel();
     this.serveReturn = 0;
-    if (v === 'kitchen') this.serving = null;
+    if (v === 'kitchen') {
+      this.serving = null;
+      this.handoff = 0;
+    }
     this.view = v;
     this.audio.click();
     if (this.restaurant) this.restaurant.shopOpen = false;
@@ -409,7 +412,7 @@ export class Game {
     this.bankrupt = null;
     const seed = (Date.now() ^ (day * 7919)) >>> 0;
     const drinks = DRINK_IDS.filter((id) => this.stock(id) > 0);
-    this.pending = makeOrderSeries(seed, this.target + 4, {
+    this.pending = serviceOrders(seed, this.target, {
       day,
       unlocks: this.shelf,
       allowFries: this.stock('potato') > 0,
@@ -420,6 +423,7 @@ export class Game {
     this.newOrderPulse = 1;
     this.view = view;
     this.restaurant.reset();
+    this.restaurant.spawnTimer = 0;
     // 开局在画布上播报今天的两个目标：HUD 那行字太小，不播一次等于没交代
     if (this.goals.length) {
       this.flashHint(`今日目标：${this.goals.map((g) => `${g.icon}${g.name}`).join(' · ')}`, true);
@@ -587,32 +591,64 @@ export class Game {
     return false;
   }
 
+  // A tap is still the relaxed way to cook. Holding commits one spatula to
+  // just this side. Identifiers guard against releasing after an employee flip.
+  beginPress(i, source = 'pointer') {
+    if (this.press || this.paused || this.serving || this.view !== 'kitchen') return;
+    if (!this.grill[i]) this.addRawPatty(i);
+    const p = this.grill[i];
+    if (!p) return;
+    if ((p.flipped ? p.b : p.a) >= GREEN) {
+      this.clickGrillSlot(i);
+      return;
+    }
+    this.press = { i, side: p.active, id: p.id, since: this.elapsed, source };
+  }
+
+  endPress(source) {
+    const hold = this.press;
+    if (!hold || hold.source !== source) return;
+    this.press = null;
+    const p = this.grill[hold.i];
+    if (!this.running || this.paused || this.view !== 'kitchen' ||
+        p?.id !== hold.id || p.active !== hold.side || this.elapsed - hold.since < PRESS_DELAY) return;
+    if ((p.flipped ? p.b : p.a) >= GREEN) this.clickGrillSlot(hold.i);
+    else this.flashHint('松早了，肉饼会继续慢煎。再按住就能加速', true);
+  }
+
+  pressing(i) {
+    return this.press?.i === i && this.elapsed - this.press.since >= PRESS_DELAY;
+  }
+
   clickGrillSlot(i) {
     const patty = this.grill[i];
     if (!patty) {
       this.addRawPatty(i);
       return;
     }
-    if (this.lesson === 0 && (patty.flipped ? patty.b : patty.a) < .82) {
+    const value = patty.flipped ? patty.b : patty.a;
+    if (value < GREEN) {
       this.flashHint('等指针进入绿色区域再点肉饼');
       return;
     }
+    this.press = null;
     const q = this.pattyQuality(patty);
 
     if (!patty.flipped) {
-      if (patty.a>=.82 && patty.a<=1.03) this.addHeat(25);
+      if (patty.a <= OVER) this.addHeat(25);
+      patty.flippedAt = this.elapsed;
       patty.flipped = true;
       patty.active = 1;
       this.audio.flip();
-      this.popText(`翻面！`, L.plate.x + 60 + i * 135, L.plate.y + 30, PALETTE.gold, 16, 0.8);
+      this.action('grill', i, value <= OVER ? '漂亮翻面' : '翻晚了', value <= OVER);
       this.fx.shake = Math.max(this.fx.shake, 0.25);
       return;
     }
 
-    if (q < 0.2) {
+    if (q < 0.2 || Math.max(patty.a, patty.b) >= 1.6 && !this.effect.burnRelief) {
       this.grill[i] = null;
       this.audio.burn();
-      this.popText('焦了，丢掉', L.plate.x + 60 + i * 135, L.plate.y + 30, PALETTE.bad, 16, 0.9);
+      this.action('grill', i, '烤糊了', false);
       this.fx.shake = Math.max(this.fx.shake, 0.4);
       this.fx.flash = 0.25;
       this.fx.flashColor = [1, 0.3, 0.2];
@@ -632,10 +668,9 @@ export class Game {
     if (!patty) return false;
     const quality = q ?? this.pattyQuality(patty);
     this.grill[i] = null;
-    this.tray.push({ id: patty.id, quality, cook: patty.b });
+    this.tray.push({ id: patty.id, quality, cook: patty.b, cookedAt: this.passClock });
     this.audio.ready();
-    if (quality > 0.92) this.popText('完美肉饼', L.plate.x + 60 + i * 135, L.plate.y + 24, PALETTE.good, 16, 0.9);
-    else this.popText('出餐', L.plate.x + 60 + i * 135, L.plate.y + 24, PALETTE.text, 15, 0.7);
+    this.action('tray', this.tray.length - 1, quality > .92 ? '双面完美' : '已起锅', quality > .92);
     return true;
   }
 
@@ -643,11 +678,12 @@ export class Game {
   autoCookPatty(eff) {
     for (let i = 0; i < GRILL_SLOTS; i += 1) {
       const patty = this.grill[i];
-      if (!patty) continue;
+      if (!patty || this.pressing(i)) continue;
       if (!patty.flipped) {
         if (patty.a >= 0.9) {
           patty.flipped = true;
           patty.active = 1;
+          patty.flippedAt = this.elapsed;
           this.audio.flip();
           this.popText(`${eff.chef?.name || '厨师'}翻面`, L.plate.x + 60 + i * 135, L.plate.y + 30, '#9fdcff', 12, 0.7);
         }
@@ -733,7 +769,7 @@ export class Game {
     }
 
     const q = friesQuality(basket.t);
-    target.friesDone = { quality: q };
+    target.friesDone = { quality: q, cookedAt: this.passClock };
     const px = L.fry.x + 70 + i * 130;
     if (q >= 0.92) {
       this.addHeat(18);
@@ -748,15 +784,17 @@ export class Game {
 
   /* ------------------------------------------------------------ 装配 */
 
-  /** 小票要求与当前堆叠的第一处不符；前缀全对时返回「下一层」的索引 */
+  get plan() { return planBurger(this.activeOrder, this.stack); }
+
+  get heat() { return this.heatOf(this.activeOrder); }
+
+  heatOf(o) {
+    return servingHeat(o, this.stacks[o?.id], this.passClock, this.upgrades.warmLamp);
+  }
+
   firstMismatch() {
-    const order = this.activeOrder;
-    if (!order) return -1;
-    const need = stackOf(order.recipe);
-    for (let i = 0; i < Math.max(need.length, this.stack.length); i += 1) {
-      if (need[i] !== this.stack[i]?.type) return i;
-    }
-    return need.length;
+    const plan = this.plan;
+    return plan.wrong >= 0 ? plan.wrong : plan.complete ? plan.recipe.length : plan.next;
   }
 
   /** 当前订单每种食材「要几片 / 已放几片」，配料台的角标用它 */
@@ -780,15 +818,24 @@ export class Game {
       this.flashHint('汉堡太高了');
       return false;
     }
-    this.ensureStock(ingredientOfLayer(type));
-    this.stack.push({ type, ...extra });
-    // Each correct layer can earn charge once. Undo and redo cannot farm energy.
-    const o=this.activeOrder, n=this.stack.length;
-    if(this.mode==='solo' && n>(o.chargedLayers||0) && this.firstMismatch()===n) {
-      o.chargedLayers=n;
-      const precise=extra.align>=.98 || extra.coverage>=.92;
-      this.addHeat(precise?10:5);
+    const o = this.activeOrder;
+    const plan = this.plan;
+    const layer = { type, ...extra, serial: 1 + Math.max(0, ...this.stack.map(l => l.serial || 0)), placedAt: this.elapsed };
+    const insert = type === 'patty' && plan.wrong < 0 && plan.missing >= 0 &&
+      (plan.next === plan.missing || plan.staged);
+    // A patty fills the first reserved gap, even in the middle of a double.
+    if (insert) this.stack.splice(plan.insertedAt, 0, layer);
+    else this.stack.push(layer);
+    const after = this.plan;
+    const n = this.stack.length;
+    if (this.mode === 'solo' && n > (o.chargedLayers || 0) && after.wrong < 0) {
+      o.chargedLayers = n;
+      const precise = extra.align >= .98 || extra.coverage >= .92;
+      this.addHeat(precise ? 10 : 5);
     }
+    if (after.wrong >= 0) this.action('undo', 0, '顺序不对', false);
+    else if (after.complete) this.action('board', 0, '汉堡完成');
+    else if (after.staged && !plan.staged) this.action('board', 0, '已留肉饼位');
     this.audio.add();
     return true;
   }
@@ -932,9 +979,15 @@ export class Game {
 
   undo() {
     if (!this.stack.length) return;
-    const previous = this.stack.pop();
+    // Undo the last gesture, including a patty slid underneath staged toppings.
+    const idx = this.stack.reduce((best,l,i,a) => (l.serial || 0) >= (a[best].serial || 0) ? i : best, 0);
+    if (this.stack[idx].type === 'patty' && this.tray.length >= 4) {
+      this.flashHint('先腾出一个保温盘位置');
+      return;
+    }
+    const [previous] = this.stack.splice(idx, 1);
     if (previous.type === 'patty' && this.tray.length < 4) {
-      this.tray.unshift({ id: ++this.pattySeq, quality: previous.quality, cook: previous.cook });
+      this.tray.unshift({ id: ++this.pattySeq, quality: previous.quality, cook: previous.cook, cookedAt: previous.cookedAt });
     }
     this.clearArm = 0;
     this.audio.click();
@@ -963,7 +1016,7 @@ export class Game {
   takeTray(i) {
     const patty = this.tray[i];
     if (!patty) return;
-    if (this.pushLayer('patty', { quality: patty.quality, cook: patty.cook })) this.tray.splice(i, 1);
+    if (this.pushLayer('patty', { quality: patty.quality, cook: patty.cook, cookedAt: patty.cookedAt })) this.tray.splice(i, 1);
   }
 
   /* ------------------------------------------------------------ 水吧 */
@@ -1019,9 +1072,9 @@ export class Game {
     const order = this.activeOrder;
     if (!order) return '现在没有待做的单';
     if (!this.stack.length) return '先做一个汉堡';
-    if (this.mode !== 'solo' && (this.stack.length !== order.recipe.length-2 || this.firstMismatch() !== this.stack.length)) {
-      return '请先按小票顺序完成汉堡';
-    }
+    const plan = this.plan;
+    if (plan.wrong >= 0) return '配料顺序有误，点撤销再试';
+    if (!plan.complete) return plan.missing >= 0 ? '还缺肉饼，点保温盘里的熟饼补上' : '按小票补齐剩下的配料';
     if (order.fries && !order.friesDone) {
       return this.fryers.some((b) => b && b.orderId === order.id)
         ? '薯条还在锅里，等一下'
@@ -1051,6 +1104,7 @@ export class Game {
     const order = this.activeOrder;
     this.pointerCancel();
     this.serving = { orderId: order.id, customerId: order.customerId };
+    this.handoff = this.mode === 'solo' ? Math.max(0, 2 - (order.graceUsed || 0)) : 0;
     this.serveReturn = 0;
     this.view = 'lobby';
     this.audio.bell();
@@ -1077,13 +1131,15 @@ export class Game {
     }
     this.serving = null;
     this.serve(s.orderId);
-    this.serveReturn = 1.9;
+    this.serveReturn = this.mode === 'solo' ? .95 : 1.9;
+    this.handoff = Math.min(this.handoff, this.serveReturn);
     return true;
   }
 
   cancelServe() {
     if (!this.serving) return false;
     this.serving = null;
+    this.handoff = 0;
     this.view = 'kitchen';
     return true;
   }
@@ -1131,7 +1187,9 @@ export class Game {
     const pattyPart = w.patty * (order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1);
     const friesPart = w.fries * friesQ;
     const drinkPart = w.drink * drinkQ;
-    const speedPart = w.speed * timeRatio;
+    const heat = this.heatOf(order);
+    const speedQ = this.mode === 'solo' ? serviceGrade(order, heat, timeRatio) : timeRatio;
+    const speedPart = w.speed * speedQ;
     let score = Math.round(clamp(((seqPart + pattyPart + friesPart + drinkPart + speedPart) / total) * 100, 0, 100));
 
     const typo = stack.length !== need.length || patties.length !== order.pattyCount;
@@ -1146,7 +1204,7 @@ export class Game {
     this.stat.patty += order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1;
     this.stat.fries += order.fries ? friesQ : 1;
     this.stat.drink += order.drink ? drinkQ : 1;
-    this.stat.speed += timeRatio;
+    this.stat.speed += speedQ;
     this.stat.n += 1;
 
     const streak = score >= 85 ? this.combo + 1 : 0;
@@ -1163,7 +1221,12 @@ export class Game {
       this.flame.specials++;
       this.flashHint('金牌单完成！额外收入 ¥'+bonus);
     }
-    const pay = Math.round((8 + order.reward * (0.35 + score / 100)) * tipMult)+bonus;
+    const fresh = this.mode === 'solo' ? freshTip(heat, score, exact, streak) : 0;
+    if (fresh) {
+      this.freshCount++;
+      this.freshMoney += fresh;
+    }
+    const pay = Math.round((8 + order.reward * (0.35 + score / 100)) * tipMult) + bonus + fresh;
     this.money += pay;
     this.dayRevenue += pay;
     this.served += 1;
@@ -1184,20 +1247,20 @@ export class Game {
     const repGain = score >= 85 ? 1.4 : score >= 60 ? 0.5 : -1.8;
     this.rep = clamp(this.rep + repGain + this.bonus.rep, 0, 100);
 
-    this.lastResult = { score, exact, pay, order, need, got, bonus };
+    this.lastResult = { score, exact, pay, order, need, got, bonus, fresh, heatAge: heat.age };
 
     // 视觉反馈：在前厅交付时，分数要飘在前厅中间（厨房的坐标玩家看不到）
     const lobby = this.view === 'lobby';
     const boardCx = lobby ? 480 : L.board.x + L.board.w / 2;
     const boardY = lobby ? 218 : L.board.y;
-    this.popText(`+¥${pay}`, boardCx, boardY + 108, PALETTE.gold, 30, 1.2);
-    this.popText(`+${gained.gained} XP`, boardCx + 152, boardY + 108, '#9fdcff', 15, 1.1);
-    if (comboTip > 0) this.popText(`连击小费 +${Math.round(comboTip * 100)}%`, boardCx + 190, boardY + 120, PALETTE.gold, 14, 1.1);
-    this.popText(`${score} 分`, boardCx, boardY + 156, score >= 85 ? PALETTE.good : score >= 60 ? PALETTE.text : PALETTE.bad, 22, 1.2);
-    if (exact && score >= 95) this.popText('完美出餐！', boardCx, boardY + 182, PALETTE.gold, 26, 1.5);
-    else if (!exact) this.popText('配料顺序不对', boardCx, boardY + 182, PALETTE.bad, 18, 1.3);
-    else if (order.fries && friesQ < 0.5) this.popText('薯条拖了后腿', boardCx, boardY + 182, PALETTE.bad, 17, 1.3);
-    else if (order.drink && drinkQ < 0.5) this.popText('饮料溢出来了', boardCx, boardY + 182, PALETTE.bad, 17, 1.3);
+    const review = !exact ? '配料顺序不对' : pattyQ < .88 ? '肉饼有点过火' :
+      friesQ < .85 ? '薯条火候差一点' : drinkQ < 1 ? '饮料溢出来了' :
+      fresh ? '趁热上桌' : heat.active && !heat.left ? '下次趁热送来吧' :
+      score >= 95 ? '完美出餐' : '谢谢款待';
+    this.receipt = { review, score, pay, xp: gained.gained, fresh, bonus, streak, name: order.customer.name, t: this.time };
+    const servedWalker = this.restaurant.byId(order.customerId);
+    if (servedWalker) servedWalker.reaction = { score, t: this.elapsed, fresh };
+    if (typeof navigator !== 'undefined' && navigator.vibrate && this.phone && fresh) navigator.vibrate(18);
 
     // 网红现场打分：爆款 / 一般 / 差评，直接影响声望、现金与明天的客流
     if (order.customer.kind === 'influencer') this.evaluateInfluencer(order, score, boardCx, boardY);
@@ -1283,6 +1346,7 @@ export class Game {
     delete this.stacks[order.id];
     // 端在手上的正好是这单 → 放回厨房，别让玩家卡在「找人」状态
     if (this.serving?.orderId === order.id) {
+      this.handoff = 0;
       this.serving = null;
       this.view = 'kitchen';
     }
@@ -1461,18 +1525,30 @@ export class Game {
     }
 
     this.elapsed += dt;
+    // A single short grace period for a real delivery. Cancel and collect
+    // again cannot reset it. Returning early puts the kitchen back in motion.
+    const grace = Math.min(dt, this.handoff);
+    this.handoff -= grace;
+    if (grace && this.serving) {
+      const held = this.queue.find(o => o.id === this.serving.orderId);
+      if (held) held.graceUsed = (held.graceUsed || 0) + grace;
+    }
+    dt -= grace;
     const hot=this.mode==='solo' ? Math.min(dt,this.flame.left) : 0;
     this.flame.left=Math.max(0,this.flame.left-hot);
+    this.passClock += dt - hot;
     const eff = this.effect;
     const cookRate = (1 / COOK_TIME) * (this.upgrades.fastGrill ? 1.45 : 1) * (1 + eff.cookBoost);
     let cookingCount = 0;
 
-    for (const patty of this.grill) {
+    for (const [i, patty] of this.grill.entries()) {
       if (!patty) continue;
       cookingCount += 1;
       const side = patty.active === 0 ? 'a' : 'b';
       const before = patty[side];
-      patty[side] = Math.min(this.lesson === 0 ? .92 : 1.8, cookHeat(before,cookRate,dt,hot,.94));
+      const pressed = this.pressing(i);
+      const afterHot = sear(before, hot, cookRate, pressed, true);
+      patty[side] = Math.min(this.lesson === 0 ? .92 : 1.8, sear(afterHot, dt - hot, cookRate, pressed, false));
       if (before < .82 && patty[side] >= .82 && !eff.autoFlip) this.audio.ready();
     }
 
@@ -1548,14 +1624,15 @@ export class Game {
 
     // 交付后在前厅停留一会儿看客人入座，再自动回厨房
     if (this.serveReturn > 0) {
-      this.serveReturn -= dt;
+      this.serveReturn -= dt + grace;
       if (this.serveReturn <= 0 && this.view === 'lobby' && !this.restaurant.shopOpen) {
         this.view = 'kitchen';
+        this.handoff = 0;
       }
     }
 
     // 前厅：顾客进店、走动、点单、就座
-    this.restaurant.update(dt);
+    this.restaurant.update(dt + grace);
 
     // 耐心（服务员在岗时消耗更慢，体现「有人帮忙盯着」）
     for (const order of [...this.queue]) {
@@ -1572,7 +1649,7 @@ export class Game {
     // 烤盘滋啦声
     this.sizzleTimer -= dt;
     if (this.sizzleTimer <= 0) {
-      this.audio.setSizzle(cookingCount / GRILL_SLOTS);
+      this.audio.setSizzle(cookingCount / GRILL_SLOTS + (this.press ? .5 : 0));
       this.sizzleTimer = 0.25;
       if (cookingCount > 0) {
         this.grill.forEach((p, i) => {
@@ -1631,6 +1708,8 @@ export class Game {
       fireUps: this.flame.uses,
       goldTickets: this.flame.specials,
       goldBonus: this.flame.specials*PRIORITY_BONUS,
+      freshCount: this.freshCount,
+      freshMoney: this.freshMoney,
       accuracy: this.served ? this.scoreSum / this.served / 100 : 0,
       // 分项平均分：结算页用它告诉玩家「是汉堡叠错了，还是薯条炸糊了」
       breakdown: {
@@ -1693,6 +1772,11 @@ export class Game {
       p.vx *= 0.99;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
+  }
+
+  action(id, index, text, good = true) {
+    this.actionFx = this.actionFx.filter(f => this.time - f.t < .8 && (f.id !== id || f.index !== index));
+    this.actionFx.push({ id, index, text, good, t: this.time });
   }
 
   popText(str, x, y, color, size = 18, life = 1) {
@@ -2027,12 +2111,13 @@ export class Game {
 
   /** 松手：拖拽中的配料就地落位 / 结束挤酱 */
   pointerUp(x, y) {
-    if (!this.drag) return;
-    this.endDrag(x, y);
+    this.endPress('pointer');
+    if (this.drag) this.endDrag(x, y);
   }
 
   /** 指针跑出画面 / 被打断：当成「没放好」，不扣料 */
   pointerCancel() {
+    this.press = null;
     this.drag = null;
   }
 
@@ -2046,7 +2131,7 @@ export class Game {
     } else if(id==='fire') {
       this.fireUp();
     } else if (id === 'grill') {
-      this.clickGrillSlot(hit.index);
+      this.beginPress(hit.index);
     } else if (id === 'tray') {
       this.takeTray(hit.index);
     } else if (id === 'fry') {
@@ -2102,6 +2187,7 @@ export class Game {
     }
     if (this.paused) return false;
     if (this.restaurant?.shopOpen) return false;
+    if (this.serving && key === ' ') return this.handTo(this.serving.customerId);
     if (this.serving && key!=='Tab') return false;
     if (key === 'Tab') {
       if (this.serving) {
@@ -2111,6 +2197,16 @@ export class Game {
       this.setView(this.view === 'lobby' ? 'kitchen' : 'lobby');
       return true;
     }
+    if (this.view !== 'kitchen') return false;
+    if (['KeyJ','KeyK','KeyL','Semicolon'].includes(code)) {
+      this.beginPress(['KeyJ','KeyK','KeyL','Semicolon'].indexOf(code), code);
+      return true;
+    }
+    if (code === 'KeyQ' || code === 'KeyE') {
+      if (this.queue.length) this.dispatch({id:'ticket',index:(this.selected + (code === 'KeyE' ? 1 : -1) + this.queue.length) % this.queue.length});
+      return true;
+    }
+    if (code === 'KeyT') { this.takeTray(0); return true; }
     if(code==='KeyF' && this.mode==='solo' && this.view==='kitchen') {
       this.fireUp();
       return true;

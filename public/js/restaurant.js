@@ -252,7 +252,6 @@ export class Restaurant {
     w.bubble = 1.6;
     w.chat = null;
     w.mood = 1;
-    this.game.audio.bell();
     this.game.popText('✓ 记单', w.x, w.y - 158, PALETTE.good, 16, 1);
     this.notice = { text: `${w.customer.name} 的单已记下`, life: 2 };
     return true;
@@ -285,6 +284,9 @@ export class Restaurant {
 
     // 进店：看下一位客人是堂食还是外带，各看各的队列有没有空
     this.spawnTimer -= dt;
+    if (this.game.mode === 'solo' && !this.game.queue.length && !this.game.reserved) {
+      this.spawnTimer = Math.min(this.spawnTimer, .22);
+    }
     const nextTakeaway = !!this.game.pending?.[0]?.takeaway;
     const hasRoom = nextTakeaway
       ? this.line('takeaway').length < this.takeoutCapacity
@@ -293,8 +295,13 @@ export class Restaurant {
       const reserved = this.game.reserveCustomer();
       if (reserved) {
         this.spawn(reserved);
-        // 到店间隔由 Game.arrivalGap() 给：前几天的客人不会一拥而上
-        this.spawnTimer = this.game.arrivalGap() * (0.86 + Math.random() * 0.28);
+        if (this.game.mode === 'solo' && reserved.index === 0) {
+          // At opening the first guest is already at the till.
+          const w = this.byId(reserved.id);
+          const slot = reserved.takeaway ? TAKEOUT_SLOTS[0] : QUEUE_SLOTS[0];
+          Object.assign(w, slot, { tx: slot.x, ty: slot.y, stage: 'queue' });
+        }
+        this.spawnTimer = this.game.arrivalGap(reserved.index);
       } else {
         this.spawnTimer = 0.5;
       }
@@ -309,7 +316,7 @@ export class Restaurant {
       const queueList = kind === 'takeaway' ? takeLine : dineLine;
 
       // 排队位随队列变化（两条队伍各排各的）
-      if (w.stage === 'queue' || w.stage === 'ordering') {
+      if (w.stage === 'queue' || w.stage === 'ordering' || w.stage === 'order_chat') {
         const idx = queueList.indexOf(w);
         if (idx >= 0 && idx < slots.length) {
           w.tx = slots[idx].x;
@@ -318,10 +325,11 @@ export class Restaurant {
       }
 
       // 移动
-      if (w.stage !== 'eat' && w.stage !== 'ordering' && w.stage !== 'order_chat') {
+      if (w.stage !== 'eat') {
         const d = dist(w.x, w.y, w.tx, w.ty);
         if (d > 2) {
-          const step = Math.min(d, WALK_SPEED * dt);
+          const rate = this.game.mode === 'solo' && ['enter','queue'].includes(w.stage) ? 206 : WALK_SPEED;
+          const step = Math.min(d, rate * dt);
           const nx = (w.tx - w.x) / d;
           const ny = (w.ty - w.y) / d;
           w.x += nx * step;
@@ -382,8 +390,10 @@ export class Restaurant {
           w.chatT = 0.62;
           this.game.audio.talk?.();
         }
-        // 服务员在岗时几秒就记好单；没人的时候 6.5 秒兜底，免得流程卡死
-        if (this.time - (w.chatAt || 0) > (eff.autoOrder ?? 6.5)) this.takeOrder(w.id);
+        const solo = this.game.mode === 'solo';
+        const wait = this.game.view === 'kitchen' ? 1.2 : 3.6;
+        const auto = solo ? wait * (eff.autoOrder ?? 6.5) / 6.5 : (eff.autoOrder ?? 6.5);
+        if (this.time - (w.chatAt || 0) > auto) this.takeOrder(w.id);
       }
 
       // 心情（由订单剩余耐心决定）

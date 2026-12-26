@@ -291,7 +291,7 @@ glCanvas.addEventListener('pointerdown', (ev) => {
 // 拖拽配料要能「松手落位」：抬起事件挂在 window 上，
 // 鼠标拖到画布外再松手也不会卡住一只「拿在手里」的配料
 const endPointer = (ev) => {
-  if (!ev.isPrimary || !game.drag) return;
+  if (!ev.isPrimary || (!game.drag && !game.press)) return;
   const {W,H} = game.phone || VIEW;
   const p = toLogical(ev);
   game.pointerUp(
@@ -301,15 +301,19 @@ const endPointer = (ev) => {
 };
 window.addEventListener('pointerup', endPointer);
 window.addEventListener('pointercancel', () => {
-  if (game.drag) game.pointerCancel();
+  game.pointerCancel();
 });
 glCanvas.addEventListener('pointerleave', (ev) => {
   // 离开画布时如果还按着，不算取消：鼠标可能在画布外松手
-  if (ev.buttons === 0 && game.drag) game.pointerCancel();
+  if (ev.buttons === 0 && (game.drag || game.press?.source === 'pointer')) game.pointerCancel();
 });
+
+window.addEventListener('keyup', ev => game.endPress(ev.code));
+window.addEventListener('blur', () => game.pointerCancel());
 
 window.addEventListener('keydown', (ev) => {
   if (voyage.key(ev) || rush.key(ev)) return;
+  if (game.running && ev.repeat) return;
   // 模态层开着时 Esc 只关模态：不然会把底下的游戏悄悄解冻（经营面板是暂停态的）
   const modalOpen = $$('.modal.is-active').length > 0;
   if (ev.key === 'Escape' && modalOpen) {
@@ -901,7 +905,8 @@ function handleDayEnd(summary) {
     ['饮料', `${b.drink ?? 0}`],
     ['翻台', `${summary.turnovers || 0} 次`],
   ];
-  $('#dayend-skills').textContent='火力全开 '+summary.fireUps+' 次 · 金牌单 '+summary.goldTickets+' 份 · 奖励 ¥'+summary.goldBonus+' 已计入收入';
+  $('#dayend-skills').textContent =
+    '趁热送达 '+summary.freshCount+' 单（+¥'+summary.freshMoney+'） · 金牌 '+summary.goldTickets+' 单（+¥'+summary.goldBonus+'） · 火力全开 '+summary.fireUps+' 次';
   $('#dayend-stats').innerHTML = items
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
     .join('');

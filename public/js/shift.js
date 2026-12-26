@@ -24,6 +24,7 @@ export function saveShift(game) {
     day:game.day,
     game:pick(game,gameKeys),
     flame:newFlame(game.flame),
+    pass:pick(game,['passClock','freshCount','freshMoney','handoff']),
     room:{
       ...pick(r,roomKeys),
       seats:r.seats.map(({dirty,taken})=>({dirty,taken})),
@@ -63,6 +64,12 @@ export function restoreShift(game,shift) {
     }));
     Object.assign(diner,pick(r,roomKeys),{walkers,seats});
     Object.assign(game,pick(s,gameKeys),{hintLife:0,paused:true,flame:newFlame(shift.flame)});
+    for (const key of ['passClock','freshCount','freshMoney','handoff']) {
+      const v = shift.pass?.[key];
+      game[key] = Number.isFinite(v) && v >= 0 ? v : key === 'passClock' ? s.elapsed : 0;
+    }
+    game.handoff = Math.min(game.handoff,2);
+    game.pointerCancel();
     return true;
   } catch {
     // Recover a readable day save if a partial write lost the in-progress section.
