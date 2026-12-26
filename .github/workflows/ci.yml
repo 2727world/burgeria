@@ -130,6 +130,9 @@ jobs:
       - name: 竖屏、练习厨房与中途存档
         run: npm run test:seaside
 
+      - name: 完整营业日、触摸压煎、键盘、备料与热度
+        run: npm run test:line
+
       - name: 厨房火力、技能倒计时、存档与金牌单
         run: npm run test:flame
 
