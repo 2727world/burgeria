@@ -40,11 +40,14 @@ export function guide(game) {
         v < .82 ? '看到绿色就松手' : '现在松开，别错过火候', idx);
     }
   }
-  const hot = grill.findIndex(p => p && (p.flipped ? p.b : p.a) >= .82);
+  const hot = grill.findIndex(p => p && (p.flipped ? p.b : p.a) >= .82 &&
+    (!p.flipped || game.tray.length < 4 || Math.max(p.a,p.b) >= 1.6 && !game.effect.burnRelief));
   if (hot >= 0) {
     const p = grill[hot];
+    if (p.flipped && Math.max(p.a,p.b) >= 1.6 && !game.effect.burnRelief)
+      return action('grill','清理烤位 ' + (hot+1),'肉饼烤糊了，点一下腾出烤位',hot);
     return action('grill', (p.flipped ? '起锅' : '翻面') + ' · 烤位 ' + (hot+1),
-      p.flipped ? '点肉饼，取到保温盘' : '点一下翻面，按住能加速压煎', hot);
+      p.flipped ? '点一下起锅，或直接拖到汉堡上' : '点一下翻面，按住能加速压煎', hot);
   }
   const ready = game.fryers.findIndex(b => b?.t >= .85);
   if (ready >= 0) return action('fry','薯条起锅 · #' + (game.fryers[ready].index+1),'点金黄的炸篮装盒',ready);
@@ -55,7 +58,7 @@ export function guide(game) {
   if (missing > game.tray.length + grill.filter(Boolean).length && free !== -1)
     return action('grill',missing > 1 ? '双层堡 · 同时煎两片' : '放一片生肉饼','按住烤位加速，绿区松手翻面',free);
   if (next === 'patty' && game.tray.length) return action('tray', staged ? '补上牛肉饼' : '放上牛肉饼',
-    staged ? '点熟饼，夹进预留的位置' : '点保温盘里的熟肉饼',0);
+    staged ? '点熟饼，夹进预留的位置' : '点熟饼，也能拖到其他小票',0);
   if (o.fries && !o.friesDone && !basket) {
     const empty = game.fryers.indexOf(null);
     if (empty >= 0) return action('fry','炸一份薯条','点空炸篮，变金黄后再点一次',empty);

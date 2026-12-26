@@ -33,6 +33,7 @@ export function planBurger(order, stack = []) {
   const prep = recipe.findIndex((v, i) => v !== 'patty' && !slots[i]);
   const complete = !!order && wrong < 0 && next === -1;
   return { recipe, slots, missing, insertedAt, next, prep, filled, wrong, complete,
+    canAddPatty: wrong < 0 && missing >= 0 && next === missing,
     staged: missing >= 0 && insertedAt < filled && wrong < 0 };
 }
 

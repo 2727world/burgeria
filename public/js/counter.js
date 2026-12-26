@@ -230,7 +230,7 @@ export function drawTickets(c,g,p) {
   g.queue.forEach((o,index)=>{
     const active = g.selected === index;
     const h = active ? activeH : otherH;
-    const rect = {id:'ticket', index, x,y,w,h};
+    const rect = {id:'ticket', index, orderId:o.id, x,y,w,h};
     const compact = h < 136;
     const tiny = h < 80;
     const ratio = Math.max(0, o.patienceLeft / o.maxPatience);

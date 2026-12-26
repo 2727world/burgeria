@@ -65,7 +65,7 @@ function recipe(c,g) {
     const special=t.priorityLeft>0;
     const info=special?(width>75?'金牌 ':'★')+Math.ceil(t.priorityLeft)+'s':'#'+(t.index+1)+(width>75?' '+t.customer.name:'');
     label(c,info,x+(width-4)/2,86,13,special?red:ink,'center');
-    g.hits.push({id:'ticket',index:i,x,y:64,w:width-2,h:40});
+    g.hits.push({id:'ticket',index:i,orderId:t.id,x,y:64,w:width-2,h:40});
   }
   if (n<4) label(c,g.mode==='practice'?'不限时':Math.ceil(o.patienceLeft/1000)+' 秒',396,85,15,teal,'right');
   drawStrip(c,o,g,18,104,284,39,true);
