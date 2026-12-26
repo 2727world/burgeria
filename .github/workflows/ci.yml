@@ -133,6 +133,9 @@ jobs:
       - name: 完整营业日、触摸压煎、键盘、备料与热度
         run: npm run test:line
 
+      - name: 跨小票拖动、保温盘与新旧存档扣料
+        run: npm run test:pass
+
       - name: 厨房火力、技能倒计时、存档与金牌单
         run: npm run test:flame
 

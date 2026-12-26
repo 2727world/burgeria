@@ -11,6 +11,7 @@
     "check": "node scripts/check.mjs",
     "test": "node scripts/smoke.mjs",
     "test:voyage": "node scripts/voyage.mjs",
+    "test:pass": "node scripts/pass.mjs",
     "test:line": "node scripts/linecook.mjs",
     "test:service": "node scripts/service.mjs",
     "test:flame": "node scripts/flame.mjs",

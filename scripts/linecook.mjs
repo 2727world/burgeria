@@ -1,53 +1,12 @@
 /** A real primary pointer, touch and keyboard playthrough. Only simulation
  * time is advanced manually, not the food, tickets, timers or result. */
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { line } from './line-tools.mjs';
 
-const browser=await chromium.launch({args:['--disable-webgl']});
-const url=process.argv[2]||'http://localhost:5173';
-const page=await browser.newPage({viewport:{width:1280,height:760},hasTouch:true});
-const errors=[];
-page.on('pageerror',e=>errors.push(e.message));
-page.setDefaultTimeout(12_000);
-const read = fn => page.evaluate(fn);
-const draw = () => read(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
-const advance = async n => {await page.evaluate(t=>window.advance(t),n); await draw();};
-const spot = async (id,index) => {
-  const result=await page.evaluate(([id,index])=>{
-    const {game:g}=window.__burgeria;
-    const h=g.hits.find(h=>h.id===id && (index===undefined||h.index===index));
-    if(!h) return null;
-    const r=document.getElementById('gl').getBoundingClientRect();
-    return [r.left+(h.x+h.w/2)*r.width/(g.phone?.W||1280),r.top+(h.y+h.h/2)*r.height/(g.phone?.H||760)];
-  },[id,index]);
-  assert(result,id+' '+index+' must have a live hit target');return result;
-};
-async function tap(id,index){
-  const pt=await spot(id,index);
-  await page.mouse.click(...pt);
-  await advance(.16);
-}
-const key=async k=>{await page.keyboard.press(k);await advance(.12);};
-const screenshot=async name=>{
-  if(process.env.SHOTS) await page.screenshot({path:'shots/'+name+'.jpg',quality:93});
-};
+const {browser,page,read,draw,advance,spot,tap,key,touch,screenshot,errors,open,studio}=await line();
 
 async function play() {
-  await page.goto(url,{waitUntil:'networkidle'});
-  await page.click('#btn-solo');await page.click('#btn-tutorial-ok');
-  await page.waitForFunction(()=>window.__burgeria.game.running);
-  await read(()=>{
-    const g=window.__burgeria.game,step=g.update.bind(g);
-    window.advance=n=>{while (n>1e-6 && g.running){step(Math.min(.025,n));n-=.025;}};
-    g.update=()=>{};
-    window.advance(.3);
-  });
-  await draw();
-  const id=await read(()=>window.__burgeria.game.restaurant.walkers[0].id);
-  await tap('r:order:'+id);
-  await tap('r:cook');
-  const cd=await page.context().newCDPSession(page);
-  const touch=async (type,pt)=>cd.send('Input.dispatchTouchEvent',{type,touchPoints:pt?[{x:pt[0],y:pt[1]}]:[]});
+  await open();
   await page.setViewportSize({width:390,height:844});
   await page.waitForFunction(()=>window.__burgeria.game.phone);
   await draw();
@@ -123,8 +82,17 @@ async function play() {
     await advance(1.2);
   }
   await page.locator('#screen-dayend.is-active').waitFor();
+  if (studio) assert(await read(()=>{
+    const g=window.__burgeria.game;
+    return g.is3d() && g.scene3d.renderer.getContext().getError()===0;
+  }));
   const summary=await read(()=>window.__burgeria.game.summary());
   console.log(JSON.stringify({orders,seconds:summary.durationMs/1000,tips:summary.freshMoney}));
+  const consumed=await read(()=>window.__burgeria.game.consumed);
+  assert.equal(consumed.patty,5);
+  assert.equal(consumed.potato,2);
+  assert.equal(consumed.cola,1);
+  assert.equal(consumed.bun,4);
   assert.equal(summary.served,4);
   assert.equal(summary.lost,0);
   assert.equal(summary.freshCount,4);
