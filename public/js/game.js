@@ -170,7 +170,7 @@ export class Game {
     this.view = 'lobby';        // lobby 前厅 / kitchen 厨房
     this.serving = null;        // 端在手上、还没交给客人的单 { orderId }
     this.serveReturn = 0;       // 交付后回厨房的倒计时
-    this.stat = { seq: 0, patty: 0, fries: 0, drink: 0, speed: 0, n: 0 };
+    this.stat = { seq: 0, patty: 0, fries: 0, drink: 0, speed: 0, n: 0, baskets: 0, cups: 0 };
     this.decor = {};            // 已购家具 { id: true }
     this.reserved = 0;          // 已从 pending 取出、还没下单的顾客
     this.takeawayServed = 0;    // 打包带走的单数（不占座，翻台压力小）
@@ -1244,8 +1244,12 @@ export class Game {
     // 分项记进当天统计，结算页能看到「汉堡 / 薯条 / 速度」各自多少分
     this.stat.seq += seqPart / w.seq;
     this.stat.patty += order.pattyCount ? clamp(patties.length / order.pattyCount, 0, 1) * pattyQ : 1;
-    this.stat.fries += order.fries ? friesQ : 1;
-    this.stat.drink += order.drink ? drinkQ : 1;
+    // Older saves counted absent sides as perfect. Keep that denominator
+    // for their existing scores, then average only actual side orders.
+    this.stat.baskets ??= this.stat.n;
+    this.stat.cups ??= this.stat.n;
+    if (order.fries) { this.stat.fries += friesQ; this.stat.baskets++; }
+    if (order.drink) { this.stat.drink += drinkQ; this.stat.cups++; }
     this.stat.speed += speedQ;
     this.stat.n += 1;
 
@@ -1490,8 +1494,8 @@ export class Game {
       this.audio.error();
       return 0;
     }
-    this.money -= cost;
-    this.spent.purchases += cost;
+    this.money = Math.round((this.money - cost) * 10) / 10;
+    this.spent.purchases = Math.round((this.spent.purchases + cost) * 10) / 10;
     addStock(this.inv, id, n, item.shelf);
     this.refreshMenu();
     this.audio.money();
@@ -1748,6 +1752,8 @@ export class Game {
 
   summary() {
     const n = Math.max(1, this.stat.n);
+    const baskets = this.stat.baskets ?? this.stat.n;
+    const cups = this.stat.cups ?? this.stat.n;
     return {
       day: this.day,
       money: this.money,
@@ -1767,8 +1773,8 @@ export class Game {
       breakdown: {
         burger: Math.round((this.stat.seq / n) * 100),
         patty: Math.round((this.stat.patty / n) * 100),
-        fries: Math.round((this.stat.fries / n) * 100),
-        drink: Math.round((this.stat.drink / n) * 100),
+        fries: baskets ? Math.round(this.stat.fries / baskets * 100) : null,
+        drink: cups ? Math.round(this.stat.drink / cups * 100) : null,
         speed: Math.round((this.stat.speed / n) * 100),
       },
       finance: this.lastFinance || dayCosts({ revenue: this.dayRevenue }),

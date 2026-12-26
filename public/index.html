@@ -8,6 +8,7 @@
 <link rel="preload" href="/fonts/Baloo2-800-latin.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/css/app.css" />
 <link rel="stylesheet" href="/css/bay.css" />
+<link rel="stylesheet" href="/css/close.css" />
 <link rel="stylesheet" href="/css/rush.css" />
 <link rel="stylesheet" href="/css/voyage.css" />
 <link rel="stylesheet" href="/css/friends.css" />
@@ -264,16 +265,30 @@
         <!-- 卡片自己滚，按钮单独占底部一行：内容再多也不会被按钮压住 -->
         <div class="dock">
           <div class="card card--wide dayend">
-            <h2 id="dayend-title">第 1 天 · 打烊</h2>
-            <div class="grid grid--6" id="dayend-stats"></div>
-            <p class="xp-line" id="dayend-skills"></p>
-            <div class="goals" id="dayend-goals"></div>
-            <div class="finance" id="dayend-finance"></div>
-            <p class="xp-line" id="dayend-xp"></p>
-            <p class="rank-line" id="dayend-rank"></p>
-            <p class="unlock-line" id="dayend-unlock" hidden></p>
-            <h3>升级厨房</h3>
-            <div class="upgrades" id="upgrade-list"></div>
+            <section class="shift-report">
+              <div class="shift-header">
+                <img src="/art/miso.svg" alt="" width="76" height="76" />
+                <div>
+                  <h2 id="dayend-title">第 1 天 · 打烊</h2>
+                  <p class="rank-line" id="dayend-rank"></p>
+                </div>
+                <b id="shift-stamp"></b>
+              </div>
+              <div class="grid grid--6" id="dayend-stats"></div>
+              <p id="dayend-skills"></p>
+              <div class="goals" id="dayend-goals"></div>
+              <div class="finance" id="dayend-finance"></div>
+              <p class="xp-line" id="dayend-xp"></p>
+            </section>
+            <section class="shift-prep">
+              <div class="upgrade-heading">
+                <h3>升级厨房</h3>
+                <b id="upgrade-budget" aria-live="polite"></b>
+              </div>
+              <div class="upgrades" id="upgrade-list"></div>
+              <p id="shift-advice"></p>
+              <p class="unlock-line" id="dayend-unlock" hidden></p>
+            </section>
           </div>
           <div class="btns btns--dock">
             <button class="btn btn--primary" id="btn-next-day">继续营业</button>
@@ -401,11 +416,12 @@
             <button class="icon-btn" data-close>✕</button>
           </div>
           <ol class="steps">
-            <li><b>接单</b>　点前厅顾客的气泡，或等店员自动记单。点小票可以切换汉堡，各单分开保存。</li>
+            <li><b>接单</b>　点顾客的气泡，或等店员自动记单。横屏点右上角 2D / 3D 切换画面。三维前厅可以拖地面转动视角。</li>
             <li><b>煎肉</b>　点一下让肉饼慢慢煎，到绿区再点。想赶时间就按住烤位压煎，绿区松手翻面，再压另一面。起锅可直接拖到汉堡或其他小票上。</li>
             <li><b>叠料</b>　肉饼还没熟也能按小票依次铺配料。酱汁可以从左抹到右。点保温盘里的熟饼，它会夹进预留的位置。</li>
             <li><b>配餐</b>　只做顾客点的配餐。点炸篮下薯条，金黄时再点一次。饮料最后接，放久了会溢出。</li>
             <li><b>火力全开</b>　营业时在绿区翻面、起锅或按配方加料可蓄力。满格点火焰或按 F，7.5 秒内烹饪加快并保温，顾客耐心和金牌倒计时暂停。</li>
+            <li><b>客人口味</b>　从第二天起，看看小票上的偏好。赶时间的客人先送，拍照的客人要摆得齐。拖到面包正中，火力攒得更快。</li>
             <li><b>金牌单</b>　倒计时内按配方送到并拿到 85 分，额外赚 ¥16。超时仍可正常交餐。</li>
             <li><b>海湾快送</b>　左右换道接汉堡，开到码头客人面前交单。满能量按空格冲浪，登上绿色跳板可以飞越障碍。</li>
             <li><b>出餐</b>　肉饼或薯条先起锅就开始计时。8 秒内趁热交给客人，满 85 分多赚 ¥4～12。保温灯多留 4 秒。</li>
@@ -422,7 +438,7 @@
             <button class="icon-btn" data-close data-tutorial-close>✕</button>
           </div>
           <ol class="steps">
-            <li><b>点气泡接单</b>　进厨房后，跟着高亮的工位走。</li>
+            <li><b>点气泡接单</b>　跟着高亮的工位走。横屏点右上角 3D 可以切换画面。</li>
             <li><b>两面都煎香</b>　按住烤位加速，绿区松手翻面。再按住，绿区松手起锅。</li>
             <li><b>腾出手备料</b>　轻点烤位就能慢煎。先铺芝士、生菜，再把熟饼拖到面包上。</li>
             <li><b>看清配餐</b>　有薯条才点炸篮，变金黄再取。饮料最后接。</li>

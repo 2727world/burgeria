@@ -115,8 +115,7 @@ ok(
 );
 ok(dayend.money > beforeMoney - 100, '奖金确实进了账（没有被房租吃掉到异常值）');
 
-// 结算页内容比一屏高，主按钮靠 sticky 吸底。这里量真实几何，
-// 别只靠截图肉眼判断「看起来没被裁」
+// 桌面结算用两栏摆下完整账单和三件设备，底部操作行独立。短屏滚动由 linecook 覆盖。
 const fit = await page.evaluate(() => {
   // 新布局：卡片自己滚，按钮独立占底部一行。按钮必须在视口内且不压住卡片内容
   const card = document.querySelector('.card--wide.dayend');
@@ -131,12 +130,16 @@ const fit = await page.evaluate(() => {
     btnsTop: Math.round(b.top),
     cardBottom: Math.round(c.bottom),
     btnsH: Math.round(b.height),
-    scrollable: card.scrollHeight > card.clientHeight + 1,
+    visible: [...card.querySelectorAll('.upgrade')].filter(el=>{
+      const r=el.getBoundingClientRect();
+      return r.top>=c.top && r.bottom<=c.bottom && r.left>=c.left && r.right<=c.right &&
+        el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }).length,
   };
 });
 ok(fit?.inside, `按钮在卡片下方、不遮挡内容（按钮顶 ${fit?.btnsTop} / 卡片底 ${fit?.cardBottom}）`);
 ok(fit?.inView, `按钮完整落在视口内（高 ${fit?.btnsH}）`);
-ok(fit?.scrollable, '卡片内容超高时自己滚动（升级区滚得到）');
+ok(fit?.visible===3, '首日打烊时三件设备完整可见，可以直接点击');
 // 开局那条 toast 2.2s 才消失，会压在标题上，截图前收掉
 await page.evaluate(() => document.querySelector('#toast')?.classList.remove('is-on'));
 await wait(300);

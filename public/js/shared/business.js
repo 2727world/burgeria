@@ -5,6 +5,14 @@
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// A good first shift covers one lasting investment with cash left for wages.
+// Existing save files keep their boolean ownership flags.
+export const UPGRADES = [
+  { id:'fastGrill', name:'速烤铁板', desc:'肉饼煎熟速度 +45%', price:228 },
+  { id:'warmLamp', name:'保温射灯', desc:'保温多 4 秒，耐心 +35%', price:208 },
+  { id:'secretSauce', name:'秘制酱料', desc:'85 分起，餐费收入 +50%', price:318 },
+];
+
 /* ------------------------------------------------------------------ 食材 */
 
 /**

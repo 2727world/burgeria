@@ -11,7 +11,7 @@ import { Sfx } from './audio.js';
 import { api, DuelClient, track } from './net.js';
 import { makeOrderSeries, LAYERS, UNLOCK_ORDER, CUSTOMER_TYPES, mulberry32 } from './shared/recipes.js';
 import {
-  INGREDIENTS, DRINKS, DRINK_IDS, ROLES, PLATFORMS, makeCandidate, dailyWages,
+  INGREDIENTS, DRINKS, DRINK_IDS, UPGRADES, ROLES, PLATFORMS, makeCandidate, dailyWages,
   cartTotal, rentOf, inventoryValue, stockOf, freshnessOf, starterStock,
 } from './shared/business.js';
 import { titleOf, xpNeed } from './shared/progress.js';
@@ -57,12 +57,6 @@ const rush = new RushScreen({
     $('#btn-rush').focus({ preventScroll: true });
   },
 });
-
-const UPGRADES = [
-  { id: 'fastGrill', name: '速烤铁板', desc: '肉饼熟得更快 +45%', price: 48, icon: '🔥' },
-  { id: 'warmLamp', name: '保温射灯', desc: '趁热期 +4 秒，顾客耐心 +35%', price: 56, icon: '💡' },
-  { id: 'secretSauce', name: '秘制酱料', desc: '小费收入 +50%', price: 64, icon: '🧂' },
-];
 
 const store = {
   get name() {
@@ -174,6 +168,7 @@ function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   const phone = portraitLayout(w,h);
   if (!!game.phone !== !!phone) {
+    $('#toast')?.classList.remove('is-on');
     game.pointerCancel();
     game.hits = [];
   }
@@ -903,15 +898,28 @@ function handleDayEnd(summary) {
 
   const b = summary.breakdown || {};
   const items = [
-    ['出餐', `${summary.served} 单`],
-    ['平均分', `${Math.round((summary.accuracy || 0) * 100)}`],
-    ['汉堡', `${b.burger ?? 0}`],
-    ['薯条', `${b.fries ?? 0}`],
-    ['饮料', `${b.drink ?? 0}`],
-    ['翻台', `${summary.turnovers || 0} 次`],
+    ['出餐', summary.served+' 单'],
+    ['平均分', Math.round(summary.accuracy*1000)/10],
+    ['连击', '×'+summary.bestCombo],
+    ['肉饼', b.patty ?? 0],
+    ['薯条', b.fries ?? '—'],
+    ['饮料', b.drink ?? '—'],
   ];
-  $('#dayend-skills').textContent =
-    '趁热送达 '+summary.freshCount+' 单（+¥'+summary.freshMoney+'） · 金牌 '+summary.goldTickets+' 单（+¥'+summary.goldBonus+'） · 火力全开 '+summary.fireUps+' 次';
+  const gold = summary.served && summary.freshCount===summary.served && !summary.lost;
+  const stamp = $('#shift-stamp');
+  stamp.textContent = gold ? '全单趁热' : summary.lost ? '流失 '+summary.lost+' 单' : '全部送达';
+  stamp.classList.toggle('is-warm', !!gold);
+  $('#dayend-skills').textContent = '趁热 '+summary.freshCount+' 单  +¥'+summary.freshMoney+
+    '　·　金牌 '+summary.goldTickets+' 单  +¥'+summary.goldBonus+'　·　点火 '+summary.fireUps+' 次';
+  const tip = summary.lost ? '客人等太久了。先做快到期的小票，第二个烤位可以同时开火。'
+    : b.patty<91 ? '留意肉饼火候。第一面进绿区就松手，第二面熟了直接拖到汉堡。'
+    : b.fries!=null && b.fries<95 ? '薯条下锅后再开始煎肉。看到炸篮变成金黄色，记得先捞起来。'
+    : b.drink!=null && b.drink<98 ? '饮料装满后会溢出来。等肉饼翻面后再接，留出出餐时间。'
+    : summary.freshCount<summary.served ? '肉饼还在煎时先把冷配料铺好。热食一起起锅，能拿到更多小费。'
+    : summary.fireUps===0 ? '试试攒满火力后按 F，多张小票一起做，火力全开时热度和耐心都不掉。'
+    : '下一天可以试着双线备餐。把肉饼拖给另一张小票，手头这份汉堡会留在原位。';
+  $('#shift-advice').textContent = tip;
+  $('#screen-dayend .dayend').scrollTop = 0;
   $('#dayend-stats').innerHTML = items
     .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`)
     .join('');
@@ -942,7 +950,7 @@ function handleDayEnd(summary) {
       </div>
       <div class="finance__net ${net >= 0 ? 'is-good' : 'is-bad'}">
         <em>今日净额</em><b>${net >= 0 ? '+' : '-'}¥${Math.abs(net)}</b>
-        <span>现金结余 ${cashText(summary.money)}</span>
+        <span>打烊时 ${cashText(summary.money)}</span>
       </div>
       ${inf ? `<p class="finance__inf ${inf.verdict === 'bad' || inf.verdict === 'walkout' ? 'is-bad' : 'is-good'}">
         📹 ${inf.text}</p>` : ''}`;
@@ -1047,7 +1055,7 @@ function renderGoalPanel(el, goals = [], payout = null) {
 
 /** 金额文案：负数写成 -¥14 而不是 ¥-14 */
 function cashText(v) {
-  const n = Math.round(Number(v) || 0);
+  const n = Math.round((Number(v) || 0)*10)/10;
   return n < 0 ? `-¥${Math.abs(n)}` : `¥${n}`;
 }
 
@@ -1119,13 +1127,17 @@ function handleBankrupt(summary) {
 }
 
 function renderUpgrades() {
+  $('#upgrade-budget').textContent = '可用 ' + cashText(game.money);
   $('#upgrade-list').innerHTML = UPGRADES.map((u) => {
     const owned = !!game.upgrades[u.id];
     const poor = game.money < u.price;
-    return `<button class="upgrade ${owned ? 'is-owned' : poor ? 'is-poor' : ''}" data-up="${u.id}">
-      <b>${u.icon} ${u.name}</b>
-      <small>${u.desc}</small>
-      <em>${owned ? '已拥有' : `¥${u.price}`}</em>
+    const price = owned ? '已购入' : '¥'+u.price;
+    const balance = owned ? '生效中' : poor ? '还差 '+cashText(u.price-game.money) : '购买后 '+cashText(game.money-u.price);
+    return `<button class="upgrade ${owned ? 'is-owned' : poor ? 'is-poor' : ''}"
+      data-up="${u.id}" ${owned?'disabled':''}>
+      <svg viewBox="0 0 80 80" aria-hidden="true"><use href="/art/tools.svg#${u.id}"/></svg>
+      <span><b>${u.name}</b><small>${u.desc}</small></span>
+      <span><em>${price}</em><small>${balance}</small></span>
     </button>`;
   }).join('');
 
@@ -1163,6 +1175,7 @@ function openManage(tab = null) {
   if (!already) {
     manage.pausedBy = game.running && !game.paused;
     if (game.running) {
+      game.pointerCancel();
       game.paused = true;
       audio.setSizzle(0);
     }
@@ -1173,12 +1186,13 @@ function openManage(tab = null) {
 }
 
 function resumeFromManage() {
+  if (game.dayOver && $('#screen-dayend').classList.contains('is-active')) renderUpgrades();
   if (manage.pausedBy && game.running) game.paused = false;
   manage.pausedBy = false;
 }
 
 function money(n) {
-  return `¥${Math.round(n)}`;
+  return cashText(n);
 }
 
 /** 单价这种小数字别四舍五入成 ¥1 */

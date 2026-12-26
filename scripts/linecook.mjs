@@ -1,6 +1,7 @@
 /** A real primary pointer, touch and keyboard playthrough. Only simulation
  * time is advanced manually, not the food, tickets, timers or result. */
 import assert from 'node:assert/strict';
+import { UPGRADES } from '../public/js/shared/business.js';
 import { line } from './line-tools.mjs';
 
 const {browser,page,read,draw,advance,spot,tap,key,touch,screenshot,errors,open,studio}=await line();
@@ -100,6 +101,44 @@ async function play() {
   assert.equal(summary.goldTickets,1);
   assert(orders.every(o=>o.score>=85));
   assert(summary.durationMs<50_000);
+  const gear=UPGRADES.find(u=>u.id==='fastGrill');
+  const budget=page.locator('#upgrade-budget');
+  const gearBox=page.locator('#upgrade-list');
+  assert.equal(await budget.textContent(),'可用 ¥'+summary.money);
+  console.log('打烊资金',summary.money);
+  await screenshot('close');
+  const buy=page.locator('[data-up="fastGrill"]');
+  await buy.click();
+  assert(await buy.isDisabled());
+  const next=summary.money-gear.price;
+  assert.equal(await budget.textContent(),'可用 ¥'+next);
+  assert.equal(await gearBox.locator('.is-poor').count(),UPGRADES.filter(u=>u!==gear && u.price>next).length);
+  assert(await read(()=>{
+    const g=window.__burgeria.game,sv=JSON.parse(localStorage.getItem('burgeria.save'));
+    return g.money===sv.money && sv.upgrades.fastGrill && sv.day===2;
+  }));
+  await screenshot('bought');
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForFunction(()=>window.__burgeria.game.phone);
+  await draw();
+  await screenshot('close-touch');
+  await gearBox.scrollIntoViewIfNeeded();
+  await screenshot('close-gear');
+  assert(await read(()=>{
+    const root=document.querySelector('#screen-dayend .dayend');
+    const gear=document.querySelector('#upgrade-list .upgrade:last-child');
+    const r=gear.getBoundingClientRect();
+    const buttons=document.querySelector('#screen-dayend .btns--dock').getBoundingClientRect();
+    return root.scrollWidth<=root.clientWidth+1 && root.scrollTop>0 &&
+      r.bottom<buttons.top && buttons.bottom<=innerHeight &&
+      gear.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  }));
+  await page.locator('#btn-next-day').click();
+  await advance(.4);
+  assert(await read(()=>{
+    const g=window.__burgeria.game;
+    return g.day===2 && g.upgrades.fastGrill && g.target===5 && g.running;
+  }));
   assert.deepEqual(errors,[]);
 }
 try {

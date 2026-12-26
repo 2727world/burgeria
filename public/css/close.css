@@ -1,0 +1,79 @@
+/* The dinner receipt and the equipment shelf share one scroll region. */
+.screen--dayend .dock {
+  width:1010px; max-width:100%; justify-content:center; gap:20px;
+}
+.screen--dayend .dayend {
+  width:100%; max-width:100%; flex:0 1 auto; padding:0;
+  display:grid; grid-template-columns:1.18fr 1fr;
+  scrollbar-color:#c5854e #ffefcd; border-radius:26px;
+}
+.shift-report,.shift-prep {padding:25px 27px;min-width:0}
+.shift-report {background:#fff9e8}
+.shift-header {display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.shift-header img {width:78px;height:76px;object-fit:contain}
+.shift-header h2 {font-size:27px;text-align:left}
+.shift-header .rank-line {text-align:left;margin:3px 0;font-size:13px;line-height:1.5}
+#shift-stamp {
+  display:inline-block; transform:rotate(7deg); margin-left:auto; color:#007865;
+  border:3px double currentColor; padding:6px 10px; font-size:16px; border-radius:6px;
+  font-weight:900; line-height:1.4;white-space:nowrap
+}
+#shift-stamp.is-warm {color:#cb3c24}
+.shift-report .grid {margin:0;gap:7px}
+.shift-report .grid div {padding:8px 2px;border-radius:12px;background:#fff2cc;border-color:#f3cf90}
+.shift-report .grid b {font-size:21px;line-height:1.2;margin-bottom:3px}
+.shift-report .grid span {font-size:13px}
+#dayend-skills {color:#0b7669;font-size:13px;line-height:1.7;text-align:center;font-weight:750;margin:12px 0}
+.shift-report .goals,.shift-report .finance {margin:10px 0;padding:11px 13px}
+.shift-report .finance__row {font-size:13px}
+.shift-report .goals__row {font-size:12px}
+.shift-report .xp-line {margin:12px 0 0;line-height:1.3;flex-wrap:wrap}
+.shift-prep {
+  border-left:2px dashed #e6aa73;
+  background:repeating-linear-gradient(90deg,#e84325 0 33px,#fff9dd 33px 66px) top/100% 12px no-repeat,
+             linear-gradient(#ffe1a2,#ffedc4 34%,#ffdfab);
+}
+.upgrade-heading {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 18px}
+.upgrade-heading h3 {font-size:23px;margin:0}
+#upgrade-budget {background:#582d27;color:#ffecae;border-radius:30px;padding:7px 15px;font-size:16px}
+.shift-prep .upgrades {grid-template-columns:1fr;gap:13px}
+.dayend .upgrades .upgrade {
+  display:grid;grid-template-columns:68px minmax(0,1fr) auto;align-items:center;gap:8px;
+  padding:12px 13px 12px 8px;color:var(--ink);text-align:left;border:2px solid #9c5132;
+  border-radius:16px;background:linear-gradient(#fffdf2,#fff3d9);box-shadow:0 4px #c98748;opacity:1;
+  transition:transform .14s,box-shadow .14s;
+}
+.upgrade svg {width:100%;height:auto}
+.dayend .upgrade b {font-size:17px;line-height:1.3}
+.dayend .upgrade small {font-size:12px;line-height:1.4;margin:0}
+.dayend .upgrade span:last-child {text-align:right}
+.dayend .upgrade em {font-size:19px;color:#ae3d1f;line-height:1.45}
+.dayend .upgrades .upgrade.is-poor {background:#fae9ca;border-color:#c58d5b;box-shadow:0 3px #cf9c63}
+.upgrade.is-poor svg {filter:saturate(.55)}
+.upgrade.is-poor span:last-child small {color:#a8331c}
+.dayend .upgrades .upgrade.is-owned {background:#d7f2cf;border-color:#3c836f;box-shadow:0 3px #6eaf89}
+.upgrade.is-owned span:last-child em {color:#086856;font-size:16px}
+.dayend .upgrades .upgrade:not(:disabled):hover {background:#fffada;transform:translateY(-2px)}
+.dayend .upgrades .upgrade:not(:disabled):active {transform:translateY(3px);box-shadow:none}
+#shift-advice {margin:22px 0 8px;padding:11px 15px;font-size:14px;line-height:1.7;background:#fff7de;border-radius:14px;color:#7a3d24}
+#shift-advice::before {content:'米酥说　';color:#a83620;font-weight:900}
+.shift-prep .unlock-line {color:#087260;text-align:center;font-size:13px;margin:11px 0 0;line-height:1.6}
+.screen--dayend .btns {gap:13px}
+.screen--dayend .btns .btn {min-width:175px}
+body.is-portrait .screen--dayend .dayend {display:block}
+body.is-portrait .shift-report,body.is-portrait .shift-prep {padding:16px}
+body.is-portrait .shift-prep {border:0}
+body.is-portrait .screen--dayend .btns .btn {min-width:0;flex:1 1 auto}
+body.is-portrait .screen--dayend .btns {gap:8px}
+body.is-portrait .shift-header {gap:8px}
+body.is-portrait .shift-header img {width:52px;height:52px}
+body.is-portrait .shift-header h2 {font-size:19px}
+body.is-portrait .shift-header .rank-line {font-size:11px}
+body.is-portrait #shift-stamp {font-size:13px;padding:3px 5px}
+body.is-portrait .dayend .upgrade {grid-template-columns:48px minmax(0,1fr) auto}
+body.is-portrait .dayend .upgrade b {font-size:15px}
+body.is-portrait .dayend .upgrade small {font-size:11px}
+@media(max-width:360px){
+  body.is-portrait #shift-stamp {display:none}
+  body.is-portrait .shift-report,body.is-portrait .shift-prep {padding:12px}
+}
